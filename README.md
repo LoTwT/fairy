@@ -1,26 +1,25 @@
 # Fairy
 
-《绝区零》的确定性计算与版本化数据包。`@randomplay/data` 提供资料和动作解析，
-`@randomplay/core` 负责公式、效果求值和静态动作伤害计算。
+《绝区零》的确定性计算与数据包。`@randomplay/core` 负责公式、效果求值和静态动作伤害计算；
+`@randomplay/data` 正在按第一性原理重建，当前只保留 Nanoka 来源抓取代码与测试。
 
 ## 开始使用
 
-两个包使用同一版本。Node 要求 `>=24.11.0`，使用 ESM；浏览器已验收 Vite 开发与生产构建。
-安装方式、旧版升级和发布流程见[包边界与联动发布](docs/specs/packages.md)。
-使用已发布且支持当前 API 的同版 core/data；需要验证尚未发布的源码改动时，按发布规范安装本地打包的两个 tarball。
+Node 要求 `>=24.11.0`，使用 ESM。安装方式、旧版升级和发布流程见[包边界与联动发布](docs/specs/packages.md)。
+data 重建期间不发布，也不提供数据读取、`integrated`/`definitions` 制品或浏览器消费入口。
 
-从[完整静态计算示例](docs/specs/core/static-calculation.md#完整计算示例)开始，依次加载资料、解析动作、
-提供配装或局外面板、选择有效 buff，再计算伤害。支持范围和结果限制在同页说明。
-底层公式见 [core README](packages/core/README.md)，资料读取见 [data README](packages/data/README.md)，
+core 的完整静态计算示例仍可在 [core 文档](docs/specs/core/static-calculation.md#完整计算示例)查看；
+其中依赖 data 读取入口的部分在 data 重建完成前不可运行。底层公式见 [core README](packages/core/README.md)，
 全部文档以 [docs/index.md](docs/index.md) 为入口。
 
-## 生成 integrated 数据
+## 抓取 Nanoka 本地缓存
 
-维护来源数据时，在仓库根目录显式指定 raw 根目录、来源版本和目标目录；npm 消费者无需执行生成：
+维护来源数据时，在仓库根目录运行：
 
 ```bash
-pnpm --filter @randomplay/data generate:integrated raw/nanoka 3.1 integrated
+pnpm --filter @randomplay/data fetch:nanoka
 ```
 
-首次生成、新克隆合法数据的本机初始化和后续增量更新共用此入口，覆盖已登记的八类资料。
-参数、类别、验证与恢复用法见 [data README](packages/data/README.md#生成-integrated)。
+缓存写入被 Git 忽略的 `packages/data/raw/nanoka/`，不是权威快照，也不进入 npm 包。
+参数、缓存语义和验证边界见 [Nanoka 共享来源规范](docs/specs/nanoka/source.md) 与
+[data README](packages/data/README.md)。
