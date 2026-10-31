@@ -237,8 +237,7 @@ void main().catch((error: unknown) => {
 加载函数按来源 ID 选资料：selection 只接受 `AgentSourceId` 等来源 ID，UI 装配时用 `agentSourceIds`
 等公开映射把英文名称换成 ID，持久化重算时直接传存档 ID。`agentEntityId`、音擎及套装 ID 对应来源实体；
 `entityId`、`teamId` 由应用分配，区分当前队伍中的持有者。未随 selection 返回的来源 ID（如驱动盘套装）用
-data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得。可从动作目录读取 `actionId`，从 `data.catalog.options`
-读取选项的 `optionId`、`name`、`conditionDescription` 和各 `variants` 的培养、层数、输入及支持限制。
+公开的 `driveDiscSourceIds` 等名称/ID 映射取得。可从动作目录读取 `actionId`，从目录读取选项的 `optionId`、`name`、`conditionDescription` 和各 `variants` 的培养、层数、输入及支持限制。
 选择选项表示调用方确认条件当前成立，`holderId` 必须指向对应持有者。
 
 格莉丝 M6 原手雷组合的两条显式选择直接作用于原动作项，使用动作解析入口返回的
@@ -269,7 +268,7 @@ data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得。可从�
 
 套装身份独立于件数校验：每个槽位的 `setEntityId` 都必须映射到效果目录中已核实的驱动盘套装
 （`panelRules.driveDiscSets` 注册表），未知身份在任意件数下都返回 `MISSING_REFERENCE`。
-二件套的消费状态由 data 生成的同一注册表声明，core 不按“实体存在且无选项”自行推断：
+二件套的消费状态由目录的同一注册表声明，core 不按“实体存在且无选项”自行推断：
 声明为规则支持的套装按实际件数自动选中二件套（同一套只生效一次，规则丢失仍是数据错误）；
 声明为越界的套装（当前为原始朋克的护盾值、山大王的失衡值条款——目录以不可选的
 `formula-out-of-scope` 选项如实登记，护盾值与失衡值不在当前伤害计算的乘区承诺内）不自动选中任何
@@ -277,7 +276,7 @@ data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得。可从�
 震星迪斯科（31200）的冲击力 +6% 与灵魂摇滚（31500）的防御力 +16% 二件套以经核实的补充规则接入，
 equipment 面板按 `initial-percentage` 重建。未选的四件套与其他战斗 buff 不自动开启。
 已登记的二件套属性贡献进入局外初始阶段，元素增伤进入对应面板增伤，技能范围增伤保留命中筛选。
-本的初始防御转攻击通过同一效果依赖求值器计算；参数来自 data 冻结副本的 extraProperty，不在 core 按姓名硬编码。
+本的初始防御转攻击通过同一效果依赖求值器计算；参数来自冻结副本的 extraProperty，不在 core 按姓名硬编码。
 克拉蕾的初始暴伤转初始暴击率由 `panelRules.agents` 登记，装备模式自动结算，手填模式视为已包含；
 同一目录选项保留时不重复贡献。旧选项的显式来源输入仍按目录校验，但不覆盖面板来源；
 新请求可省略该选项及其输入。局内普通暴伤不回流到初始转换，核心状态暴击率仍需显式选择。
@@ -286,7 +285,7 @@ equipment 面板按 `initial-percentage` 重建。未选的四件套与其他战
 锋御音擎的基础防御力按同一等级与突破缩放产出 `defense` 的 `base-add`；克拉蕾的锐化动作以最终防御
 为缩放属性，锐暴伤害读取 `sharpCriticalDamage` 直伤属性。
 
-玄墨继承以太、烈霜继承冰的面板增伤与元素条件由 data 判定：依据来源特殊属性数值编码
+玄墨继承以太、烈霜继承冰的面板增伤与元素条件由目录判定：依据来源特殊属性数值编码
 （`specialElementType.id`：205 玄墨、202 烈霜；200 凛刃无面板继承），证据指针指向该编码字段；
 动作仍保留玄墨/烈霜身份。
 手填面板及目标抗性可以提供对应基础元素的值；显式提供特殊元素值时采用该值，不重复叠加基础元素值。
@@ -381,7 +380,7 @@ M4 烬火追魂追加异放；`0010`/`0014` 的直伤段与合计不受影响。
 agent 来源绑定支持可选的 `specialSkillLevel`（整数域 1—16），含义严格为已含影画的特殊技最终等级；
 它不是核心技能等级，也不是本次伤害动作的等级。完整静态入口按 `StaticActorConfiguration.skillLevels`
 按培养类别提供显式等级输入：高层根据每个来源角色自己的 `skillLevelBonuses` 解析最终等级
-（复用 data 公开解析器的共享实现，不在 core 硬编码 M3/M5 规则），再把 special 的 effective 值交给该角色的绑定。
+（复用共享解析实现，不在 core 硬编码 M3/M5 规则），再把 special 的 effective 值交给该角色的绑定。
 `trained` 1—12；当前资料 M0—2 的 effective 1—12、M3—4 为 3—14、M5—6 为 5—16，
 非法值返回 `INVALID_INPUT`。
 
@@ -392,7 +391,7 @@ agent 来源绑定支持可选的 `specialSkillLevel`（整数域 1—16），�
 显式提供 `skillLevels` 时，对与 `action.levels` 重叠的类别比较解析结果，不一致返回 `CONTEXT_MISMATCH`；
 没有显式增益等级时不借用动作等级、默认值、核心档位或队友等级。
 底层目录接口只消费调用方已解析的最终等级并验证 1—16 及支持表，不声称凭一个整数重建训练进度；
-训练等级与影画加级的解析职责属于 data 的技能动作解析器。
+训练等级与影画加级的解析职责属于动作解析层。
 
 ### 潜能等级
 
