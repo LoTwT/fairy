@@ -6,7 +6,7 @@
   "scripts": {
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
-    "format": "oxfmt --write . '!packages/data/integrated/**'",
+    "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "check:spec-types": "pnpm --filter @randomplay/core build && pnpm --filter @randomplay/core exec tsc --ignoreConfig --noEmit --allowImportingTsExtensions --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --target ES2022 --lib ES2023 --types node --module ESNext --moduleResolution Bundler ../../docs/specs/effects/contract-examples.ts",
     "check": "pnpm check:quality && pnpm --recursive --if-present check",
