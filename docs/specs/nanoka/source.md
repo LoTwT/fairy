@@ -185,18 +185,25 @@ packages/data/raw/nanoka/{version}/
 | `languages`              | 快照包含的详情语言                                              |
 | `entities`               | 实际抓取或封存的实体类别                                        |
 | `files`                  | 除 `snapshot.json` 外的全部文件，按 `path` 升序                 |
-| `snapshotId`             | 规范化文件列表的 sha256                                         |
+| `snapshotId`             | 数据文件的规范化 sha256（不含 `manifest.json`）                 |
 
 `files` 每项包含相对路径 `path`（以 `/` 分隔、不含 `..`）、`sha256` 和字节数 `bytes`。
 
-`snapshotId` 的计算方式固定为：
+`snapshotId` 表示该版本 raw 数据内容的身份，只由**数据文件**（实体索引与各语言详情）计算，
+排除全局上游清单 `manifest.json`：
 
 ```text
-1. 将 files 按 path 的 ASCII 升序排序；
-2. 每项写成一行 `${sha256} ${bytes} ${path}\n`（十进制字节数，字段间一个空格）；
-3. 按顺序拼接全部行，编码为 UTF-8；
-4. 对拼接结果取 sha256，输出小写十六进制。
+1. 从 files 中排除 manifest.json；
+2. 将剩余数据文件按 path 的 ASCII 升序排序；
+3. 每项写成一行 `${sha256} ${bytes} ${path}\n`（十进制字节数，字段间一个空格）；
+4. 按顺序拼接全部行，编码为 UTF-8；
+5. 对拼接结果取 sha256，输出小写十六进制。
 ```
+
+`manifest.json` 包含 `live`、`latest` 和 `available` 等全局状态，上游发布任意新版本都会改变其内容。
+若把它纳入 `snapshotId`，同一版本、数据完全相同的两次抓取会得到不同身份，无法用于检测版本数据漂移。
+因此它仍列入 `files` 并保留 `sha256`、`bytes`，由 `verify` 照常校验完整性，`upstreamManifestSha256`
+继续记录本次抓取或封存使用的具体清单；它只是不参与 `snapshotId`。
 
 ### 本地观察引用
 
@@ -356,6 +363,7 @@ stdout 管道关闭等异步输出错误使用同一错误出口，退出码为 
 - 通用索引发现与基础 JSON/object 检查；
 - 单次抓取记录、资源和字节预算，资源数或累计字节超限时不得发布快照；
 - 快照成功写入、清单字段、文件摘要与路径排序，以及 `snapshotId` 的确定性计算；
+- 数据文件相同但 `manifest.json` 不同时 `snapshotId` 相同，任一数据文件变化时 `snapshotId` 不同；
 - 中途失败时删除暂存目录且不留下目标版本目录；
 - 目标版本目录已存在（无论是否含 `snapshot.json`）时拒绝写入；
 - `verify` 接受一致快照，并报告摘要篡改、缺失文件、多余文件和多余目录；

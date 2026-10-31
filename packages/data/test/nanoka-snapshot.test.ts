@@ -212,21 +212,105 @@ describe("Nanoka snapshot verification", () => {
       verifyNanokaSnapshot({ version: "3.0", cacheRoot }),
     ).rejects.toThrow("snapshotId 与文件列表不一致")
   })
+
+  it("still verifies manifest.json even though snapshotId ignores it", async () => {
+    const cacheRoot = await temporaryDirectory()
+    const snapshotDirectory = join(cacheRoot, "3.0")
+    await writeLegacySnapshotDirectory(snapshotDirectory)
+    await sealNanokaSnapshot({ version: "3.0", cacheRoot })
+    await writeFile(
+      join(snapshotDirectory, "manifest.json"),
+      JSON.stringify({
+        zzz: { live: "3.1", latest: "3.1", available: ["3.1"] },
+      }),
+    )
+
+    await expect(
+      verifyNanokaSnapshot({ version: "3.0", cacheRoot }),
+    ).rejects.toThrow("文件摘要不一致：manifest.json")
+  })
 })
 
 describe("Nanoka snapshotId", () => {
-  it("is computed from the path-sorted canonical file list", () => {
-    const files = [
-      { path: "zh/character/1.json", sha256: "b".repeat(64), bytes: 2 },
-      { path: "manifest.json", sha256: "a".repeat(64), bytes: 10 },
-    ]
-    const canonical = `${"a".repeat(64)} 10 manifest.json\n${"b".repeat(64)} 2 zh/character/1.json\n`
+  const indexFile = {
+    path: "character.json",
+    sha256: "a".repeat(64),
+    bytes: 10,
+  }
+  const detailFile = {
+    path: "zh/character/1.json",
+    sha256: "b".repeat(64),
+    bytes: 2,
+  }
+  const manifestFile = {
+    path: "manifest.json",
+    sha256: "c".repeat(64),
+    bytes: 30,
+  }
+
+  it("is computed from path-sorted data files and ignores manifest.json", () => {
+    const files = [detailFile, indexFile, manifestFile]
+    const canonical = `${indexFile.sha256} ${indexFile.bytes} character.json\n${detailFile.sha256} ${detailFile.bytes} zh/character/1.json\n`
 
     expect(computeSnapshotId(files)).toBe(sha256Hex(bytes(canonical)))
     expect(computeSnapshotId(files.toReversed())).toBe(computeSnapshotId(files))
     expect(
-      computeSnapshotId([files[0]!, { ...files[1]!, sha256: "c".repeat(64) }]),
-    ).not.toBe(computeSnapshotId(files))
+      computeSnapshotId([
+        indexFile,
+        detailFile,
+        { ...manifestFile, sha256: "d".repeat(64), bytes: 99 },
+      ]),
+    ).toBe(computeSnapshotId(files))
+  })
+
+  it("keeps snapshotId stable when only manifest.json changes", async () => {
+    const firstRoot = await temporaryDirectory()
+    const secondRoot = await temporaryDirectory()
+    const otherManifestBytes = bytes(
+      JSON.stringify({
+        zzz: { live: "3.0", latest: "3.1", available: ["3.0", "3.1"] },
+      }),
+    )
+    await writeLegacySnapshotDirectory(join(firstRoot, "3.0"))
+    await writeLegacySnapshotDirectory(join(secondRoot, "3.0"), {
+      manifestBytes: otherManifestBytes,
+    })
+
+    const first = await sealNanokaSnapshot({
+      version: "3.0",
+      cacheRoot: firstRoot,
+    })
+    const second = await sealNanokaSnapshot({
+      version: "3.0",
+      cacheRoot: secondRoot,
+    })
+
+    expect(second.snapshotId).toBe(first.snapshotId)
+    expect(
+      (await readSnapshot(join(secondRoot, "3.0"))).upstreamManifestSha256,
+    ).not.toBe(
+      (await readSnapshot(join(firstRoot, "3.0"))).upstreamManifestSha256,
+    )
+  })
+
+  it("changes snapshotId when a data file changes", async () => {
+    const firstRoot = await temporaryDirectory()
+    const secondRoot = await temporaryDirectory()
+    await writeLegacySnapshotDirectory(join(firstRoot, "3.0"))
+    await writeLegacySnapshotDirectory(join(secondRoot, "3.0"), {
+      detailBytes: bytes('{"id":2}\n'),
+    })
+
+    const first = await sealNanokaSnapshot({
+      version: "3.0",
+      cacheRoot: firstRoot,
+    })
+    const second = await sealNanokaSnapshot({
+      version: "3.0",
+      cacheRoot: secondRoot,
+    })
+
+    expect(second.snapshotId).not.toBe(first.snapshotId)
   })
 })
 
@@ -234,6 +318,8 @@ async function writeLegacySnapshotDirectory(
   directory: string,
   options: {
     indexBytes?: Uint8Array
+    detailBytes?: Uint8Array
+    manifestBytes?: Uint8Array
     omitDetail?: {
       entity: string
       language: string
@@ -242,7 +328,10 @@ async function writeLegacySnapshotDirectory(
   } = {},
 ): Promise<void> {
   await mkdir(directory, { recursive: true })
-  await writeFile(join(directory, "manifest.json"), manifestBytes)
+  await writeFile(
+    join(directory, "manifest.json"),
+    options.manifestBytes ?? manifestBytes,
+  )
   for (const entity of supportedEntityNames) {
     await writeSnapshotFile(
       join(directory, `${entity}.json`),
@@ -257,7 +346,7 @@ async function writeLegacySnapshotDirectory(
         continue
       await writeSnapshotFile(
         join(directory, language, entity, "1.json"),
-        bytes('{"id":1}\n'),
+        options.detailBytes ?? bytes('{"id":1}\n'),
       )
     }
   }

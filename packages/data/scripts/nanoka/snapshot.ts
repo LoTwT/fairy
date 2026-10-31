@@ -64,11 +64,14 @@ export function sha256Hex(bytes: Uint8Array): string {
 }
 
 /**
- * snapshotId 只由文件列表决定：按路径升序（ASCII）排列，每项写成
- * `${sha256} ${bytes} ${path}\n`，全部 UTF-8 拼接后取 sha256。
+ * snapshotId 只由数据文件（实体索引与各语言详情）决定，排除全局上游清单
+ * `manifest.json`：后者包含 live、latest、available，会随任意新版本发布而变化。
+ * 剩余文件按路径升序（ASCII）排列，每项写成 `${sha256} ${bytes} ${path}\n`，
+ * 全部 UTF-8 拼接后取 sha256。`manifest.json` 仍保留在 files 中并照常校验。
  */
 export function computeSnapshotId(files: readonly SnapshotFileEntry[]): string {
   const canonical = files
+    .filter((file) => file.path !== "manifest.json")
     .toSorted(compareSnapshotPaths)
     .map((file) => `${file.sha256} ${file.bytes} ${file.path}\n`)
     .join("")
