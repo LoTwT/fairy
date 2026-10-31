@@ -2,7 +2,7 @@
 
 状态：效果引擎随 `@randomplay/core` 发布；运行时校验（`parseEffectRuleSet`）、`prepareEffects`、状态导入、外部实例同步、给定状态求值与事件推进（`advanceEffects`，含触发、激活阶段修改、时钟、叠层、冷却与稳定请求身份）均已实现，满足完整 `EffectEngine` 接口；验收矩阵见[执行契约](execution.md#求值器实现时的验收矩阵)。
 
-固定来源的批量转换、正式数据制品、`calculateStaticDamage` 和目录入口 `calculateStaticDamageFromCatalog` 均已实现。来源与培养边界见[静态快照增益数据与培养配置](static-snapshot.md)，实际覆盖和限制见[静态增益数据接入](../data/zzz-hp-static-effects.md)；静态计算不要求模拟时间线。
+固定来源的批量转换与正式数据制品随旧 data 链路移除，data 重建中，该入口暂不可用；core 的 `calculateStaticDamage` 和目录入口 `calculateStaticDamageFromCatalog` 仍可用。来源与培养边界见[静态快照增益数据与培养配置](static-snapshot.md)；静态计算不要求模拟时间线。
 
 代理人、驱动盘、音擎共用一套规则：**满足条件，提供效果，或修改已有的效果。** 记录数量由实际机制决定。耀嘉音的核心攻击力增益与 2 影强化分别保存，求值时先修改核心参数，再计算一次核心增益。
 
@@ -19,7 +19,7 @@
 | [实例与核对记录](examples.md)                                | 游戏条款、来源、数学基准和待补证机制                 |
 | [contract-examples.ts](contract-examples.ts)                 | 可编译的合法实例、合成夹具和类型反例                 |
 
-沿用[来源数据整合规范](../data/integration.md)的职责划分：
+旧 data 链路的职责划分如下（data 重建中，该链路暂不可用）：
 
 ```text
 integrated 来源资料 → definitions 效果定义
@@ -29,8 +29,8 @@ integrated 来源资料 → definitions 效果定义
                      core 计算输入
 ```
 
-- `integrated` 保留来源资料；`definitions` 维护经核对的计算语义及来源引用。职责名称不额外承诺新的 npm 包或公开导出。
-- 集成层绑定规则持有者，维护或接收有效实例，判断适用性、求值并组装输入。相同输入产生相同结果，不改写定义或调用方对象。
+- 旧链路中，`integrated` 保留来源资料；`definitions` 维护经核对的计算语义及来源引用。职责名称不额外承诺新的 npm 包或公开导出。
+- 旧链路的集成层绑定规则持有者，维护或接收有效实例，判断适用性、求值并组装输入。相同输入产生相同结果，不改写定义或调用方对象。
 - core 的计算与校验继续由[现有契约](../core/index.md)维护。效果身份、条件、事件与来源追踪由 core 内部的 effects 模块维护，数值公式层不承担这些职责。
 - 定义证据不足时，可以用显式给定的有效实例验证数值；自动生成实例则必须先确认触发、计时和叠层条款。
 

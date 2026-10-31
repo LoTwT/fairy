@@ -5,8 +5,7 @@
 分别提供长按普通攻击、强化长按普通攻击、终结技和登场支援技的招式倍率；同文件 `:1952-2036` 说明
 招式倍率还会根据蕾米埃尔异常精通的一定比例提升。
 
-精通换算的乘算口径由固定计算链确认：固定上游（ZZZ-HP 增益基线 `fac62407`，文件摘要见
-[ZZZ-HP 静态增益数据接入](../../data/zzz-hp-static-effects.md)）的
+精通换算的乘算口径由固定计算链确认：固定上游（ZZZ-HP 增益基线 `fac62407`）的
 `computeRadianceMultZone` 计算 `max(0, radianceMult / 100) × multFactorPercentToRatio(radianceMultFactor)`，
 其中 `radianceMult` 是招式倍率百分点（`100` 为 1 倍），核心被动的精通换算记录
 （`/agents/51/mindscapeBuffs/0/effectBlocks/0/effects/1`，`stat: radianceMultFactor`、

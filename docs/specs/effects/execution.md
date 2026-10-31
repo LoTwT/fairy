@@ -4,7 +4,7 @@
 
 [contract-examples.ts](contract-examples.ts) 提供可编译的规则、输入和类型反例，直接引用包内正式类型；`pnpm check:spec-types` 编译该文件作为类型契约检查，包测试另行验证这些实例通过运行时校验。其中 `syntheticRuleSet` 是纯合成验收数据；游戏实例中显式选择的读取时点、刷新策略和动作别名只用于验证表达能力，不据此发布游戏规则。
 
-静态计算入口 `calculateStaticDamage` 与目录入口 `calculateStaticDamageFromCatalog` 也已实现；培养档位和来源优先级见[静态快照规范](static-snapshot.md)，正式制品及范围见[批量数据接入规范](../data/zzz-hp-static-effects.md)。
+静态计算入口 `calculateStaticDamage` 与目录入口 `calculateStaticDamageFromCatalog` 也已实现；培养档位和来源优先级见[静态快照规范](static-snapshot.md)。
 
 ## 数据与身份
 
@@ -321,7 +321,7 @@
 `{kind: "hit", field: "stunDamageMultiplier", hitId}`、`operator: "replace"`、
 `Quantity<"multiplier">`，并保留完整来源与配置修改归因。它不接受 `uniqueness`、
 输出数值修改或贡献阶段参数修改；配置阶段参数修改仍可使用，结果仍须满足值域。
-具名数据的输入语义及未验证的游戏换算见[叶瞬光帷幕登记](../data/zzz-hp-static-effects.md#修订-32叶瞬光帷幕易伤)。
+具名数据的输入语义及未验证的游戏换算随旧 data 链路移除。
 
 实际适用层必须携带 `trigger`；`trigger.actorId` 表示捕获敌人，
 `activationSnapshotId` 引用入场快照。快照时点须等于层 `startedAt`，且不晚于求值；
@@ -380,17 +380,14 @@
 
 低层异化接受原 helper 参数或 `{ settledMultiplier }`。已结算分支直接复用倍率，不再次叠加异化通道。目录 `from-effects` 则将完整系数加数求和后加 1，仅计算一次；目录 `settled` 不再读取被跳过转化的当前属性或输入。
 
-`calculateStaticDamageFromCatalog` 在上述路径前校验选项目录、展开静态选择并准备倍率。身份/职业与互斥、已选缺档/缺输入、耀变唯一参数映射、异常来源及时间派生规则集中在[数据接入规范](../data/zzz-hp-static-effects.md)，类型以 `StaticCatalogDamageInput` 为准。luminize 的 `anomalySource` 携带 `mechanism: "remielle-special-voidflare"` 时走具名机制分支：受限攻击/精通在独立求值上下文中读取，抗穿按具名来源元数据区分通用与耀变专属，strength 档位并入耀变倍率乘区；完整契约见[静态计算输入组装](../core/static-calculation.md#蕾米埃尔自身特殊虚曜)。表中标明“目录”的新通道在低层入口仅作为不适用贡献返回，不隐式更改原有倍率。时间派生来源保留在结果 `preparations`，不要求时间线。
+`calculateStaticDamageFromCatalog` 在上述路径前校验选项目录、展开静态选择并准备倍率。身份/职业与互斥、已选缺档/缺输入、耀变唯一参数映射、异常来源及时间派生规则的数据接入描述随旧 data 链路移除；类型以 `StaticCatalogDamageInput` 为准。luminize 的 `anomalySource` 携带 `mechanism: "remielle-special-voidflare"` 时走具名机制分支：受限攻击/精通在独立求值上下文中读取，抗穿按具名来源元数据区分通用与耀变专属，strength 档位并入耀变倍率乘区；完整契约见[静态计算输入组装](../core/static-calculation.md#蕾米埃尔自身特殊虚曜)。表中标明“目录”的新通道在低层入口仅作为不适用贡献返回，不隐式更改原有倍率。时间派生来源保留在结果 `preparations`，不要求时间线。
 
-目录的其他队友职业 OR 资格、显式角色等级及绑定等级输入桥接统一见
-[目录领域事实契约](../data/zzz-hp-static-effects.md#修订-39洛克茜额外能力双条款)。
 这些校验由目录与经目录的高层负责；直接低层 supplied 调用继续由调用方核验领域事实，
 不改变通用 count 数值域或 WorldObservation。
 
 ### 洛克茜 M6 的实际提供者归属
 
-具名规则 `agent:1621:nanoka:m6-wind-resistance-ignore` 的来源与选择门槛见
-[固定影画条款](../data/zzz-hp-static-effects.md#修订-38洛克茜固定影画伤害侧增益)。
+具名规则 `agent:1621:nanoka:m6-wind-resistance-ignore` 的来源与选择门槛随旧 data 链路移除。
 普通配置、激活、受益者及 `when` 条件成立后，该规则要求命中 actor 为绑定 holder，
 元素为 wind，伤害类别为 regular、anomaly、disorder、vortex 或 anomaly-settlement。
 公共 hit 查询缺少该规则读取的 damageKind 时仍报 `MISSING_FACT`，不推测类别。
@@ -482,8 +479,7 @@ effect、原事件事实及有效比例；启用只有一条真实比例 contrib
 `INVALID_DEFINITION`，未知引用沿既有 `MISSING_REFERENCE`，禁止修改使用
 `INVALID_MODIFICATION`。既有公共解析器可优先报告其更具体错误，均带 JSON pointer，
 不输出部分数值成功。完整公开调用示例见 `contract-examples.ts` 中
-`calculateDeclaredAliceCorePeriod`，来源与生成守卫见
-[修订 33](../data/zzz-hp-static-effects.md#修订-33爱丽丝核心周期附伤)。
+`calculateDeclaredAliceCorePeriod`。
 
 ### 耀嘉音 M4 跨角色附伤的条件结算
 
@@ -582,7 +578,7 @@ owner 是 `sourceBindingId` 指向的 eligible agent/1151 holder，二者同队�
 `teamCondition` 为 `not-satisfied`，或另一实例队友及
 `same-element | same-faction | rupture` 理由。低层标明 caller-asserted；
 目录按 actorSources 与正式元素、职业“命破”及具名阵营清单验证。
-阵营清单仅由固定 integrated index 的 camp=4 得到
+阵营清单原由固定 integrated index 的 camp=4 得到
 1071/1151/1161/1171/1281/1351，mechanism 保存逐成员来源引用；
 不向旧目录实体添加阵营字段。false 条件也遍历所有同队其他 actor，缺身份为错误。
 Lucy 自己不能满足条件；另一个同名运行实例可以，异队无效。
@@ -642,7 +638,7 @@ CD 用已解析 boar CD、穿透率用 own 值，复用原 regular 公式返回 
 可执行正例和历史来源反例见
 [calculateDeclaredLucyGuardBoar 与 rejectHistoricalLucyOwner](contract-examples.ts)。
 
-旧四条小猪动作继续遵守[露西面板代算约定](../data/skill-actions.md#具名约定露西亲卫队小猪面板代算)，
+旧四条小猪动作继续遵守露西面板代算约定，
 本路径不接收这四条动作。M6 后续回旋挥击须由调用方另选旧动作；
 持续延长、三次上限/刷新、三只小猪、随机攻击、攻击频率、冷却/能量和自动排队均未实现。
 
@@ -725,7 +721,6 @@ INVALID_DEFINITION拒绝，指向excludedBeneficiaryProfession；未选及0层�
 
 此字段只在目录受益者筛选处生效，高层沿用目录入口；裸supplied没有catalog职业事实，
 调用方必须自行验证资格。规则级uniqueness仍按既有实际消费输出执行，两者职责独立。
-洛克茜单状态风伤的数值与来源边界见[修订41](../data/zzz-hp-static-effects.md#修订-41洛克茜核心单状态风伤双暴)。
 
 ### 目录有效元素增益集合
 
@@ -750,8 +745,6 @@ INVALID_DEFINITION拒绝，指向excludedBeneficiaryProfession；未选及0层�
 裸 `calculateStaticDamage` 仍只消费绑定的数值输入；调用方须提供规则需要的
 0/1 状态读数并承担职业、来源和状态有效性。缺少实际求值所需读数时返回 `MISSING_FACT`，
 不会默认开启全部元素。此能力不创建敌人状态、触发动作或时间线。
-洛克茜实例的元素范围、特殊属性映射与旧选项兼容边界见
-[修订 43](../data/zzz-hp-static-effects.md#修订-43洛克茜核心有效元素增益)。
 
 ### 风化直接攻击系数
 

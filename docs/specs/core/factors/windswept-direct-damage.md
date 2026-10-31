@@ -25,7 +25,7 @@ expected。两分支均返回独立的 `factors.*.windsweptDirectDamage`，不�
    队伍施加的风化、风及当前浸染属性直接攻击范围。原始响应 SHA-256 分别为
    `299637ab8aaafbe41003819f8e58f9248cbacf3537f7d5b55332e249ddc2e93c`、
    `0692d88153c3cad37fb4e34c5446820763b8628490aba54294dc031b3ddf1334`；
-   integrated 两语言的固定摘要及 14 个指针由[补充规则](../../../../packages/data/scripts/static-effects/roxy-additional.ts)登记。
+   integrated 两语言的固定摘要及 14 个指针原由补充规则登记，该补充规则随旧 data 链路移除。
 2. 阿冰（wang730465）的[第一手机制报告](https://forum.gamer.com.tw/C.php?bsn=74860&snA=6498)
    提取文本 663—668 行给出 `100%+风化系数`，自述实测与减易伤乘算，并限定对应属性直伤，称 Roxy 可提升该系数。
    冻结 HTML SHA-256 为 `17d5f46419a3fec9356a0a81624db1dab2dbc47a0c75bd1ae64f6588a939088e`。

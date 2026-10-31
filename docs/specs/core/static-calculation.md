@@ -4,17 +4,19 @@
 逐段伤害、乘区、贡献及限制。公开类型由 [static/types.ts](../../../packages/core/src/static/types.ts)维护；
 包划分与发布要求见[包边界与联动发布](../packages.md)。
 
-1. 调用 data 的 `loadStaticCalculationData({ agents, wEngines })` 读取本次所需实体。
-2. 调用 data 的 `resolveAgentAction`，显式选择动作、影画和技能等级输入模式；保留其分段、标签与限制。
+1. 通过 data 的静态计算数据读取入口读取本次所需实体；data 重建中，该入口暂不可用。
+2. 通过 data 的动作解析入口显式选择动作、影画和技能等级输入模式；data 重建中，该入口暂不可用；保留其分段、标签与限制。
 3. 将资料、解析结果与角色/目标配置传给 core 的 `calculateStaticActionDamage`。core 不负责数据装载。
 
 ## 完整计算示例
+
+依赖 data 读取入口，data 重建完成前不可运行。
 
 先按[安装与运行环境](../packages.md#安装与运行环境)安装同版 core/data。将以下代码保存为
 `static-calculation.mts`，在安装目录执行 `node static-calculation.mts`。它只使用公开包入口，
 无需 raw、Fairy 源码或本地数据生成器。在 Vite 项目中可将同一代码放入 `src/main.ts`。
 
-示例复用[端到端验收](../../plans/static-e2e-acceptance.md)的 `nicole-self` 场景：60 级 6 影妮可、
+示例复用端到端验收的 `nicole-self` 场景：60 级 6 影妮可、
 核心 F、聚宝箱 R3、激素朋克四件与啄木鸟电音二件，普攻最终等级 15。
 当前时点明确开启核心减防、激素四件攻击增益和聚宝箱增伤；其余条件增益关闭。
 两件套由装备自动计入。副词条 `rolls` 包括初始档，以下每槽合计九档。
@@ -235,24 +237,22 @@ void main().catch((error: unknown) => {
 加载函数按来源 ID 选资料：selection 只接受 `AgentSourceId` 等来源 ID，UI 装配时用 `agentSourceIds`
 等公开映射把英文名称换成 ID，持久化重算时直接传存档 ID。`agentEntityId`、音擎及套装 ID 对应来源实体；
 `entityId`、`teamId` 由应用分配，区分当前队伍中的持有者。未随 selection 返回的来源 ID（如驱动盘套装）用
-data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得，持久化与失效 ID 处理建议见
-[身份映射与持久化](../data/consumption.md#身份映射与持久化)。可从动作目录读取 `actionId`，从 `data.catalog.options`
+data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得。可从动作目录读取 `actionId`，从 `data.catalog.options`
 读取选项的 `optionId`、`name`、`conditionDescription` 和各 `variants` 的培养、层数、输入及支持限制。
 选择选项表示调用方确认条件当前成立，`holderId` 必须指向对应持有者。
 
-格莉丝 M6 原手雷组合的两条显式选择直接作用于原动作项，使用 `resolveAgentAction` 返回的
-原倍率，不预先手动强化或追加事件。选项、目标与合计条件见[格莉丝影画六强化](../data/zzz-hp-static-effects.md#修订-31格莉丝影画六原手雷组合强化批次-16)；
+格莉丝 M6 原手雷组合的两条显式选择直接作用于原动作项，使用动作解析入口返回的
+原倍率，不预先手动强化或追加事件。
 衍生涡流、循环与脉冲的 M6 范围仍需补证。
 
 主示例的三个选项无需额外数值输入。若选择攻击转化等选项，还须按适用 variant 的 `inputs` 提供
 同名、同单位的读取值，并用公开的 `staticSourceBindingId(holderId, "agent", agentEntityId)`
 关联代理人来源；音擎和套装分别使用 `"w-engine"`、`"drive-disc"` 及对应实体 ID。
-目录中的 `preset` 只供展示，不会代替实际读取值。包含队友、转化输入与层数变化的完整案例见
-[端到端请求组装](../../../packages/data/test/static-e2e.test.ts)。
+目录中的 `preset` 只供展示，不会代替实际读取值。
 
 ### 错误处理
 
-加载失败会拒绝 Promise；`resolveAgentAction` 对未知动作、非法等级或缺少必需参数抛出异常，
+加载失败会拒绝 Promise；动作解析入口（data 重建中，暂不可用）对未知动作、非法等级或缺少必需参数抛出异常，
 对已知但不可计算的动作返回 `ok: false`。core 正常校验失败返回 `ok: false, issues`，其中包含错误码、
 路径和说明。示例将这两类失败统一交给外层错误处理，不用零伤害掩盖错误。
 应用应保留具体诊断，并在读取 `value`、`calculation` 或伤害字段前判断对应分支。
@@ -265,8 +265,7 @@ data 根入口的 `driveDiscSourceIds` 等名称/ID 公开映射取得，持久�
 
 需要持有者等级的目录条款从对应 actor 已验证的 `attributes.level` 取得事实，
 不从核心/技能档位或当前命中者猜取。高层仍只接受现有的 60 级属性制品，
-各角色身份与资料须一致；等级桥接、外部输入冲突及低层职责见
-[洛克茜额外能力与目录等级契约](../data/zzz-hp-static-effects.md#修订-39洛克茜额外能力双条款)。
+各角色身份与资料须一致。
 
 套装身份独立于件数校验：每个槽位的 `setEntityId` 都必须映射到效果目录中已核实的驱动盘套装
 （`panelRules.driveDiscSets` 注册表），未知身份在任意件数下都返回 `MISSING_REFERENCE`。
@@ -282,12 +281,10 @@ equipment 面板按 `initial-percentage` 重建。未选的四件套与其他战
 克拉蕾的初始暴伤转初始暴击率由 `panelRules.agents` 登记，装备模式自动结算，手填模式视为已包含；
 同一目录选项保留时不重复贡献。旧选项的显式来源输入仍按目录校验，但不覆盖面板来源；
 新请求可省略该选项及其输入。局内普通暴伤不回流到初始转换，核心状态暴击率仍需显式选择。
-七档证据、旧选项诊断与低层接口区别见[克拉蕾面板归属](../data/zzz-hp-static-effects.md#克拉蕾常驻暴伤转暴击率的面板归属)。
-南宫玉初始异常掌控超过 110 的部分 1:1 转为冲击力，登记于 `panelRules`；输入阶段（初始掌控）、阈值与速率有冻结来源逐行证明，输出阶段（当前采用 `initial-fixed`）是未验证的实现契约推定，回归测试在后续局内百分比修正下区分并锁定该阶段，证据缺口与后续确认流程见[修订 6](../data/zzz-hp-static-effects.md#修订-6核心证据作用域普通分支受益与爪印独立命中)。
+南宫玉初始异常掌控超过 110 的部分 1:1 转为冲击力，登记于 `panelRules`；输入阶段（初始掌控）、阈值与速率有冻结来源逐行证明，输出阶段（当前采用 `initial-fixed`）是未验证的实现契约推定，回归测试在后续局内百分比修正下区分并锁定该阶段。
 命破的贯穿力按已核实的生命/攻击关系生成。
 锋御音擎的基础防御力按同一等级与突破缩放产出 `defense` 的 `base-add`；克拉蕾的锐化动作以最终防御
-为缩放属性，锐暴伤害读取 `sharpCriticalDamage` 直伤属性（见[面板属性规范](../data/panel-attributes.md)
-与[技能倍率规范](../data/skill-actions.md)）。
+为缩放属性，锐暴伤害读取 `sharpCriticalDamage` 直伤属性。
 
 玄墨继承以太、烈霜继承冰的面板增伤与元素条件由 data 判定：依据来源特殊属性数值编码
 （`specialElementType.id`：205 玄墨、202 烈霜；200 凛刃无面板继承），证据指针指向该编码字段；
@@ -305,22 +302,22 @@ damageBonuses 为已结算元素增伤，包含对应装备和二件套。本次
 
 ## 动作与结果
 
-使用[技能动作目录](../data/skill-actions.md)的解析结果与已确认命中数。每个已确认独立命中分别计算；显示伤害分别向上取整后相加，数学期望不显示取整。
+使用动作解析结果与已确认命中数。每个已确认独立命中分别计算；显示伤害分别向上取整后相加，数学期望不显示取整。
 动作的 `resolutionContext` 必须与当前角色身份和影画档位一致；缺失或不一致返回 `CONTEXT_MISMATCH`。
-更改角色或影画后须重新调用 data 解析动作，不能复用旧配置的解析结果。
+更改角色或影画后须重新解析动作，不能复用旧配置的解析结果。
 aggregate 保留合计结果和限制，显示取整总值为 null；要求逐次计算或有效逐次加伤遇到未确认拆分时返回错误。
 仅失衡动作返回 `daze-only`；不可用动作保留原因，不以零伤害代替失败。
 
 动作可解析为 `damage` 不表示已覆盖该招式的全部机制；卢西娅破晓的
-[末段生命附加伤害缺口](../data/skill-actions.md#已知限制卢西娅合唱末段生命附加伤害)仍保留，当前结果不包含该项。
-月城柳的[极性紊乱动作限制](../data/skill-actions.md#已知限制月城柳极性紊乱)同样保留：
+末段生命附加伤害缺口仍保留，当前结果不包含该项。
+月城柳的极性紊乱动作限制同样保留：
 两条附加动作仍不可用，普通主动作与已接入的倍率增益不自动组成完整极性紊乱。
-露西亲卫队小猪的四条动作按[具名面板代算约定](../data/skill-actions.md#具名约定露西亲卫队小猪面板代算)计算：
+露西亲卫队小猪的四条动作按具名面板代算约定计算：
 露西同时为动作所有者、本次伤害实体与属性提供者，core 复用调用方配置的露西面板；
 小猪继承与核心强化不自动进入这四条动作；新增的显式
 [lucy-guard-boar 条件路径](../effects/execution.md#露西小猪继承与一次-m6-猪雨)可计算属性与一次 M6 爆炸，
 仍不模拟生命周期。
-克拉蕾的 25 条锐化动作按[具名锐化约定](../data/skill-actions.md#具名约定克拉蕾锐化伤害)计算：
+克拉蕾的 25 条锐化动作按具名锐化约定计算：
 整行倍率以最终防御缩放、电属性、`sharpen` 伤害种类聚合结算，暴击改按锐暴区；反制支援使用
 `counter-assist` 分类，在目录匹配中属于支援。
 
@@ -377,9 +374,7 @@ const input = {
 
 菲欧妮的四个动作 `0021`—`0024` 分别对应基础焚罪 CAL、基础烬火追魂 CAL、M4 焚罪追加异放与
 M4 烬火追魂追加异放；`0010`/`0014` 的直伤段与合计不受影响。调用方必须显式选择事件，不自动追加，
-也不模拟异常状态、积蓄、持续时间或战斗时间线。完整来源、锚点、消融与配装数值见
-[技能动作规范](../data/skill-actions.md#菲欧妮基础-cal-与影画-4-追加异放)和
-[PR-B4 计划](../../plans/pheony-static-damage-completion.md#84-组合完整配装-e2e)。
+也不模拟异常状态、积蓄、持续时间或战斗时间线。
 
 ### 特殊技最终等级
 
@@ -416,8 +411,7 @@ agent 来源绑定支持可选的 `potentialLevel`（整数域 0—6），含义
 
 ### 激活上下文与同队受益者选择
 
-雨果攻击选项的层数表示调用方声明的其他击破队友人数，七核心档、旧层数迁移及
-目录与低层输入的职责见[雨果人数语义](../data/zzz-hp-static-effects.md#修订-37雨果其他击破队友人数与七核心档)。
+雨果攻击选项的层数表示调用方声明的其他击破队友人数。
 
 目录与完整动作的每个 selection 都可携带 `trigger?: TriggerContext`，原样透传至
 低层 supplied 选择；不会按当前目标或时刻补造入场事件。`snapshots` 和 `atSeconds`
@@ -425,7 +419,6 @@ agent 来源绑定支持可选的 `potentialLevel`（整数域 0—6），含义
 `trigger.actorId`、`activationSnapshotId` 及绑定级 `veilVulnerabilityBonusAtEntry`
 比例输入；使用 `staticSourceBindingId(holderId, "agent", "1431")` 构造输入绑定。
 0 层关闭无需这组事实；低层 `StaticEffectSelection` 仍只接受正层数，关闭时省略选择。
-条件计算与尚未验证的换算见[帷幕登记](../data/zzz-hp-static-effects.md#修订-32叶瞬光帷幕易伤)，
 结果在 `segments[].damage.evaluation.contributions` 中以具名 `replace` 来源报告。
 
 选项选择支持可选的 `beneficiaryActorId`，只作用于声明 `declared-teammate-beneficiary` 机制的目录选项
@@ -475,8 +468,7 @@ const inputs = [
 其他未激活元素不受益；关闭使用 `layers: 0` 或省略选择。
 该集合不是敌人当前浸染状态，也不让计算器推算触发或 50 秒时间线。
 旧 `core-wind-*` ID 仍只覆盖风，不接受新的正层元素声明；同来源同职业分支的新旧
-选项不能同时开启。来源、合法元素、特殊属性映射和完整示例见
-[修订 43](../data/zzz-hp-static-effects.md#修订-43洛克茜核心有效元素增益)。
+选项不能同时开启。
 
 #### 蕾米埃尔自身特殊虚曜
 
@@ -514,12 +506,11 @@ current 精通读取仍保留以太条件。抗性沿用显式 baseline：调用
 
 本接口只计算同一静态时点，不增加时间线、自动触发或叠层模拟。输入对象不被修改；配置或时点变化后重新调用。
 
-资料和已核实规则当前使用游戏版本 `3.2`。动作是否可计算以解析结果为准，效果是否支持及缺失原因以
-[覆盖报告与限制](../data/zzz-hp-static-effects.md#实际覆盖与使用限制)为准；蕾米埃尔作为自身异常强度提供者的
-特殊虚曜耀变已按具名机制接入（见上文与[修订 10](../data/zzz-hp-static-effects.md#修订-10蕾米埃尔自身特殊虚曜接入)），
+资料和已核实规则当前使用游戏版本 `3.2`。动作是否可计算以解析结果为准；蕾米埃尔作为自身异常强度提供者的
+特殊虚曜耀变已按具名机制接入（见上文），
 普通异常/紊乱/异放/乱流仍不接受她作为 `anomalySource`，她提供给其他来源异常的已映射团队增益继续可用。锐化伤害按[锐化伤害公式](formulas/sharpen-damage.md)以最终防御缩放、锐暴区
-结算，其技能动作与增益接入见[技能倍率规范](../data/skill-actions.md)与[增益数据接入](../data/zzz-hp-static-effects.md)。
-十四个完整配装场景的验证边界见[端到端验收](../../plans/static-e2e-acceptance.md)，不推断全部角色、技能或未来资料版本均已验证。
+结算。
+不推断全部角色、技能或未来资料版本均已验证。
 
 ### 当前目标风化与直接攻击
 
