@@ -14,11 +14,15 @@ import {
   buildManifestUrl,
   buildEntityIndexUrl,
   buildEntityDetailUrl,
-  loadSourcePolicy,
   selectVersion,
   validateAllowedUrl,
   validateManifest,
 } from "../scripts/nanoka/policy.ts"
+import {
+  nanokaCachePolicy,
+  nanokaContentSignals,
+  nanokaSourcePolicy,
+} from "../scripts/nanoka/source.ts"
 
 const manifest = validateManifest({
   zzz: {
@@ -31,8 +35,8 @@ const manifest = validateManifest({
 describe("Nanoka version policy", () => {
   it.each(["username", "password", "port", "search", "hash"] as const)(
     "rejects forbidden URL component %s for manifests and data",
-    async (component) => {
-      const policy = await loadSourcePolicy()
+    (component) => {
+      const policy = nanokaSourcePolicy
       for (const kind of ["manifest", "data"] as const) {
         const url =
           kind === "manifest"
@@ -62,6 +66,37 @@ describe("Nanoka version policy", () => {
 
   it("rejects unknown command arguments", () => {
     expect(() => parseArguments(["fetch", "--unknown"])).toThrow("未知参数")
+    expect(() => parseArguments(["seal", "3.0", "--unknown"])).toThrow(
+      "未知参数",
+    )
+    expect(() => parseArguments(["verify"])).toThrow("verify 需要版本号")
+    expect(() => parseArguments(["other"])).toThrow(
+      "命令必须是 fetch、verify 或 seal",
+    )
+  })
+
+  it("exposes the source facts as typed constants", () => {
+    expect(nanokaSourcePolicy.languages).toEqual(["zh", "en"])
+    expect(
+      nanokaSourcePolicy.requestPolicy.retryableStatuses.length,
+    ).toBeGreaterThan(0)
+    for (const status of nanokaSourcePolicy.requestPolicy.retryableStatuses) {
+      expect(Number.isInteger(status)).toBe(true)
+      expect(status).toBeGreaterThanOrEqual(100)
+      expect(status).toBeLessThanOrEqual(599)
+    }
+    expect(nanokaContentSignals).toEqual({
+      observedAt: "2026-07-26",
+      search: "yes",
+      use: "reference",
+      aiTrain: "no",
+    })
+    expect(nanokaCachePolicy).toEqual({
+      localCache: true,
+      commitCachedResponses: false,
+      publishCachedResponses: false,
+      redistributionRequiresReview: true,
+    })
   })
 
   it("selects channels and explicit available versions without fallback", () => {
@@ -86,6 +121,14 @@ describe("Nanoka version policy", () => {
       entities: [],
       channel: "latest",
     })
+    expect(parseArguments(["verify", "3.0"])).toEqual({
+      command: "verify",
+      version: "3.0",
+    })
+    expect(parseArguments(["seal", "3.0"])).toEqual({
+      command: "seal",
+      version: "3.0",
+    })
     expect(
       parseArguments([
         "fetch",
@@ -102,7 +145,7 @@ describe("Nanoka version policy", () => {
       parseArguments(["fetch", "--channel", "live", "--version", "3.0"]),
     ).toThrow("互斥")
     expect(() => parseArguments(["verify", "--version", "3.0"])).toThrow(
-      "命令必须是 fetch",
+      "verify 需要版本号",
     )
   })
 
@@ -185,8 +228,8 @@ describe("Nanoka version policy", () => {
 })
 
 describe("Nanoka URL policy", () => {
-  it("accepts only configured manifest, index, and detail URLs", async () => {
-    const policy = await loadSourcePolicy()
+  it("accepts only configured manifest, index, and detail URLs", () => {
+    const policy = nanokaSourcePolicy
     expect(buildEntityIndexUrl(policy, "3.0", "character").href).toBe(
       "https://static.nanoka.cc/zzz/3.0/character.json",
     )

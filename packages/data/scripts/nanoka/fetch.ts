@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, rename, rm, writeFile } from "node:fs/promises"
+import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { NanokaHttpClient } from "./http.ts"
 import {
+  assertPlainDetailDocument,
   buildEntityDetailUrl,
   buildEntityIndexUrl,
   buildManifestUrl,
   decodeUtf8Json,
-  isPlainObject,
-  isValidEntityId,
-  packageDirectory,
+  discoverEntityIds,
   supportedEntityNames,
   type EntityName,
   type NanokaManifest,
@@ -17,8 +16,13 @@ import {
   validateManifest,
   validateVersion,
 } from "./policy.ts"
-
-export const rawNanokaCacheDirectory = join(packageDirectory, "raw", "nanoka")
+import {
+  createSnapshotManifest,
+  rawNanokaCacheDirectory,
+  sha256Hex,
+  writeSnapshotManifest,
+  type SnapshotFileEntry,
+} from "./snapshot.ts"
 
 export type FetchProgress =
   | {
@@ -43,8 +47,12 @@ export interface NanokaFetchResult {
   recordCounts: Record<EntityName, number>
   fetchedAssetCount: number
   fetchedBytes: number
-  cacheDirectory: string
+  snapshotDirectory: string
+  snapshotId: string
 }
+
+/** 调度窗口只限制同时挂起的任务数；真实请求并发由 HTTP 客户端的槽位决定。 */
+const scheduledTaskWindow = 16
 
 export async function fetchUpstreamManifest(
   policy: SourcePolicy,
@@ -68,6 +76,7 @@ export async function fetchNanokaData(options: {
   version: string
   entities?: readonly string[]
   cacheRoot?: string
+  now?: () => Date
   onProgress?: (progress: FetchProgress) => void
 }): Promise<NanokaFetchResult> {
   const {
@@ -82,10 +91,8 @@ export async function fetchNanokaData(options: {
     throw new Error(`版本不在 manifest available 中：${version}`)
 
   const entities = normalizeSelectedEntities(options.entities)
-  const cacheDirectory = join(
-    options.cacheRoot ?? rawNanokaCacheDirectory,
-    version,
-  )
+  const cacheRoot = options.cacheRoot ?? rawNanokaCacheDirectory
+  const snapshotDirectory = join(cacheRoot, version)
   const budget = createFetchBudget(policy)
   const recordCounts = Object.fromEntries(
     supportedEntityNames.map((entity) => [entity, 0]),
@@ -93,81 +100,156 @@ export async function fetchNanokaData(options: {
 
   options.onProgress?.({ stage: "preparing", requestedEntities: entities })
 
-  budget.reserveAsset(upstreamManifestBytes.byteLength)
-  await writeCacheFileAtomically(
-    join(cacheDirectory, "manifest.json"),
-    upstreamManifestBytes,
+  await mkdir(cacheRoot, { recursive: true })
+  await assertSnapshotTargetAbsent(snapshotDirectory)
+  const stagingDirectory = join(
+    cacheRoot,
+    `.staging-${version}-${randomUUID()}`,
   )
+  await mkdir(stagingDirectory)
+  const files: SnapshotFileEntry[] = []
 
-  for (const entity of entities) {
-    budget.reserveAdditionalAssets(1)
-    const indexBytes = await httpClient.fetchAsset(
-      buildEntityIndexUrl(policy, version, entity),
+  try {
+    budget.reserveAsset(upstreamManifestBytes.byteLength)
+    await writeStagedAsset(
+      stagingDirectory,
+      "manifest.json",
+      upstreamManifestBytes,
+      files,
     )
-    budget.reserveAsset(indexBytes.byteLength)
-    const indexValue = decodeUtf8Json(indexBytes, `${entity} 索引`)
-    const entityIds = discoverEntityIds(
-      indexValue,
-      entity,
-      policy.fetchLimits.maximumRecordsPerEntity,
-    )
-    budget.reserveAdditionalAssets(entityIds.length * policy.languages.length)
-    recordCounts[entity] = entityIds.length
 
-    const detailTasks = entityIds.flatMap((entityId) =>
-      policy.languages.map((language) => ({ entityId, language })),
-    )
-    options.onProgress?.({
-      stage: "entity-discovered",
-      entity,
-      recordCount: entityIds.length,
-      detailCount: detailTasks.length,
-    })
+    for (const entity of entities) {
+      budget.assertAssetCapacity(1)
+      const indexBytes = await httpClient.fetchAsset(
+        buildEntityIndexUrl(policy, version, entity),
+      )
+      budget.reserveAsset(indexBytes.byteLength)
+      const entityIds = discoverEntityIds(
+        decodeUtf8Json(indexBytes, `${entity} 索引`),
+        entity,
+        policy.fetchLimits.maximumRecordsPerEntity,
+      )
+      budget.assertAssetCapacity(entityIds.length * policy.languages.length)
+      recordCounts[entity] = entityIds.length
 
-    let completed = 0
-    await runWithConcurrency(
-      detailTasks,
-      policy.requestPolicy.maxConcurrency,
-      async ({ entityId, language }) => {
-        const bytes = await httpClient.fetchAsset(
-          buildEntityDetailUrl(policy, version, language, entity, entityId),
-        )
-        budget.reserveAsset(bytes.byteLength)
-        const detailValue = decodeUtf8Json(
-          bytes,
-          `${entity} ${language}/${entityId} 详情`,
-        )
-        if (!isPlainObject(detailValue))
-          throw new Error(
-            `${entity} ${language}/${entityId} 详情必须是普通对象`,
+      const detailTasks = entityIds.flatMap((entityId) =>
+        policy.languages.map((language) => ({ entityId, language })),
+      )
+      options.onProgress?.({
+        stage: "entity-discovered",
+        entity,
+        recordCount: entityIds.length,
+        detailCount: detailTasks.length,
+      })
+
+      let completed = 0
+      await runWithBoundedTaskWindow(
+        detailTasks,
+        async ({ entityId, language }) => {
+          const description = `${entity} ${language}/${entityId} 详情`
+          const bytes = await httpClient.fetchAsset(
+            buildEntityDetailUrl(policy, version, language, entity, entityId),
           )
-        await writeCacheFileAtomically(
-          join(cacheDirectory, language, entity, `${entityId}.json`),
-          bytes,
-        )
-        completed += 1
-        options.onProgress?.({
-          stage: "entity-details",
-          entity,
-          completed,
-          total: detailTasks.length,
-        })
+          budget.reserveAsset(bytes.byteLength)
+          assertPlainDetailDocument(
+            decodeUtf8Json(bytes, description),
+            description,
+          )
+          await writeStagedAsset(
+            stagingDirectory,
+            `${language}/${entity}/${entityId}.json`,
+            bytes,
+            files,
+          )
+          completed += 1
+          options.onProgress?.({
+            stage: "entity-details",
+            entity,
+            completed,
+            total: detailTasks.length,
+          })
+        },
+      )
+
+      await writeStagedAsset(
+        stagingDirectory,
+        `${entity}.json`,
+        indexBytes,
+        files,
+      )
+    }
+
+    const snapshotManifest = createSnapshotManifest({
+      version,
+      upstreamManifestSha256: sha256Hex(upstreamManifestBytes),
+      languages: policy.languages,
+      entities,
+      files,
+      provenance: {
+        origin: "fetch",
+        capturedAt: (options.now?.() ?? new Date()).toISOString(),
       },
-    )
+    })
+    await writeSnapshotManifest(stagingDirectory, snapshotManifest)
+    await assertSnapshotTargetAbsent(snapshotDirectory)
+    try {
+      await rename(stagingDirectory, snapshotDirectory)
+    } catch (error) {
+      throw new Error(
+        `快照写入失败：无法把暂存目录重命名为 ${snapshotDirectory}`,
+        { cause: error },
+      )
+    }
 
-    // 索引是缓存的发现边界，仅在其声明的全部详情成功后写入。
-    await writeCacheFileAtomically(
-      join(cacheDirectory, `${entity}.json`),
-      indexBytes,
-    )
+    return {
+      entities,
+      recordCounts,
+      fetchedAssetCount: budget.assetCount(),
+      fetchedBytes: budget.totalBytes(),
+      snapshotDirectory,
+      snapshotId: snapshotManifest.snapshotId,
+    }
+  } catch (error) {
+    await rm(stagingDirectory, { recursive: true, force: true })
+    throw error
   }
+}
 
-  return {
-    entities,
-    recordCounts,
-    fetchedAssetCount: budget.assetCount(),
-    fetchedBytes: budget.totalBytes(),
-    cacheDirectory,
+async function writeStagedAsset(
+  stagingDirectory: string,
+  relativePath: string,
+  bytes: Uint8Array,
+  files: SnapshotFileEntry[],
+): Promise<void> {
+  const path = join(stagingDirectory, ...relativePath.split("/"))
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, bytes)
+  files.push({
+    path: relativePath,
+    sha256: sha256Hex(bytes),
+    bytes: bytes.byteLength,
+  })
+}
+
+async function assertSnapshotTargetAbsent(path: string): Promise<void> {
+  if (!(await pathExists(path))) return
+  throw new Error(
+    `目标快照目录已存在：${path}。快照不可变，不会覆盖已有目录；请移走或删除该目录，或选择其他版本。`,
+  )
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await lstat(path)
+    return true
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    )
+      return false
+    throw error
   }
 }
 
@@ -187,42 +269,15 @@ function isEntityName(value: string): value is EntityName {
   return supportedEntityNames.includes(value as EntityName)
 }
 
-function discoverEntityIds(
-  value: unknown,
-  entity: EntityName,
-  maximumRecords: number,
-): string[] {
-  if (!isPlainObject(value)) throw new Error(`${entity} 索引必须是普通对象`)
-  const entries = Object.entries(value)
-  if (entries.length === 0) throw new Error(`${entity} 索引不能为空`)
-  if (entries.length > maximumRecords)
-    throw new Error(
-      `${entity} 记录数 ${entries.length} 超过单实体上限 ${maximumRecords}`,
-    )
-  for (const [entityId, summary] of entries) {
-    if (!isValidEntityId(entityId))
-      throw new Error(`${entity} 索引包含非法实体 ID`)
-    if (!isPlainObject(summary))
-      throw new Error(`${entity} 索引 ${entityId} 必须是普通对象`)
-  }
-  return entries
-    .map(([entityId]) => entityId)
-    .toSorted((left, right) => {
-      const leftId = BigInt(left)
-      const rightId = BigInt(right)
-      return leftId < rightId ? -1 : leftId > rightId ? 1 : 0
-    })
-}
-
 function createFetchBudget(policy: SourcePolicy): {
   reserveAsset(bytes: number): void
-  reserveAdditionalAssets(count: number): void
+  assertAssetCapacity(count: number): void
   assetCount(): number
   totalBytes(): number
 } {
   let assetCount = 0
   let totalBytes = 0
-  const reserveAdditionalAssets = (count: number): void => {
+  const assertAssetCapacity = (count: number): void => {
     if (
       !Number.isSafeInteger(count) ||
       count < 0 ||
@@ -234,7 +289,7 @@ function createFetchBudget(policy: SourcePolicy): {
   }
   return {
     reserveAsset(bytes) {
-      reserveAdditionalAssets(1)
+      assertAssetCapacity(1)
       if (bytes > policy.fetchLimits.maximumBytesPerRun - totalBytes)
         throw new Error(
           `本次抓取总字节数超过上限 ${policy.fetchLimits.maximumBytesPerRun}`,
@@ -242,29 +297,14 @@ function createFetchBudget(policy: SourcePolicy): {
       assetCount += 1
       totalBytes += bytes
     },
-    reserveAdditionalAssets,
+    assertAssetCapacity,
     assetCount: () => assetCount,
     totalBytes: () => totalBytes,
   }
 }
 
-async function writeCacheFileAtomically(
-  path: string,
-  bytes: Uint8Array,
-): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const temporaryPath = `${path}.tmp-${process.pid}-${randomUUID()}`
-  try {
-    await writeFile(temporaryPath, bytes, { flag: "wx" })
-    await rename(temporaryPath, path)
-  } finally {
-    await rm(temporaryPath, { force: true })
-  }
-}
-
-async function runWithConcurrency<T>(
+async function runWithBoundedTaskWindow<T>(
   values: readonly T[],
-  concurrency: number,
   operation: (value: T) => Promise<void>,
 ): Promise<void> {
   let nextIndex = 0
@@ -282,8 +322,9 @@ async function runWithConcurrency<T>(
     }
   }
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, values.length) }, async () =>
-      worker(),
+    Array.from(
+      { length: Math.min(scheduledTaskWindow, values.length) },
+      async () => worker(),
     ),
   )
   if (failure !== undefined) throw failure

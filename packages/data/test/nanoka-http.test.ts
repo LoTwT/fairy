@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { NanokaHttpClient } from "../scripts/nanoka/http.ts"
-import { loadSourcePolicy } from "../scripts/nanoka/policy.ts"
+import { nanokaSourcePolicy } from "../scripts/nanoka/source.ts"
 
 describe("Nanoka HTTP client", () => {
   it.each([false, true])(
@@ -137,7 +137,7 @@ describe("Nanoka HTTP client", () => {
   })
 
   it("cancels open error bodies before releasing concurrency slots", async () => {
-    const policy = await loadSourcePolicy()
+    const policy = structuredClone(nanokaSourcePolicy)
     const events: string[] = []
     let releaseCancellation!: () => void
     const cancellationBarrier = new Promise<void>((resolve) => {
@@ -237,12 +237,49 @@ describe("Nanoka HTTP client", () => {
           initialRetryDelayMs: 375,
         },
       },
-      { fetchImplementation, sleep, now: () => clock },
+      {
+        fetchImplementation,
+        sleep,
+        now: () => clock,
+        random: () => 0,
+      },
     )
 
     await client.fetchAsset(new URL("https://static.nanoka.cc/manifest.json"))
-    expect(sleep).toHaveBeenNthCalledWith(1, 375)
+    expect(sleep).toHaveBeenNthCalledWith(1, 187)
     expect(sleep).toHaveBeenNthCalledWith(2, 1000)
+  })
+
+  it("applies injectable jitter to exponential retry delays", async () => {
+    const policy = await testPolicy()
+    const sleeps: number[] = []
+    const randomValues = [0, 1]
+    const fetchImplementation = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+      .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }))
+    const client = new NanokaHttpClient(
+      {
+        ...policy,
+        requestPolicy: {
+          ...policy.requestPolicy,
+          initialRetryDelayMs: 1000,
+          maximumRetryDelayMs: 3000,
+          maximumAttempts: 3,
+        },
+      },
+      {
+        fetchImplementation,
+        sleep: async (milliseconds) => {
+          sleeps.push(milliseconds)
+        },
+        random: () => randomValues.shift() ?? 0,
+      },
+    )
+
+    await client.fetchAsset(new URL("https://static.nanoka.cc/manifest.json"))
+    expect(sleeps).toEqual([500, 2000])
   })
 
   it("reports oversized Retry-After as retry exhaustion", async () => {
@@ -310,7 +347,7 @@ describe("Nanoka HTTP client", () => {
   })
 
   it("serializes concurrent request-start reservations", async () => {
-    const policy = await loadSourcePolicy()
+    const policy = structuredClone(nanokaSourcePolicy)
     const starts: number[] = []
     const initialClock = Date.now()
     let clock = initialClock
@@ -352,7 +389,7 @@ describe("Nanoka HTTP client", () => {
   })
 
   it("holds concurrency slots through response body consumption", async () => {
-    const policy = await loadSourcePolicy()
+    const policy = structuredClone(nanokaSourcePolicy)
     let releaseFirstBody!: () => void
     const firstBodyBarrier = new Promise<void>((resolve) => {
       releaseFirstBody = resolve
@@ -436,6 +473,7 @@ describe("Nanoka HTTP client", () => {
       sleep: async (milliseconds) => {
         events.push(`retry-sleep:${milliseconds}`)
       },
+      random: () => 1,
     })
 
     expect(
@@ -474,7 +512,7 @@ describe("Nanoka HTTP client", () => {
 })
 
 async function testPolicy() {
-  const policy = await loadSourcePolicy()
+  const policy = structuredClone(nanokaSourcePolicy)
   return {
     ...policy,
     requestPolicy: {

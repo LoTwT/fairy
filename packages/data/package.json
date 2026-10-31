@@ -13,8 +13,10 @@
     "check": "pnpm check:source",
     "check:source": "pnpm typecheck && pnpm test",
     "fetch:nanoka": "node scripts/nanoka-source.ts fetch",
+    "seal:nanoka": "node scripts/nanoka-source.ts seal",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:nanoka": "node scripts/nanoka-source.ts verify"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -1,12 +1,7 @@
-import { readFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
-
-import {
-  isValidEntityId,
-  supportedLanguages,
-} from "../../src/nanoka-identity.ts"
+import { isValidEntityId } from "../../src/nanoka-identity.ts"
 import type { SupportedLanguage } from "../../src/nanoka-identity.ts"
+import type { SourcePolicy } from "./source.ts"
+export type { SourcePolicy } from "./source.ts"
 export {
   isValidEntityId,
   supportedLanguages,
@@ -25,35 +20,6 @@ export const supportedEntityNames = [
 export type EntityName = (typeof supportedEntityNames)[number]
 export type VersionSelection = "live" | "latest" | "version" | "interactive"
 
-export interface SourcePolicy {
-  sourceId: string
-  game: "zzz"
-  manifestUrl: string
-  staticDataBaseUrl: string
-  allowlist: {
-    host: string
-    manifestPath: string
-    dataPathPrefix: string
-  }
-  languages: SupportedLanguage[]
-  requestPolicy: {
-    maxConcurrency: number
-    minimumStartIntervalMs: number
-    timeoutMs: number
-    maximumAttempts: number
-    retryableStatuses: number[]
-    initialRetryDelayMs: number
-    maximumRetryDelayMs: number
-    maximumResponseBytes: number
-  }
-  fetchLimits: {
-    maximumRecordsPerEntity: number
-    maximumAssetsPerRun: number
-    maximumBytesPerRun: number
-  }
-  userAgent: string
-}
-
 export interface NanokaManifest {
   zzz: {
     live: string
@@ -62,69 +28,9 @@ export interface NanokaManifest {
   }
 }
 
-interface RegistryDocument {
-  schemaVersion: string
-  sources: Record<string, unknown>
-}
-
 const maximumVersionLength = 128
 const maximumAvailableVersions = 1000
 const versionPattern = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/u
-const scriptDirectory = dirname(fileURLToPath(import.meta.url))
-export const packageDirectory = join(scriptDirectory, "..", "..")
-
-export async function loadSourcePolicy(): Promise<SourcePolicy> {
-  const registryPath = join(packageDirectory, "source-registry.json")
-  const registry = decodeUtf8Json(
-    new Uint8Array(await readFile(registryPath)),
-    registryPath,
-  ) as RegistryDocument
-  if (registry.schemaVersion !== "fairy-source-registry/v1")
-    throw new Error(`来源配置无效：${registryPath}`)
-  return validateSourcePolicy(registry.sources?.["nanoka-zzz"])
-}
-
-/** 离线构建与抓取共用同一配置校验；历史恢复可验证此前登记的语言子集，不能用于新输入构建。 */
-export function validateSourcePolicy(
-  value: unknown,
-  options: { historicalLanguages?: boolean } = {},
-): SourcePolicy {
-  const source = value as SourcePolicy | undefined
-  if (
-    source?.sourceId !== "nanoka-zzz" ||
-    source.game !== "zzz" ||
-    source.manifestUrl !== "https://static.nanoka.cc/manifest.json" ||
-    source.staticDataBaseUrl !== "https://static.nanoka.cc/zzz/" ||
-    source.allowlist?.host !== "static.nanoka.cc" ||
-    source.allowlist.manifestPath !== "/manifest.json" ||
-    source.allowlist.dataPathPrefix !== "/zzz/" ||
-    !Array.isArray(source.languages) ||
-    source.languages.length === 0 ||
-    new Set(source.languages).size !== source.languages.length ||
-    !source.languages.every((language) =>
-      supportedLanguages.includes(language),
-    ) ||
-    (!options.historicalLanguages &&
-      source.languages.length !== supportedLanguages.length) ||
-    !isPositiveInteger(source.requestPolicy?.maxConcurrency) ||
-    !isNonNegativeInteger(source.requestPolicy.minimumStartIntervalMs) ||
-    !isPositiveInteger(source.requestPolicy.timeoutMs) ||
-    !isPositiveInteger(source.requestPolicy.maximumAttempts) ||
-    !Array.isArray(source.requestPolicy.retryableStatuses) ||
-    !isPositiveInteger(source.requestPolicy.initialRetryDelayMs) ||
-    !isPositiveInteger(source.requestPolicy.maximumRetryDelayMs) ||
-    !isPositiveInteger(source.requestPolicy.maximumResponseBytes) ||
-    !isPositiveInteger(source.fetchLimits?.maximumRecordsPerEntity) ||
-    !isPositiveInteger(source.fetchLimits.maximumAssetsPerRun) ||
-    !isPositiveInteger(source.fetchLimits.maximumBytesPerRun) ||
-    typeof source.userAgent !== "string" ||
-    source.userAgent.length === 0
-  ) {
-    throw new Error("来源配置无效：nanoka-zzz")
-  }
-
-  return structuredClone(source)
-}
 
 export function validateManifest(value: unknown): NanokaManifest {
   if (!isPlainObject(value) || !isPlainObject(value.zzz)) {
@@ -335,10 +241,39 @@ export function isPlainObject(
   )
 }
 
-function isPositiveInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && Number(value) > 0
+/** 从实体索引动态发现详情 ID；抓取与封存共用同一轻量检查。 */
+export function discoverEntityIds(
+  value: unknown,
+  entity: EntityName,
+  maximumRecords: number,
+): string[] {
+  if (!isPlainObject(value)) throw new Error(`${entity} 索引必须是普通对象`)
+  const entries = Object.entries(value)
+  if (entries.length === 0) throw new Error(`${entity} 索引不能为空`)
+  if (entries.length > maximumRecords)
+    throw new Error(
+      `${entity} 记录数 ${entries.length} 超过单实体上限 ${maximumRecords}`,
+    )
+  for (const [entityId, summary] of entries) {
+    if (!isValidEntityId(entityId))
+      throw new Error(`${entity} 索引包含非法实体 ID`)
+    if (!isPlainObject(summary))
+      throw new Error(`${entity} 索引 ${entityId} 必须是普通对象`)
+  }
+  return entries
+    .map(([entityId]) => entityId)
+    .toSorted((left, right) => {
+      const leftId = BigInt(left)
+      const rightId = BigInt(right)
+      return leftId < rightId ? -1 : leftId > rightId ? 1 : 0
+    })
 }
 
-function isNonNegativeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && Number(value) >= 0
+/** 详情文档的顶层轻量检查；抓取与封存共用同一错误语义。 */
+export function assertPlainDetailDocument(
+  value: unknown,
+  description: string,
+): Record<string, unknown> {
+  if (!isPlainObject(value)) throw new Error(`${description}必须是普通对象`)
+  return value
 }

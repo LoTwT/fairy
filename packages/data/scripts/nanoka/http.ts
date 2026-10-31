@@ -8,6 +8,7 @@ export class NanokaHttpClient {
   readonly #fetchImplementation: FetchImplementation
   readonly #sleep: (milliseconds: number) => Promise<unknown>
   readonly #now: () => number
+  readonly #random: () => number
   #nextRequestStart: number | undefined
   #startReservation: Promise<void> = Promise.resolve()
   #activeRequests = 0
@@ -19,12 +20,14 @@ export class NanokaHttpClient {
       fetchImplementation?: FetchImplementation
       sleep?: (milliseconds: number) => Promise<unknown>
       now?: () => number
+      random?: () => number
     } = {},
   ) {
     this.#policy = policy
     this.#fetchImplementation = options.fetchImplementation ?? fetch
     this.#sleep = options.sleep ?? ((milliseconds) => delay(milliseconds))
     this.#now = options.now ?? Date.now
+    this.#random = options.random ?? Math.random
   }
 
   async fetchAsset(url: URL): Promise<Uint8Array> {
@@ -178,10 +181,13 @@ export class NanokaHttpClient {
   }
 
   #exponentialRetryDelay(attempt: number): number {
-    return Math.min(
+    const ceiling = Math.min(
       this.#policy.requestPolicy.initialRetryDelayMs * 2 ** (attempt - 1),
       this.#policy.requestPolicy.maximumRetryDelayMs,
     )
+    // 等量抖动：随机源取 [0, 1] 时延迟落在 [ceiling / 2, ceiling]。
+    const random = Math.min(1, Math.max(0, this.#random()))
+    return Math.floor(ceiling / 2 + (ceiling / 2) * random)
   }
 }
 

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import {
   cp,
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -14,6 +15,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { stripVTControlCharacters } from "node:util"
 import { afterEach, describe, expect, it } from "vitest"
+import { supportedEntityNames } from "../scripts/nanoka/policy.ts"
 
 const testDirectory = dirname(fileURLToPath(import.meta.url))
 const packageDirectory = join(testDirectory, "..")
@@ -28,7 +30,7 @@ afterEach(async () => {
 })
 
 describe("Nanoka CLI", () => {
-  it("reports a closed stdout pipe without interrupting cache writes or printing a stack", async () => {
+  it("reports a closed stdout pipe without interrupting snapshot writes or printing a stack", async () => {
     const result = await runCli(["fetch", "--entity", "character"], {
       closedStdout: true,
     })
@@ -44,6 +46,12 @@ describe("Nanoka CLI", () => {
         ),
       ),
     ).toEqual({ "1": { name: "Fixture" } })
+    expect(
+      await readFile(
+        join(result.directory, "raw/nanoka/3.0/snapshot.json"),
+        "utf8",
+      ),
+    ).toContain('"format": "fairy-nanoka-snapshot/v1"')
   }, 10_000)
 
   it("keeps reporting a later fetch failure after the output failure", async () => {
@@ -60,9 +68,7 @@ describe("Nanoka CLI", () => {
       /^Nanoka 数据源命令失败：character (?:zh|en)\/1 详情必须是普通对象$/u,
     )
     expect(result.requests.length).toBeGreaterThan(2)
-    expect(
-      await readdir(join(result.directory, "raw", "nanoka", "3.0")),
-    ).not.toContain("character.json")
+    expect(await readdir(join(result.directory, "raw", "nanoka"))).toEqual([])
   }, 10_000)
 
   it.each([
@@ -86,8 +92,9 @@ describe("Nanoka CLI", () => {
       expect(result.stderr).toBe("")
       expect(result.stdout).toContain(`已选择版本：${version}（${selectedBy}）`)
       expect(result.stdout).toContain("character 详情进度：2/2")
-      expect(result.stdout).toContain(`Nanoka 本地缓存更新完成：${version}`)
+      expect(result.stdout).toContain(`Nanoka 快照写入完成：${version}`)
       expect(result.stdout).toContain("本次资源: 4")
+      expect(result.stdout).toMatch(/snapshotId: [0-9a-f]{64}/u)
       expect(result.stdout).not.toContain("请选择")
       expect(result.requests).toHaveLength(4)
       expect(result.requests[0]).toBe("/manifest.json")
@@ -106,6 +113,12 @@ describe("Nanoka CLI", () => {
           ),
         ),
       ).toEqual({ "1": { name: "Fixture" } })
+      expect(
+        await readFile(
+          join(result.directory, "raw", "nanoka", version, "snapshot.json"),
+          "utf8",
+        ),
+      ).toContain(`"version": "${version}"`)
     },
     10_000,
   )
@@ -117,7 +130,7 @@ describe("Nanoka CLI", () => {
     expect(result.code).toBe(0)
     expect(result.stdout).toContain("输入无效")
     expect(result.stdout).toContain("已选择版本：3.1（interactive）")
-    expect(result.stdout).toContain("Nanoka 本地缓存更新完成：3.1")
+    expect(result.stdout).toContain("Nanoka 快照写入完成：3.1")
     expect(result.requestsBeforeAnswers).toEqual([
       ["/manifest.json"],
       ["/manifest.json"],
@@ -150,18 +163,62 @@ describe("Nanoka CLI", () => {
     expect(await readdir(result.directory)).not.toContain("raw")
   }, 10_000)
 
-  it("reports fetch failures with a failing exit code and no completion message or index", async () => {
+  it("reports fetch failures with a failing exit code and no partial snapshot", async () => {
     const result = await runCli(["fetch", "--entity", "character"], {
       invalidDetail: true,
     })
     expect(result.code).toBe(1)
     expect(result.stderr).toContain("Nanoka 数据源命令失败")
     expect(result.stderr).toContain("详情必须是普通对象")
-    expect(result.stdout).not.toContain("本地缓存更新完成")
+    expect(result.stdout).not.toContain("快照写入完成")
     expect(result.requests.length).toBeGreaterThan(2)
+    expect(await readdir(join(result.directory, "raw", "nanoka"))).toEqual([])
+  }, 10_000)
+
+  it("verifies a fetched snapshot without network access", async () => {
+    const fetched = await runCli(["fetch", "--entity", "character"])
+    const verified = await runCli(["verify", "3.0"], {
+      directory: fetched.directory,
+    })
+
+    expect(verified.code).toBe(0)
+    expect(verified.stderr).toBe("")
+    expect(verified.stdout).toContain("Nanoka 快照校验通过：3.0")
+    expect(verified.stdout).toMatch(/snapshotId: [0-9a-f]{64}/u)
+    expect(verified.requests).toEqual([])
+  }, 15_000)
+
+  it("fails verification when the snapshot manifest is missing", async () => {
+    const result = await runCli(["verify", "3.0"])
+
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("快照缺少 snapshot.json")
+    expect(result.requests).toEqual([])
+  }, 10_000)
+
+  it("seals a legacy cache and then verifies it offline", async () => {
+    const directory = await createCliWorkspace()
+    await writeLegacyCache(directory)
+    const sealed = await runCli(["seal", "3.0"], { directory })
+    expect(sealed.code).toBe(0)
+    expect(sealed.stderr).toBe("")
+    expect(sealed.stdout).toContain("Nanoka 快照封存完成：3.0")
+    expect(sealed.requests).toEqual([])
     expect(
-      await readdir(join(result.directory, "raw", "nanoka", "3.0")),
-    ).not.toContain("character.json")
+      await readFile(join(directory, "raw/nanoka/3.0/snapshot.json"), "utf8"),
+    ).toContain('"origin": "seal"')
+
+    const verified = await runCli(["verify", "3.0"], { directory })
+    expect(verified.code).toBe(0)
+    expect(verified.stdout).toContain("Nanoka 快照校验通过：3.0")
+    expect(verified.requests).toEqual([])
+  }, 15_000)
+
+  it("rejects snapshot commands without a version", async () => {
+    const result = await runCli(["seal"])
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("seal 需要版本号")
+    expect(result.requests).toEqual([])
   }, 10_000)
 })
 
@@ -171,27 +228,12 @@ async function runCli(
     answers?: string[]
     invalidDetail?: boolean
     closedStdout?: boolean
+    directory?: string
   } = {},
 ) {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), "nanoka-cli-")))
-  temporaryDirectories.push(directory)
-  await cp(join(packageDirectory, "scripts"), join(directory, "scripts"), {
-    recursive: true,
-  })
-  await cp(join(packageDirectory, "src"), join(directory, "src"), {
-    recursive: true,
-  })
-  await cp(
-    join(packageDirectory, "source-registry.json"),
-    join(directory, "source-registry.json"),
-  )
-  await writeFile(join(directory, "package.json"), '{"type":"module"}\n')
-  const preloadPath = join(directory, "nanoka-cli-preload#%.ts")
-  await cp(
-    join(testDirectory, "fixtures", "nanoka-cli-preload.ts"),
-    preloadPath,
-  )
+  const directory = options.directory ?? (await createCliWorkspace())
   const requestLog = join(directory, "requests.log")
+  const preloadPath = join(directory, "nanoka-cli-preload#%.ts")
   const child = spawn(
     process.execPath,
     [
@@ -264,6 +306,42 @@ async function runCli(
   } finally {
     clearTimeout(timeout)
     child.kill()
+  }
+}
+
+async function createCliWorkspace(): Promise<string> {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "nanoka-cli-")))
+  temporaryDirectories.push(directory)
+  await cp(join(packageDirectory, "scripts"), join(directory, "scripts"), {
+    recursive: true,
+  })
+  await cp(join(packageDirectory, "src"), join(directory, "src"), {
+    recursive: true,
+  })
+  await writeFile(join(directory, "package.json"), '{"type":"module"}\n')
+  await cp(
+    join(testDirectory, "fixtures", "nanoka-cli-preload.ts"),
+    join(directory, "nanoka-cli-preload#%.ts"),
+  )
+  return directory
+}
+
+async function writeLegacyCache(directory: string): Promise<void> {
+  const cacheDirectory = join(directory, "raw", "nanoka", "3.0")
+  await mkdir(cacheDirectory, { recursive: true })
+  await writeFile(
+    join(cacheDirectory, "manifest.json"),
+    JSON.stringify({ zzz: { live: "3.0", latest: "3.0", available: ["3.0"] } }),
+  )
+  for (const entity of supportedEntityNames) {
+    await writeFile(join(cacheDirectory, `${entity}.json`), '{"1":{}}\n')
+    for (const language of ["zh", "en"]) {
+      await mkdir(join(cacheDirectory, language, entity), { recursive: true })
+      await writeFile(
+        join(cacheDirectory, language, entity, "1.json"),
+        '{"id":1}\n',
+      )
+    }
   }
 }
 

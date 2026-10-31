@@ -4,28 +4,65 @@ import { createInterface } from "node:readline/promises"
 import { pathToFileURL } from "node:url"
 import { NanokaHttpClient } from "./nanoka/http.ts"
 import {
-  loadSourcePolicy,
   selectVersion,
   type NanokaManifest,
   type VersionSelection,
 } from "./nanoka/policy.ts"
+import {
+  sealNanokaSnapshot,
+  verifyNanokaSnapshot,
+  type SnapshotSummary,
+} from "./nanoka/snapshot.ts"
+import { nanokaSourcePolicy } from "./nanoka/source.ts"
 import {
   fetchNanokaData,
   fetchUpstreamManifest,
   type FetchProgress,
 } from "./nanoka/fetch.ts"
 
-interface ParsedArguments {
+interface FetchArguments {
   command: "fetch"
   channel?: "live" | "latest"
   version?: string
   entities: string[]
 }
 
+interface VerifyArguments {
+  command: "verify"
+  version: string
+}
+
+interface SealArguments {
+  command: "seal"
+  version: string
+}
+
+export type ParsedArguments = FetchArguments | VerifyArguments | SealArguments
+
 export function parseArguments(arguments_: string[]): ParsedArguments {
   const command = arguments_.shift()
-  if (command !== "fetch") throw new Error("命令必须是 fetch")
+  if (command === "verify" || command === "seal") {
+    return parseSnapshotArguments(command, arguments_)
+  }
+  if (command !== "fetch") throw new Error("命令必须是 fetch、verify 或 seal")
+  return parseFetchArguments(arguments_)
+}
 
+function parseSnapshotArguments(
+  command: "verify" | "seal",
+  arguments_: string[],
+): VerifyArguments | SealArguments {
+  const version = arguments_.shift()
+  if (version === undefined || version.startsWith("--")) {
+    throw new Error(`${command} 需要版本号`)
+  }
+  if (arguments_.length > 0) throw new Error(`未知参数：${arguments_[0]}`)
+  return command === "verify"
+    ? { command: "verify", version }
+    : { command: "seal", version }
+}
+
+function parseFetchArguments(arguments_: string[]): FetchArguments {
   let channel: "live" | "latest" | undefined
   let version: string | undefined
   const entities: string[] = []
@@ -58,7 +95,7 @@ export function parseArguments(arguments_: string[]): ParsedArguments {
     throw new Error("--channel 和 --version 互斥")
   }
   return {
-    command,
+    command: "fetch",
     entities,
     ...(channel === undefined ? {} : { channel }),
     ...(version === undefined ? {} : { version }),
@@ -133,6 +170,18 @@ export function formatFetchProgress(
   }
 }
 
+export function formatSnapshotSummary(
+  heading: string,
+  summary: SnapshotSummary,
+): string {
+  return [
+    heading,
+    `快照目录: ${summary.snapshotDirectory}`,
+    `snapshotId: ${summary.snapshotId}`,
+    `文件数: ${summary.fileCount}`,
+  ].join("\n")
+}
+
 export async function run(
   arguments_: string[],
   terminal = {
@@ -141,8 +190,23 @@ export async function run(
   },
 ): Promise<void> {
   const parsed = parseArguments([...arguments_])
-  const policy = await loadSourcePolicy()
 
+  if (parsed.command === "verify") {
+    const summary = await verifyNanokaSnapshot({ version: parsed.version })
+    process.stdout.write(
+      `${formatSnapshotSummary(`Nanoka 快照校验通过：${parsed.version}`, summary)}\n`,
+    )
+    return
+  }
+  if (parsed.command === "seal") {
+    const summary = await sealNanokaSnapshot({ version: parsed.version })
+    process.stdout.write(
+      `${formatSnapshotSummary(`Nanoka 快照封存完成：${parsed.version}`, summary)}\n`,
+    )
+    return
+  }
+
+  const policy = nanokaSourcePolicy
   const httpClient = new NanokaHttpClient(policy)
   process.stdout.write("正在获取 Nanoka 版本 manifest…\n")
   const { bytes: manifestBytes, manifest } = await fetchUpstreamManifest(
@@ -177,13 +241,14 @@ export async function run(
   })
   process.stdout.write(
     [
-      `Nanoka 本地缓存更新完成：${version}`,
+      `Nanoka 快照写入完成：${version}`,
       ...result.entities.map(
         (entity) => `${entity}: ${result.recordCounts[entity]} 条记录`,
       ),
       `本次资源: ${result.fetchedAssetCount}`,
       `本次字节: ${result.fetchedBytes}`,
-      `缓存目录: ${result.cacheDirectory}`,
+      `快照目录: ${result.snapshotDirectory}`,
+      `snapshotId: ${result.snapshotId}`,
     ].join("\n") + "\n",
   )
 }

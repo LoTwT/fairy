@@ -1,4 +1,12 @@
-import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises"
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -7,11 +15,13 @@ import {
   fetchUpstreamManifest,
 } from "../scripts/nanoka/fetch.ts"
 import { NanokaHttpClient } from "../scripts/nanoka/http.ts"
+import type { NanokaManifest, SourcePolicy } from "../scripts/nanoka/policy.ts"
 import {
-  loadSourcePolicy,
-  type NanokaManifest,
-  type SourcePolicy,
-} from "../scripts/nanoka/policy.ts"
+  computeSnapshotId,
+  sha256Hex,
+  verifyNanokaSnapshot,
+} from "../scripts/nanoka/snapshot.ts"
+import { nanokaSourcePolicy } from "../scripts/nanoka/source.ts"
 
 const temporaryDirectories: string[] = []
 const manifest: NanokaManifest = {
@@ -21,6 +31,8 @@ const manifest: NanokaManifest = {
     available: ["3.0"],
   },
 }
+const manifestBytes = bytes(JSON.stringify(manifest))
+const fixedDate = new Date("2026-10-31T08:00:00.000Z")
 
 afterEach(async () => {
   await Promise.all(
@@ -30,140 +42,9 @@ afterEach(async () => {
   )
 })
 
-describe("Nanoka fetch cache", () => {
-  it.each([1, 4])(
-    "does not request another index after using all %s asset slots",
-    async (maximumAssetsPerRun) => {
-      const policy = await testPolicy()
-      policy.fetchLimits.maximumAssetsPerRun = maximumAssetsPerRun
-      const cacheRoot = await temporaryDirectory()
-      const fetchImplementation = vi.fn<typeof fetch>(async (input) =>
-        jsonResponse(
-          bytes(
-            new URL(String(input)).pathname.endsWith("/character.json")
-              ? '{"1":{}}'
-              : "{}",
-          ),
-        ),
-      )
-      await expect(
-        fetchNanokaData({
-          policy,
-          httpClient: new NanokaHttpClient(policy, {
-            fetchImplementation,
-            sleep: async () => {},
-          }),
-          upstreamManifestBytes: bytes(JSON.stringify(manifest)),
-          upstreamManifest: manifest,
-          version: "3.0",
-          entities: ["character", "equipment"],
-          cacheRoot,
-        }),
-      ).rejects.toThrow(`本次抓取资源数量超过上限 ${maximumAssetsPerRun}`)
-      expect(fetchImplementation).toHaveBeenCalledTimes(maximumAssetsPerRun - 1)
-      await expect(
-        stat(join(cacheRoot, "3.0", "equipment.json")),
-      ).rejects.toMatchObject({ code: "ENOENT" })
-      if (maximumAssetsPerRun === 4) {
-        expect(
-          await readFile(join(cacheRoot, "3.0", "character.json"), "utf8"),
-        ).toBe('{"1":{}}')
-      }
-    },
-  )
-
-  it.each([
-    ["{}", "索引不能为空"],
-    ['{"01":{}}', "非法实体 ID"],
-    ['{"1":null}', "必须是普通对象"],
-    ['{"1":[]}', "必须是普通对象"],
-  ])(
-    "rejects invalid index %s before requesting details or publishing it",
-    async (indexJson, message) => {
-      const policy = await testPolicy()
-      const cacheRoot = await temporaryDirectory()
-      const fetchImplementation = vi.fn<typeof fetch>(async () =>
-        jsonResponse(bytes(indexJson)),
-      )
-      await expect(
-        fetchNanokaData({
-          policy,
-          httpClient: new NanokaHttpClient(policy, {
-            fetchImplementation,
-            sleep: async () => {},
-          }),
-          upstreamManifestBytes: bytes(JSON.stringify(manifest)),
-          upstreamManifest: manifest,
-          version: "3.0",
-          entities: ["character"],
-          cacheRoot,
-        }),
-      ).rejects.toThrow(message)
-      expect(fetchImplementation).toHaveBeenCalledTimes(1)
-      await expect(
-        stat(join(cacheRoot, "3.0", "character.json")),
-      ).rejects.toMatchObject({ code: "ENOENT" })
-    },
-  )
-
-  it("rejects an unavailable version before making requests or writing cache files", async () => {
-    const policy = await testPolicy()
-    const cacheRoot = await temporaryDirectory()
-    const fetchImplementation = vi.fn<typeof fetch>(async () =>
-      jsonResponse(bytes('{"1":{}}')),
-    )
-    await expect(
-      fetchNanokaData({
-        policy,
-        httpClient: new NanokaHttpClient(policy, {
-          fetchImplementation,
-          sleep: async () => {},
-        }),
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
-        upstreamManifest: manifest,
-        version: "4.0",
-        entities: ["character"],
-        cacheRoot,
-      }),
-    ).rejects.toThrow("不在 manifest available")
-    expect(fetchImplementation).not.toHaveBeenCalled()
-    expect(await readdir(cacheRoot)).toEqual([])
-  })
-
-  it("deduplicates entity selections and processes them in registry order", async () => {
-    const policy = await testPolicy()
-    const cacheRoot = await temporaryDirectory()
-    const requestedIndexes: string[] = []
-    const client = new NanokaHttpClient(policy, {
-      fetchImplementation: async (input) => {
-        const path = new URL(String(input)).pathname
-        if (/\/zzz\/3\.0\/(character|equipment)\.json$/u.test(path)) {
-          requestedIndexes.push(path)
-          return jsonResponse(bytes('{"1":{}}'))
-        }
-        return jsonResponse(bytes("{}"))
-      },
-      sleep: async () => {},
-    })
-    const result = await fetchNanokaData({
-      policy,
-      httpClient: client,
-      upstreamManifestBytes: bytes(JSON.stringify(manifest)),
-      upstreamManifest: manifest,
-      version: "3.0",
-      entities: ["equipment", "character", "character"],
-      cacheRoot,
-    })
-    expect(result.entities).toEqual(["character", "equipment"])
-    expect(result.fetchedAssetCount).toBe(7)
-    expect(requestedIndexes).toEqual([
-      "/zzz/3.0/character.json",
-      "/zzz/3.0/equipment.json",
-    ])
-  })
-
-  it("fetches the selected resources as raw bytes without a snapshot manifest", async () => {
-    const policy = await testPolicy()
+describe("Nanoka snapshot fetch", () => {
+  it("writes a complete snapshot with a verifiable manifest", async () => {
+    const policy = testPolicy()
     const cacheRoot = await temporaryDirectory()
     const indexBytes = bytes('{"20":{"name":"Billy"},"3":{"name":"Anby"}}\n')
     const detailBytes = new Map([
@@ -190,11 +71,12 @@ describe("Nanoka fetch cache", () => {
         fetchImplementation,
         sleep: async () => {},
       }),
-      upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+      upstreamManifestBytes: manifestBytes,
       upstreamManifest: manifest,
       version: "3.0",
       entities: ["character"],
       cacheRoot,
+      now: () => fixedDate,
       onProgress(event) {
         progress.push(event.stage)
       },
@@ -204,70 +86,276 @@ describe("Nanoka fetch cache", () => {
       entities: ["character"],
       fetchedAssetCount: 6,
       recordCounts: { character: 2 },
+      snapshotDirectory: join(cacheRoot, "3.0"),
     })
-    expect(await readFile(join(cacheRoot, "3.0", "character.json"))).toEqual(
-      Buffer.from(indexBytes),
-    )
-    expect(
-      await readFile(join(cacheRoot, "3.0", "zh", "character", "3.json")),
-    ).toEqual(Buffer.from(detailBytes.get("zh/3")!))
-    expect(await readdir(join(cacheRoot, "3.0"))).not.toContain(
-      "fetch-manifest.json",
-    )
+    expect(result.snapshotId).toMatch(/^[0-9a-f]{64}$/u)
+    expect(await readdir(cacheRoot)).toEqual(["3.0"])
+
+    const snapshot = JSON.parse(
+      await readFile(join(cacheRoot, "3.0", "snapshot.json"), "utf8"),
+    ) as Record<string, unknown> & {
+      files: Array<{ path: string; sha256: string; bytes: number }>
+      snapshotId: string
+    }
+    expect(snapshot).toMatchObject({
+      format: "fairy-nanoka-snapshot/v1",
+      sourceId: "nanoka-zzz",
+      version: "3.0",
+      origin: "fetch",
+      capturedAt: fixedDate.toISOString(),
+      upstreamManifestSha256: sha256Hex(manifestBytes),
+      languages: ["zh", "en"],
+      entities: ["character"],
+    })
+    expect(snapshot).not.toHaveProperty("sealedAt")
+    expect(snapshot.files.map((file) => file.path)).toEqual([
+      "character.json",
+      "en/character/20.json",
+      "en/character/3.json",
+      "manifest.json",
+      "zh/character/20.json",
+      "zh/character/3.json",
+    ])
+    const expectedBytes = new Map<string, Uint8Array>([
+      ["character.json", indexBytes],
+      ["manifest.json", manifestBytes],
+      ...[...detailBytes.entries()].map(
+        ([key, body]) =>
+          [
+            key.replace(/^(zh|en)\//u, "$1/character/") + ".json",
+            body,
+          ] as const,
+      ),
+    ])
+    for (const file of snapshot.files) {
+      const body = expectedBytes.get(file.path)
+      expect(body).toBeDefined()
+      expect(file.sha256).toBe(sha256Hex(body!))
+      expect(file.bytes).toBe(body!.byteLength)
+    }
+    expect(snapshot.snapshotId).toBe(computeSnapshotId(snapshot.files))
+    expect(snapshot.snapshotId).toBe(result.snapshotId)
     expect(progress).toContain("preparing")
     expect(progress.filter((stage) => stage === "entity-details")).toHaveLength(
       4,
     )
-  })
 
-  it("fetches and validates the upstream version manifest", async () => {
-    const policy = await testPolicy()
-    const manifestBytes = bytes(
-      '{"zzz":{"live":"3.0","latest":"3.0","available":["3.0"]}}\n',
-    )
-    const client = new NanokaHttpClient(policy, {
-      fetchImplementation: async () => jsonResponse(manifestBytes),
-      sleep: async () => {},
+    await expect(
+      verifyNanokaSnapshot({ version: "3.0", cacheRoot }),
+    ).resolves.toMatchObject({
+      snapshotId: result.snapshotId,
+      fileCount: snapshot.files.length,
     })
-
-    const result = await fetchUpstreamManifest(policy, client)
-
-    expect(result.manifest).toEqual(manifest)
-    expect(result.bytes).toEqual(manifestBytes)
   })
 
-  it("does not publish an entity index when one of its details is invalid", async () => {
-    const policy = await testPolicy()
+  it.each([false, true])(
+    "refuses to overwrite an existing version directory (snapshot present: %s)",
+    async (withSnapshot) => {
+      const policy = testPolicy()
+      const cacheRoot = await temporaryDirectory()
+      const target = join(cacheRoot, "3.0")
+      await mkdir(target)
+      await writeFile(join(target, "manifest.json"), '{"legacy":true}\n')
+      if (withSnapshot) await writeFile(join(target, "snapshot.json"), "{}\n")
+      const fetchImplementation = vi.fn<typeof fetch>(async () =>
+        jsonResponse(bytes("{}")),
+      )
+
+      await expect(
+        fetchNanokaData({
+          policy,
+          httpClient: new NanokaHttpClient(policy, {
+            fetchImplementation,
+            sleep: async () => {},
+          }),
+          upstreamManifestBytes: manifestBytes,
+          upstreamManifest: manifest,
+          version: "3.0",
+          entities: ["character"],
+          cacheRoot,
+        }),
+      ).rejects.toThrow("目标快照目录已存在")
+      expect(fetchImplementation).not.toHaveBeenCalled()
+      expect(await readFile(join(target, "manifest.json"), "utf8")).toBe(
+        '{"legacy":true}\n',
+      )
+      expect((await readdir(cacheRoot)).toSorted()).toEqual(["3.0"])
+    },
+  )
+
+  it("removes the staging directory and leaves no partial snapshot on failure", async () => {
+    const policy = testPolicy()
     const cacheRoot = await temporaryDirectory()
-    const client = new NanokaHttpClient(policy, {
-      fetchImplementation: async (input) => {
-        const path = new URL(String(input)).pathname
-        if (path.endsWith("/character.json"))
-          return jsonResponse(bytes('{"3":{"name":"Anby"}}'))
-        if (path.includes("/zh/")) return jsonResponse(bytes("{"))
-        return jsonResponse(bytes('{"id":3}'))
-      },
-      sleep: async () => {},
+    const fetchImplementation = vi.fn<typeof fetch>(async (input) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith("/character.json"))
+        return jsonResponse(bytes('{"3":{"name":"Anby"}}'))
+      if (path.includes("/zh/")) return jsonResponse(bytes("{"))
+      return jsonResponse(bytes('{"id":3}'))
     })
 
     await expect(
       fetchNanokaData({
         policy,
-        httpClient: client,
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        httpClient: new NanokaHttpClient(policy, {
+          fetchImplementation,
+          sleep: async () => {},
+        }),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
         cacheRoot,
       }),
     ).rejects.toThrow("不是有效 JSON")
-    await expect(
-      stat(join(cacheRoot, "3.0", "character.json")),
-    ).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readdir(cacheRoot)).toEqual([])
+    await expect(stat(join(cacheRoot, "3.0"))).rejects.toMatchObject({
+      code: "ENOENT",
+    })
   })
 
+  it("records only the selected entities in a subset snapshot", async () => {
+    const policy = testPolicy()
+    const cacheRoot = await temporaryDirectory()
+    const client = new NanokaHttpClient(policy, {
+      fetchImplementation: async (input) => {
+        const path = new URL(String(input)).pathname
+        if (path.endsWith("/equipment.json"))
+          return jsonResponse(bytes('{"3":{"name":"Woodpecker"}}'))
+        return jsonResponse(bytes('{"id":3}'))
+      },
+      sleep: async () => {},
+    })
+    const result = await fetchNanokaData({
+      policy,
+      httpClient: client,
+      upstreamManifestBytes: manifestBytes,
+      upstreamManifest: manifest,
+      version: "3.0",
+      entities: ["equipment"],
+      cacheRoot,
+      now: () => fixedDate,
+    })
+    const snapshot = JSON.parse(
+      await readFile(join(cacheRoot, "3.0", "snapshot.json"), "utf8"),
+    ) as { entities: string[]; files: Array<{ path: string }> }
+
+    expect(result.entities).toEqual(["equipment"])
+    expect(snapshot.entities).toEqual(["equipment"])
+    expect(snapshot.files.map((file) => file.path)).toEqual([
+      "en/equipment/3.json",
+      "equipment.json",
+      "manifest.json",
+      "zh/equipment/3.json",
+    ])
+  })
+
+  it("rejects an unavailable version before making requests or writing files", async () => {
+    const policy = testPolicy()
+    const cacheRoot = await temporaryDirectory()
+    const fetchImplementation = vi.fn<typeof fetch>(async () =>
+      jsonResponse(bytes('{"1":{}}')),
+    )
+    await expect(
+      fetchNanokaData({
+        policy,
+        httpClient: new NanokaHttpClient(policy, {
+          fetchImplementation,
+          sleep: async () => {},
+        }),
+        upstreamManifestBytes: manifestBytes,
+        upstreamManifest: manifest,
+        version: "4.0",
+        entities: ["character"],
+        cacheRoot,
+      }),
+    ).rejects.toThrow("不在 manifest available")
+    expect(fetchImplementation).not.toHaveBeenCalled()
+    expect(await readdir(cacheRoot)).toEqual([])
+  })
+
+  it("deduplicates entity selections and processes them in registry order", async () => {
+    const policy = testPolicy()
+    const cacheRoot = await temporaryDirectory()
+    const requestedIndexes: string[] = []
+    const client = new NanokaHttpClient(policy, {
+      fetchImplementation: async (input) => {
+        const path = new URL(String(input)).pathname
+        if (/\/zzz\/3\.0\/(character|equipment)\.json$/u.test(path)) {
+          requestedIndexes.push(path)
+          return jsonResponse(bytes('{"1":{}}'))
+        }
+        return jsonResponse(bytes("{}"))
+      },
+      sleep: async () => {},
+    })
+    const result = await fetchNanokaData({
+      policy,
+      httpClient: client,
+      upstreamManifestBytes: manifestBytes,
+      upstreamManifest: manifest,
+      version: "3.0",
+      entities: ["equipment", "character", "character"],
+      cacheRoot,
+    })
+    expect(result.entities).toEqual(["character", "equipment"])
+    expect(result.fetchedAssetCount).toBe(7)
+    expect(requestedIndexes).toEqual([
+      "/zzz/3.0/character.json",
+      "/zzz/3.0/equipment.json",
+    ])
+  })
+
+  it("fetches and validates the upstream version manifest", async () => {
+    const policy = testPolicy()
+    const manifestBody = bytes(
+      '{"zzz":{"live":"3.0","latest":"3.0","available":["3.0"]}}\n',
+    )
+    const client = new NanokaHttpClient(policy, {
+      fetchImplementation: async () => jsonResponse(manifestBody),
+      sleep: async () => {},
+    })
+
+    const result = await fetchUpstreamManifest(policy, client)
+
+    expect(result.manifest).toEqual(manifest)
+    expect(result.bytes).toEqual(manifestBody)
+  })
+
+  it.each([
+    ["{}", "索引不能为空"],
+    ['{"01":{}}', "非法实体 ID"],
+    ['{"1":null}', "必须是普通对象"],
+    ['{"1":[]}', "必须是普通对象"],
+  ])(
+    "rejects invalid index %s before requesting details or publishing it",
+    async (indexJson, message) => {
+      const policy = testPolicy()
+      const cacheRoot = await temporaryDirectory()
+      const fetchImplementation = vi.fn<typeof fetch>(async () =>
+        jsonResponse(bytes(indexJson)),
+      )
+      await expect(
+        fetchNanokaData({
+          policy,
+          httpClient: new NanokaHttpClient(policy, {
+            fetchImplementation,
+            sleep: async () => {},
+          }),
+          upstreamManifestBytes: manifestBytes,
+          upstreamManifest: manifest,
+          version: "3.0",
+          entities: ["character"],
+          cacheRoot,
+        }),
+      ).rejects.toThrow(message)
+      expect(fetchImplementation).toHaveBeenCalledTimes(1)
+      expect(await readdir(cacheRoot)).toEqual([])
+    },
+  )
+
   it("bounds discovered records and rejects unsupported entities", async () => {
-    const basePolicy = await testPolicy()
+    const basePolicy = testPolicy()
     const policy: SourcePolicy = {
       ...basePolicy,
       fetchLimits: {
@@ -287,7 +375,7 @@ describe("Nanoka fetch cache", () => {
           fetchImplementation,
           sleep: async () => {},
         }),
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
@@ -295,6 +383,7 @@ describe("Nanoka fetch cache", () => {
       }),
     ).rejects.toThrow("记录数 2 超过单实体上限 1")
     expect(fetchImplementation).toHaveBeenCalledTimes(1)
+    expect(await readdir(cacheRoot)).toEqual([])
 
     await expect(
       fetchNanokaData({
@@ -303,17 +392,52 @@ describe("Nanoka fetch cache", () => {
           fetchImplementation,
           sleep: async () => {},
         }),
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["unknown"],
         cacheRoot,
       }),
     ).rejects.toThrow("未知或未实现")
+    expect(await readdir(cacheRoot)).toEqual([])
   })
 
+  it.each([1, 4])(
+    "does not request another index after using all %s asset slots",
+    async (maximumAssetsPerRun) => {
+      const policy = testPolicy()
+      policy.fetchLimits.maximumAssetsPerRun = maximumAssetsPerRun
+      const cacheRoot = await temporaryDirectory()
+      const fetchImplementation = vi.fn<typeof fetch>(async (input) =>
+        jsonResponse(
+          bytes(
+            new URL(String(input)).pathname.endsWith("/character.json")
+              ? '{"1":{}}'
+              : "{}",
+          ),
+        ),
+      )
+      await expect(
+        fetchNanokaData({
+          policy,
+          httpClient: new NanokaHttpClient(policy, {
+            fetchImplementation,
+            sleep: async () => {},
+          }),
+          upstreamManifestBytes: manifestBytes,
+          upstreamManifest: manifest,
+          version: "3.0",
+          entities: ["character", "equipment"],
+          cacheRoot,
+        }),
+      ).rejects.toThrow(`本次抓取资源数量超过上限 ${maximumAssetsPerRun}`)
+      expect(fetchImplementation).toHaveBeenCalledTimes(maximumAssetsPerRun - 1)
+      expect(await readdir(cacheRoot)).toEqual([])
+    },
+  )
+
   it("rejects runs whose discovered assets exceed the configured budget", async () => {
-    const basePolicy = await testPolicy()
+    const basePolicy = testPolicy()
     const policy: SourcePolicy = {
       ...basePolicy,
       fetchLimits: {
@@ -333,7 +457,7 @@ describe("Nanoka fetch cache", () => {
           fetchImplementation,
           sleep: async () => {},
         }),
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
@@ -341,16 +465,13 @@ describe("Nanoka fetch cache", () => {
       }),
     ).rejects.toThrow("本次抓取资源数量超过上限 3")
     expect(fetchImplementation).toHaveBeenCalledTimes(1)
-    await expect(
-      stat(join(cacheRoot, "3.0", "character.json")),
-    ).rejects.toMatchObject({ code: "ENOENT" })
+    expect(await readdir(cacheRoot)).toEqual([])
   })
 
   it("rejects runs whose cumulative bytes exceed the configured budget", async () => {
-    const upstreamManifestBytes = bytes(JSON.stringify(manifest))
     const indexBytes = bytes('{"3":{"name":"Anby"}}')
     const detailBytes = bytes('{"id":3}')
-    const basePolicy = await testPolicy()
+    const basePolicy = testPolicy()
     const policy: SourcePolicy = {
       ...basePolicy,
       requestPolicy: {
@@ -359,8 +480,7 @@ describe("Nanoka fetch cache", () => {
       },
       fetchLimits: {
         ...basePolicy.fetchLimits,
-        maximumBytesPerRun:
-          upstreamManifestBytes.byteLength + indexBytes.byteLength,
+        maximumBytesPerRun: manifestBytes.byteLength + indexBytes.byteLength,
       },
     }
     const cacheRoot = await temporaryDirectory()
@@ -377,24 +497,20 @@ describe("Nanoka fetch cache", () => {
           fetchImplementation,
           sleep: async () => {},
         }),
-        upstreamManifestBytes,
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
         cacheRoot,
       }),
     ).rejects.toThrow("本次抓取总字节数超过上限")
-    expect(fetchImplementation).toHaveBeenCalledTimes(2)
-    await expect(
-      stat(join(cacheRoot, "3.0", "character.json")),
-    ).rejects.toMatchObject({ code: "ENOENT" })
-    await expect(
-      stat(join(cacheRoot, "3.0", "zh", "character", "3.json")),
-    ).rejects.toMatchObject({ code: "ENOENT" })
+    // 调度窗口会同时挂起两份详情请求；HTTP 槽位限制只约束在途请求。
+    expect(fetchImplementation.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(await readdir(cacheRoot)).toEqual([])
   })
 
   it("rejects non-object indexes and detail documents", async () => {
-    const policy = await testPolicy()
+    const policy = testPolicy()
     const cacheRoot = await temporaryDirectory()
     const indexClient = new NanokaHttpClient(policy, {
       fetchImplementation: async () => jsonResponse(bytes("[]")),
@@ -404,7 +520,7 @@ describe("Nanoka fetch cache", () => {
       fetchNanokaData({
         policy,
         httpClient: indexClient,
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
@@ -423,17 +539,18 @@ describe("Nanoka fetch cache", () => {
       fetchNanokaData({
         policy,
         httpClient: detailClient,
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
         cacheRoot,
       }),
     ).rejects.toThrow("详情必须是普通对象")
+    expect(await readdir(cacheRoot)).toEqual([])
   })
 
   it("rejects impractically long entity IDs before creating detail tasks", async () => {
-    const policy = await testPolicy()
+    const policy = testPolicy()
     const cacheRoot = await temporaryDirectory()
     const fetchImplementation = vi.fn<typeof fetch>(async () =>
       jsonResponse(bytes(`{"${"1".repeat(33)}":{}}`)),
@@ -446,7 +563,7 @@ describe("Nanoka fetch cache", () => {
           fetchImplementation,
           sleep: async () => {},
         }),
-        upstreamManifestBytes: bytes(JSON.stringify(manifest)),
+        upstreamManifestBytes: manifestBytes,
         upstreamManifest: manifest,
         version: "3.0",
         entities: ["character"],
@@ -454,19 +571,15 @@ describe("Nanoka fetch cache", () => {
       }),
     ).rejects.toThrow("非法实体 ID")
     expect(fetchImplementation).toHaveBeenCalledTimes(1)
+    expect(await readdir(cacheRoot)).toEqual([])
   })
 })
 
-async function testPolicy(): Promise<SourcePolicy> {
-  const policy = await loadSourcePolicy()
-  return {
-    ...policy,
-    requestPolicy: {
-      ...policy.requestPolicy,
-      minimumStartIntervalMs: 0,
-      timeoutMs: 100,
-    },
-  }
+function testPolicy(): SourcePolicy {
+  const policy = structuredClone(nanokaSourcePolicy)
+  policy.requestPolicy.minimumStartIntervalMs = 0
+  policy.requestPolicy.timeoutMs = 100
+  return policy
 }
 
 async function temporaryDirectory(): Promise<string> {
