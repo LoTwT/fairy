@@ -1,0 +1,12 @@
+[package]
+name = "fairy-schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde-big-array = "0.5"
+
+[lints]
+workspace = true

@@ -1,10 +1,4 @@
-node_modules/
-dist/
-coverage/
-packages/data/raw/
-.*.fairy-state/
-fairy-integrated-snapshot-*/
+/data/raw/
+/target/
 .DS_Store
 *.log
-packages/data/.generated/
-packages/data/.publication-*/

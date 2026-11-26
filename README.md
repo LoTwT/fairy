@@ -1,25 +1,29 @@
 # Fairy
 
-《绝区零》的确定性计算与数据包。`@randomplay/core` 负责公式、效果求值和静态动作伤害计算；
-`@randomplay/data` 正在按第一性原理重建，当前只保留 Nanoka 来源抓取代码与测试。
+《绝区零》3.3 静态伤害计算项目。Wave 1 提供输入和增益契约、Nanoka 快照工具和规范化目录。伤害求值在 Wave 2 实现。
 
-## 开始使用
+| Crate | 职责 |
+| --- | --- |
+| `fairy-schema` | 可序列化的输入、效果和目录类型，支持 WebAssembly |
+| `fairy-formula` | 局外面板、直伤、异常和效果求值的模块边界 |
+| `fairy-data` | 快照抓取、封存、离线校验和结构化提取 |
+| `fairy-cli` | 本地命令行入口 |
 
-Node 要求 `>=24.11.0`，使用 ESM。安装方式、旧版升级和发布流程见[包边界与联动发布](docs/specs/packages.md)。
-data 重建期间不发布，也不提供数据读取、`integrated`/`definitions` 制品或浏览器消费入口。
+从仓库根目录运行以下命令。
 
-core 的完整静态计算示例仍可在 [core 文档](docs/specs/core/static-calculation.md#完整计算示例)查看；
-其中依赖 data 读取入口的部分在 data 重建完成前不可运行。底层公式见 [core README](packages/core/README.md)，
-全部文档以 [docs/index.md](docs/index.md) 为入口。
-
-## 抓取 Nanoka 本地缓存
-
-维护来源数据时，在仓库根目录运行：
-
-```bash
-pnpm --filter @randomplay/data fetch:nanoka
+```sh
+cargo run -p fairy-cli -- nanoka verify 3.3
+cargo run -p fairy-cli -- data inspect 3.3
+cargo run -p fairy-cli -- data normalize 3.3 -o data/raw/normalized-3.3.json
 ```
 
-缓存写入被 Git 忽略的 `packages/data/raw/nanoka/`，不是权威快照，也不进入 npm 包。
-参数、缓存语义和验证边界见 [Nanoka 共享来源规范](docs/specs/nanoka/source.md) 与
-[data README](packages/data/README.md)。
+全新缓存可使用 `nanoka fetch 3.3` 抓取。已有完整原始文件可使用 `nanoka seal 3.3` 生成清单。抓取和封存要求目标尚未发布。
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check -p fairy-schema -p fairy-formula --target wasm32-unknown-unknown
+```
+
+项目规范从[文档索引](docs/index.md)进入。

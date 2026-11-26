@@ -1,0 +1,22 @@
+[package]
+name = "fairy-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fairy-schema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error = "0.1"
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+httpdate = "1"
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+rustix = { version = "1", features = ["fs"] }
+sha2 = "0.10"
+tempfile = "3"
+
+[lints]
+workspace = true
