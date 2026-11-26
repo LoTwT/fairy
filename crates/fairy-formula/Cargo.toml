@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 fairy-schema.workspace = true
+serde.workspace = true
+anyhow = "1"
 
 [lints]
 workspace = true

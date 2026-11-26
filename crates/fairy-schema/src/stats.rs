@@ -25,6 +25,12 @@ macro_rules! stat_keys {
                     $(Self::$pre_combat => StatStage::PreCombat, Self::$combat => StatStage::CombatDirect),+
                 }
             }
+
+            pub const fn panel_key(self) -> Self {
+                match self {
+                    $(Self::$pre_combat | Self::$combat => Self::$pre_combat),+
+                }
+            }
         }
     };
 }
@@ -133,6 +139,28 @@ impl Default for StatSheet {
     fn default() -> Self {
         Self([0.0; StatKey::COUNT])
     }
+}
+
+pub(crate) fn deserialize_input_sheet<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<StatSheet, D::Error> {
+    use std::collections::BTreeMap;
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Input {
+        Dense(Box<StatSheet>),
+        Named(BTreeMap<StatKey, f64>),
+    }
+    Ok(match Input::deserialize(deserializer)? {
+        Input::Dense(sheet) => *sheet,
+        Input::Named(values) => {
+            let mut sheet = StatSheet::default();
+            for (key, value) in values {
+                sheet[key] = value;
+            }
+            sheet
+        }
+    })
 }
 
 impl Index<StatKey> for StatSheet {

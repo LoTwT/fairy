@@ -6,7 +6,10 @@ license.workspace = true
 
 [dependencies]
 fairy-data.workspace = true
+fairy-formula.workspace = true
+fairy-schema.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 

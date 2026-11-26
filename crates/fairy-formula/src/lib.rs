@@ -1,9 +1,9 @@
-//! Wave 2 calculation module boundaries.
+//! Pure, static combat snapshot calculation.
 
-pub mod anomaly {}
-pub mod direct {}
-pub mod effects {}
-pub mod panel {}
-pub mod pipeline {}
+pub mod anomaly;
+pub mod direct;
+pub mod effects;
+pub mod panel;
+pub mod pipeline;
 
 pub use fairy_schema as schema;

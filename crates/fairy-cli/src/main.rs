@@ -1,14 +1,21 @@
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
-use fairy_data::{nanoka, normalizer};
+use fairy_data::{nanoka, normalizer, rules};
+use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
+use fairy_schema::{CalculationInput, GoldenCase};
 
 #[derive(Parser)]
 #[command(about = "Fairy Nanoka 快照与目录工具")]
 struct Cli {
     #[arg(long, global = true, default_value = "data/raw/nanoka")]
     cache_root: PathBuf,
+    #[arg(long, global = true, default_value = "data/rules")]
+    rules_root: PathBuf,
     #[command(subcommand)]
     command: Command,
 }
@@ -22,6 +29,20 @@ enum Command {
     Data {
         #[command(subcommand)]
         command: Data,
+    },
+    Calc {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, default_value = "3.3")]
+        version: String,
+        #[arg(long, conflicts_with = "toggle_group")]
+        toggle_diff: Option<String>,
+        #[arg(long)]
+        toggle_group: Option<String>,
+    },
+    VerifyGolden {
+        #[arg(long, default_value = "data/golden")]
+        cases: PathBuf,
     },
 }
 
@@ -43,11 +64,15 @@ enum Data {
     Inspect {
         version: String,
     },
+    Audit {
+        version: String,
+    },
 }
 
 fn main() -> Result<()> {
     let Cli {
         cache_root,
+        rules_root,
         command,
     } = Cli::parse();
     match command {
@@ -86,6 +111,134 @@ fn main() -> Result<()> {
             let catalog = normalizer::normalize(&cache_root, &version)?;
             print!("{}", normalizer::inspect(&catalog));
         }
+        Command::Data {
+            command: Data::Audit { version },
+        } => {
+            let registry = CustomRuleRegistry::standard();
+            let audit = rules::load_and_audit(&rules_root, &cache_root, &version, &registry)?;
+            println!(
+                "{version} 规则审计通过 · effects={} skills={} paths={:?}",
+                audit.catalog.effects.len(),
+                audit.catalog.skills.len(),
+                rules::damage_types(&audit.catalog)
+            );
+            println!("NeedsVerify / Provisional: {}", audit.pending.len());
+            for id in audit.pending {
+                println!("  {id}");
+            }
+        }
+        Command::Calc {
+            input,
+            version,
+            toggle_diff,
+            toggle_group,
+        } => {
+            let input: CalculationInput = read_json(&input)?;
+            let registry = CustomRuleRegistry::standard();
+            let audit = rules::load_and_audit(&rules_root, &cache_root, &version, &registry)?;
+            let catalog = normalizer::normalize(&cache_root, &version)?;
+            let engine = Engine {
+                catalog: &catalog,
+                rules: &audit.catalog,
+                registry: &registry,
+            };
+            let output = io::stdout().lock();
+            match (toggle_diff, toggle_group) {
+                (Some(id), _) => serde_json::to_writer_pretty(
+                    output,
+                    &engine.evaluate_entry_toggle_delta(&input, &id)?,
+                )?,
+                (_, Some(id)) => serde_json::to_writer_pretty(
+                    output,
+                    &engine.evaluate_group_toggle_delta(&input, &id)?,
+                )?,
+                _ => serde_json::to_writer_pretty(output, &engine.evaluate_combo(&input)?)?,
+            }
+            println!();
+        }
+        Command::VerifyGolden { cases } => verify_golden(&cases, &cache_root, &rules_root)?,
     }
+    Ok(())
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T> {
+    let data = fs::read(file).with_context(|| format!("读取 {}", file.display()))?;
+    serde_json::from_slice(&data).with_context(|| format!("解析 {}", file.display()))
+}
+
+fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<()> {
+    use std::collections::BTreeMap;
+    let registry = CustomRuleRegistry::standard();
+    let mut paths = fs::read_dir(cases)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    paths.retain(|path| {
+        path.extension()
+            .is_some_and(|extension| extension == "json")
+    });
+    paths.sort();
+    ensure!(!paths.is_empty(), "黄金对照目录没有 JSON 文件");
+    let mut versions = BTreeMap::new();
+    let mut count = 0;
+    for path in paths {
+        let cases: Vec<GoldenCase> = read_json(&path)?;
+        for case in cases {
+            if !versions.contains_key(&case.version) {
+                let audit =
+                    rules::load_and_audit(rules_root, cache_root, &case.version, &registry)?;
+                let catalog = normalizer::normalize(cache_root, &case.version)?;
+                versions.insert(case.version.clone(), (catalog, audit.catalog));
+            }
+            let (catalog, rules) = &versions[&case.version];
+            let engine = Engine {
+                catalog,
+                rules,
+                registry: &registry,
+            };
+            ensure!(
+                !case.reference.is_empty()
+                    && case.expected.tolerance.is_finite()
+                    && case.expected.tolerance >= 0.0,
+                "{} 缺少对照来源或容差无效",
+                case.name
+            );
+            let actual = engine
+                .evaluate_fast(&case.input)
+                .with_context(|| format!("对照 {}", case.name))?;
+            let trace = engine.evaluate_combo(&case.input)?;
+            ensure!(
+                trace.totals == actual,
+                "{} 的快算和追踪结果不一致",
+                case.name
+            );
+            for (label, actual, expected) in [
+                ("damage", actual.damage, Some(case.expected.damage)),
+                (
+                    "displayed_damage",
+                    actual.displayed_damage,
+                    Some(case.expected.displayed_damage),
+                ),
+                ("daze", actual.daze, case.expected.daze),
+                ("buildup", actual.buildup, case.expected.buildup),
+            ] {
+                if let Some(expected) = expected {
+                    ensure!(
+                        (actual - expected).abs() <= case.expected.tolerance,
+                        "{} 的 {label} 预期 {expected}，实际 {actual}",
+                        case.name
+                    );
+                }
+            }
+            println!(
+                "PASS {:?} {} (未确认项 {})",
+                case.evidence,
+                case.name,
+                trace.needs_verify.len()
+            );
+            count += 1;
+        }
+    }
+    ensure!(count > 0, "黄金对照文件没有用例");
+    println!("{count} 个静态对照全部通过");
     Ok(())
 }

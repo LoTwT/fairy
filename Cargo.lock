@@ -281,6 +281,9 @@ dependencies = [
  "anyhow",
  "clap",
  "fairy-data",
+ "fairy-formula",
+ "fairy-schema",
+ "serde",
  "serde_json",
 ]
 
@@ -290,6 +293,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "fairy-formula",
  "fairy-schema",
  "httpdate",
  "rand 0.9.5",
@@ -306,7 +310,9 @@ dependencies = [
 name = "fairy-formula"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "fairy-schema",
+ "serde",
 ]
 
 [[package]]

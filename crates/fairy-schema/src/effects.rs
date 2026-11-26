@@ -46,6 +46,17 @@ pub struct ResolvedEffect {
     pub outcome: Option<EffectOutcome>,
     /// Outcome for the same context with the entry disabled.
     pub disabled_outcome: Option<EffectOutcome>,
+    pub inactive_reason: Option<InactiveReason>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InactiveReason {
+    Disabled,
+    Unavailable,
+    IncludedInPanel,
+    NoStacks,
+    ConditionOrStacking,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -112,11 +123,12 @@ pub enum TargetScope {
     Enemy,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EffectRecipient {
     Agent(AgentSlot),
     Enemy,
+    Bangboo,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -176,6 +188,7 @@ pub enum Condition {
     HasTag(StateTag),
     TargetStunned,
     SkillHasTag(SkillTag),
+    SkillIs(EntityId),
     DamageTypeIs(DamageType),
     ElementIs(Element),
     StatAtLeast {
@@ -187,14 +200,25 @@ pub enum Condition {
     TeamHasSpecialty(Specialty),
     TeamHasElement(Element),
     TeamHasFaction(String),
+    OtherHasFaction(String),
+    OtherHasSpecialty(Specialty),
+    OtherHasElement(Element),
+    TeamSpecialtyCount {
+        specialty: Specialty,
+        count: u8,
+    },
     MindscapeAtLeast {
         slot: AgentSlot,
         level: u8,
     },
     Toggle(String),
+    SourceEntryStacksAtLeast {
+        id: String,
+        minimum: u16,
+    },
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
 pub struct StateTag(pub String);
 
@@ -210,6 +234,7 @@ pub enum StatOwner {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReadStage {
+    Base,
     PreCombat,
     CombatBeforeConversion,
 }
@@ -229,6 +254,8 @@ pub enum EffectPayload {
         threshold: f64,
         ratio: f64,
         absolute_cap: Option<f64>,
+        #[serde(default)]
+        subtract_pre_combat: bool,
     },
     SpecialMultiplier {
         bucket: MultiplierBucket,
@@ -270,6 +297,7 @@ pub enum PipelineRule {
     AllowAnomalyCrit,
     OverrideDamageType(DamageType),
     OverrideElement(Element),
+    SelfRadiance,
 }
 
 /// The engine owns the registry. Unknown identifiers must fail resolution.

@@ -1,12 +1,12 @@
 # Fairy
 
-《绝区零》3.3 静态伤害计算项目。Wave 1 提供输入和增益契约、Nanoka 快照工具和规范化目录。伤害求值在 Wave 2 实现。
+《绝区零》3.3 静态伤害计算项目。支持手填面板或驱动盘配装、队伍增益、逐段伤害、附带结算与开关差值。
 
 | Crate | 职责 |
 | --- | --- |
 | `fairy-schema` | 可序列化的输入、效果和目录类型，支持 WebAssembly |
-| `fairy-formula` | 局外面板、直伤、异常和效果求值的模块边界 |
-| `fairy-data` | 快照抓取、封存、离线校验和结构化提取 |
+| `fairy-formula` | 四阶段面板、增益求值、十类伤害路径和静态招式组合 |
+| `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
 | `fairy-cli` | 本地命令行入口 |
 
 从仓库根目录运行以下命令。
@@ -15,9 +15,18 @@
 cargo run -p fairy-cli -- nanoka verify 3.3
 cargo run -p fairy-cli -- data inspect 3.3
 cargo run -p fairy-cli -- data normalize 3.3 -o data/raw/normalized-3.3.json
+cargo run -p fairy-cli -- data audit 3.3
+cargo run -p fairy-cli -- verify-golden
 ```
 
 全新缓存可使用 `nanoka fetch 3.3` 抓取。已有完整原始文件可使用 `nanoka seal 3.3` 生成清单。抓取和封存要求目标尚未发布。
+
+从解析对照中取出朱鸢、丽娜、妮可的配队，比较妮可减防启用前后的结果。
+
+```sh
+jq '.[] | select(.name == "朱鸢丽娜妮可三人快照") | .input' data/golden/static-3.3.json > data/raw/zhuyuan.json
+cargo run -p fairy-cli -- calc --input data/raw/zhuyuan.json --toggle-diff third/nicole.defense.c6
+```
 
 ```sh
 cargo fmt --check

@@ -48,6 +48,7 @@ pub enum AgentBuild {
 /// Complete out-of-combat panel. Set counts select effects only.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct PanelInput {
+    #[serde(deserialize_with = "crate::stats::deserialize_input_sheet")]
     pub stats: StatSheet,
     pub equipped_set_counts: BTreeMap<EntityId, u8>,
 }
@@ -169,6 +170,8 @@ pub struct ComboEntry {
     pub attribution: HitAttribution,
     pub include_delayed_damage: bool,
     pub include_secondary_damage: bool,
+    #[serde(default)]
+    pub context: crate::HitContext,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

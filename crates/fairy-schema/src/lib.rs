@@ -1,11 +1,13 @@
 //! Serializable, I/O-free simulation and catalog contracts.
 
 mod catalog;
+mod combat;
 mod effects;
 mod input;
 mod stats;
 
 pub use catalog::*;
+pub use combat::*;
 pub use effects::*;
 pub use input::*;
 pub use stats::*;

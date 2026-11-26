@@ -1,0 +1,393 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.damage_bonus",
+      "label": "维琳娜·初始回能转模",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.damage_bonus",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "按核心初始档文案。精确档位覆盖待补证。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_energy_regen",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_damage_bonus",
+            "threshold": 1.2,
+            "ratio": 0.21,
+            "absolute_cap": 0.35
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.anomaly_mastery",
+      "label": "维琳娜·初始回能转模",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.anomaly_mastery",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "按核心初始档文案。精确档位覆盖待补证。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_energy_regen",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_mastery",
+            "threshold": 1.2,
+            "ratio": 50,
+            "absolute_cap": 84
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.erosion",
+      "label": "维琳娜·两层风蚀",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.erosion",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "风蚀层数由静态输入。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "two_wind_erosion"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.erosion_turbulence",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "按核心初始档文案。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "damage_type_is",
+              "value": "turbulence"
+            },
+            {
+              "kind": "has_tag",
+              "value": "two_wind_erosion"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_turbulence_multiplier_correction",
+            "amount": {
+              "fixed": 0.9
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/1"
+      },
+      "group": "velina.turbulence_bonus",
+      "label": "维琳娜·乱流增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.turbulence_bonus",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "风化和其他异放条款待录入。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "other_has_specialty",
+              "value": "anomaly"
+            },
+            {
+              "kind": "other_has_element",
+              "value": "wind"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_turbulence_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.imbue",
+      "label": "目标处于浸染状态",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "velina.imbue_state",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "开关代表快照中存在该状态，来源文本用于核对状态，而非通用增伤常数。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "imbued"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "group": "velina.imbue",
+      "label": "浸染增伤（输入已核对值）",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {
+          "bonus": 0
+        }
+      },
+      "effect": {
+        "id": "velina.imbue_multiplier",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "默认增量为零，需输入实测或经签收的比例。此条表示通用乘区，与气旋赋彩独立。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "has_tag",
+          "value": "imbued"
+        },
+        "payload": {
+          "kind": "special_multiplier",
+          "value": {
+            "bucket": "imbue",
+            "amount": {
+              "parameter": {
+                "name": "bonus",
+                "per_unit": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/skill/special/description/5/param/0/desc"
+      },
+      "source_text_hash": "9c0169c2b30d66ab834936552f6fdbd0656cc858e2c292f723218243f135c94d",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/special/description/5/param/0/param/1561009"
+      ],
+      "skill": {
+        "id": 1561003,
+        "owner": 1561,
+        "name": "维琳娜·扬清",
+        "damage_type": "regular_direct",
+        "element": "wind",
+        "tags": [
+          "enhanced_special"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "multiplier": 4.405,
+            "growth": 0.401,
+            "daze": 3.025,
+            "daze_growth": 0.138
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1561
+      },
+      "text": {
+        "path": "zh/character/1561.json",
+        "pointer": "/passive/level/1561501/desc/0"
+      },
+      "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "规则包不填通用基础和补偿，须在事件中显式提供。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20015610,
+        "owner": 1561,
+        "name": "维琳娜·乱流",
+        "damage_type": "turbulence",
+        "element": "wind",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {}
+        ]
+      }
+    }
+  ]
+}

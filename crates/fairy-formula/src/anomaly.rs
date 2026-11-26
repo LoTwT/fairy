@@ -1,0 +1,286 @@
+use anyhow::{Context, Result, bail, ensure};
+use fairy_schema::{
+    AnomalyContribution, DamageSegment, DamageType, Element, ProviderSnapshot, StatKey, StatSheet,
+    TimeCompensation,
+};
+
+use crate::direct::{self, Crit, Hit, Zones};
+
+pub fn level_zone(level: u16) -> Result<f64> {
+    ensure!(level > 0, "异常强度提供者等级必须大于零");
+    // Integer division gives exact four-place truncation even at a decimal boundary.
+    Ok((10_000 + u32::from(level - 1) * 10_000 / 59) as f64 / 10_000.0)
+}
+
+pub fn disorder_daze_level(level: u16) -> f64 {
+    1.0 + 0.0075 * f64::from(level)
+}
+
+pub fn weighted_snapshot(
+    contributions: &[AnomalyContribution],
+    threshold: f64,
+    mut current: impl FnMut(fairy_schema::AgentSlot) -> Result<ProviderSnapshot>,
+) -> Result<ProviderSnapshot> {
+    ensure!(
+        threshold.is_finite() && threshold > 0.0,
+        "有效异常积蓄阈值必须大于零"
+    );
+    let mut remaining = threshold;
+    let mut weight = 0.0;
+    let mut level = 0.0;
+    let mut stats = StatSheet::default();
+    for entry in contributions {
+        ensure!(
+            entry.buildup.is_finite() && entry.buildup >= 0.0,
+            "异常积蓄贡献无效"
+        );
+        ensure!(
+            entry.slot.is_some() || entry.snapshot.is_none(),
+            "邦布积蓄不能附加代理人快照"
+        );
+        let applied = entry.buildup.min(remaining);
+        remaining -= applied;
+        if let Some(slot) = entry.slot.filter(|_| applied > 0.0) {
+            let snapshot = match &entry.snapshot {
+                Some(snapshot) => snapshot.clone(),
+                None => current(slot)?,
+            };
+            validate_snapshot(&snapshot)?;
+            level += f64::from(snapshot.level) * applied;
+            for (total, value) in stats.0.iter_mut().zip(snapshot.stats.0) {
+                *total += value * applied;
+            }
+            weight += applied;
+        }
+    }
+    ensure!(
+        remaining <= threshold * f64::EPSILON * 8.0 && weight > 0.0,
+        "积蓄未达到阈值或缺少代理人贡献"
+    );
+    for total in &mut stats.0 {
+        *total /= weight;
+    }
+    let snapshot = ProviderSnapshot {
+        level: (level / weight).floor() as u16,
+        stats,
+    };
+    validate_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+
+pub fn validate_snapshot(snapshot: &ProviderSnapshot) -> Result<()> {
+    ensure!(
+        (1..=60).contains(&snapshot.level)
+            && snapshot.stats.0.iter().all(|value| value.is_finite()),
+        "异常快照等级或面板无效"
+    );
+    Ok(())
+}
+
+/// (Ordinary anomaly multiplier, disorder base, interval in seconds, compensation per interval).
+pub fn baselines(element: Element) -> Option<(f64, f64, TimeCompensation)> {
+    let (ordinary, disorder, interval_seconds, per_interval) = match element {
+        Element::Physical | Element::HonedEdge => (7.13, 4.5, 1.0, 0.075),
+        Element::Fire => (0.5, 4.5, 0.5, 0.5),
+        Element::Ice => (5.0, 4.5, 1.0, 0.075),
+        Element::Electric => (1.25, 4.5, 1.0, 1.25),
+        Element::Ether | Element::AuricInk => (0.625, 4.5, 0.5, 0.625),
+        Element::Frost => (5.0, 6.0, 1.0, 0.75),
+        Element::Wind | Element::Lumen => return None,
+    };
+    Some((
+        ordinary,
+        disorder,
+        TimeCompensation {
+            interval_seconds,
+            per_interval,
+        },
+    ))
+}
+
+pub fn timed_multiplier(
+    base: f64,
+    compensation: TimeCompensation,
+    remaining: Option<f64>,
+) -> Result<f64> {
+    ensure!(
+        compensation.interval_seconds.is_finite()
+            && compensation.interval_seconds > 0.0
+            && compensation.per_interval.is_finite(),
+        "时间补偿参数无效"
+    );
+    if compensation.per_interval == 0.0 {
+        return Ok(base);
+    }
+    let seconds = remaining.context("此异常事件须指定剩余秒数")?;
+    ensure!(seconds.is_finite() && seconds >= 0.0, "异常剩余时长无效");
+    Ok(base + (seconds / compensation.interval_seconds).floor() * compensation.per_interval)
+}
+
+pub fn evaluate(
+    hit: Hit<'_>,
+    trigger: &StatSheet,
+    segment: DamageSegment,
+    remaining: Option<f64>,
+) -> Result<Zones> {
+    use StatKey::*;
+    let mut zones = direct::common(hit, true)?;
+    zones.base = hit.stats[PreCombatAttack].max(0.0);
+    zones.proficiency = (hit.stats[PreCombatAnomalyProficiency] / 100.0).clamp(0.0, 10.0);
+    zones.anomaly_level = level_zone(hit.level)?;
+    let baseline = baselines(hit.element);
+    let (base, correction, additive, bonus, crit_rate, crit_damage) = match hit.kind {
+        DamageType::Anomaly => {
+            let base = if segment.multiplier == 0.0 {
+                baseline.context("此元素须显式提供异常倍率")?.0
+            } else {
+                segment.multiplier
+            };
+            (
+                base,
+                PreCombatAnomalyMultiplierCorrection,
+                PreCombatAnomalyMultiplier,
+                trigger[PreCombatAnomalyDamageBonus],
+                trigger[PreCombatAnomalyCritRate],
+                trigger[PreCombatAnomalyCritDamage],
+            )
+        }
+        DamageType::Disorder | DamageType::PolarityDisorder => {
+            let (base, default) = match baseline {
+                Some((_, base, default)) => (base, default),
+                None => (
+                    0.0,
+                    TimeCompensation {
+                        interval_seconds: 1.0,
+                        per_interval: 0.0,
+                    },
+                ),
+            };
+            ensure!(
+                baseline.is_some()
+                    || (segment.multiplier > 0.0 && segment.time_compensation.is_some()),
+                "此元素缺少紊乱倍率表，请显式提供"
+            );
+            let mut compensation = segment.time_compensation.unwrap_or(default);
+            compensation.per_interval += trigger[PreCombatDisorderCompensation];
+            let base = if segment.multiplier == 0.0 {
+                base
+            } else {
+                segment.multiplier
+            };
+            let mut base = timed_multiplier(base, compensation, remaining)?;
+            let (correction, additive) = if hit.kind == DamageType::PolarityDisorder {
+                let polarity = segment
+                    .polarity
+                    .context("极性紊乱缺少基础份额与精通附加倍率")?;
+                zones.base = zones.base
+                    * (base + trigger[PreCombatDisorderMultiplier]).max(0.0)
+                    * polarity.disorder_share
+                    + trigger[PreCombatAnomalyProficiency] * polarity.proficiency_multiplier;
+                base = 1.0;
+                (
+                    PreCombatPolarityMultiplierCorrection,
+                    PreCombatPolarityMultiplier,
+                )
+            } else {
+                (
+                    PreCombatDisorderMultiplierCorrection,
+                    PreCombatDisorderMultiplier,
+                )
+            };
+            (
+                base,
+                correction,
+                additive,
+                trigger[PreCombatDisorderDamageBonus],
+                trigger[PreCombatDisorderCritRate],
+                trigger[PreCombatDisorderCritDamage],
+            )
+        }
+        DamageType::AnomalyRelease => {
+            let base = if let Some(share) = segment.release_share {
+                let original = if segment.multiplier == 0.0 {
+                    baseline.context("异放缺少对应异常原倍率")?.0
+                } else {
+                    segment.multiplier
+                };
+                original * trigger[PreCombatAnomalyProficiency] / 10.0 * share
+            } else {
+                segment.multiplier
+            };
+            (
+                base,
+                PreCombatAnomalyReleaseMultiplierCorrection,
+                PreCombatAnomalyReleaseMultiplier,
+                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatAnomalyReleaseDamageBonus],
+                trigger[PreCombatAnomalyCritRate] + trigger[PreCombatAnomalyReleaseCritRate],
+                trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatAnomalyReleaseCritDamage],
+            )
+        }
+        DamageType::Turbulence => {
+            let mut compensation = segment
+                .time_compensation
+                .context("乱流缺少已验证倍率表，请显式提供时间补偿")?;
+            compensation.per_interval += trigger[PreCombatTurbulenceCompensation];
+            let base = timed_multiplier(segment.multiplier, compensation, remaining)?;
+            (
+                base,
+                PreCombatTurbulenceMultiplierCorrection,
+                PreCombatTurbulenceMultiplier,
+                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatTurbulenceDamageBonus],
+                trigger[PreCombatTurbulenceCritRate],
+                trigger[PreCombatTurbulenceCritDamage],
+            )
+        }
+        DamageType::Radiance => {
+            zones.alteration = (1.0 + trigger[PreCombatAlterationCoefficient]).max(0.0)
+                * (1.0 + trigger[PreCombatAlterationCoefficientCorrection]).max(0.0)
+                * hit.rules.alteration;
+            if hit.rules.self_radiance {
+                zones.special_level = 1.0 + 0.025 * f64::from(hit.level);
+                zones.damage_bonus = 1.0;
+                zones.proficiency = (hit.stats[PreCombatAnomalyProficiency] / 100.0).max(0.0);
+                zones.anomaly_level = 1.0 + f64::from(hit.level - 1) / 59.0;
+            }
+            zones.special *= (1.0 + trigger[PreCombatSpecialMultiplierCorrection]).max(0.0);
+            (
+                segment.multiplier,
+                PreCombatRadianceMultiplierCorrection,
+                PreCombatRadianceMultiplier,
+                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatRadianceDamageBonus],
+                trigger[PreCombatRadianceCritRate],
+                trigger[PreCombatRadianceCritDamage],
+            )
+        }
+        _ => bail!("此伤害类型不使用异常管线"),
+    };
+    zones.multiplier = direct::multiplier(
+        base,
+        trigger[additive],
+        trigger[correction],
+        segment,
+        hit.rules,
+    );
+    zones.anomaly_bonus = (1.0 + bonus).clamp(0.0, 3.0);
+    if hit.rules.allow_anomaly_crit {
+        zones.crit = Crit::ordinary(crit_rate, crit_damage.clamp(0.0, 2.0));
+    }
+    Ok(zones)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_and_duration_division_are_truncated_at_the_correct_stage() -> Result<()> {
+        assert_eq!(level_zone(1)?, 1.0);
+        assert_eq!(level_zone(25)?, 1.4067);
+        assert_eq!(level_zone(60)?, 2.0);
+        assert_eq!(disorder_daze_level(60), 1.45);
+        let (_, base, timing) = baselines(Element::Fire).context("火倍率")?;
+        assert_eq!(timed_multiplier(base, timing, Some(1.49))?, 5.5);
+        assert_eq!(timed_multiplier(base, timing, Some(1.5))?, 6.0);
+        Ok(())
+    }
+}

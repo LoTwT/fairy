@@ -1,0 +1,465 @@
+use anyhow::{Result, ensure};
+use fairy_schema::{
+    DamageSegment, DamageType, Element, EnemyParameters, FormulaPolicy, StatKey, StatSheet,
+};
+use serde::Serialize;
+
+const LEVEL_DEFENSE: [u16; 60] = [
+    50, 54, 58, 62, 66, 71, 76, 82, 88, 94, 100, 107, 114, 121, 129, 137, 145, 153, 162, 172, 181,
+    191, 201, 211, 222, 233, 245, 256, 268, 281, 293, 306, 319, 333, 347, 361, 375, 390, 405, 421,
+    436, 452, 469, 485, 502, 519, 537, 555, 573, 592, 610, 629, 649, 669, 689, 709, 730, 751, 772,
+    794,
+];
+
+pub fn defense_level_basis(level: u16) -> Result<f64> {
+    ensure!(level > 0, "防御等级必须大于零");
+    Ok(f64::from(LEVEL_DEFENSE[usize::from(level.min(60) - 1)]))
+}
+
+pub fn enemy_defense(level_one_defense: f64, level: u16) -> Result<f64> {
+    Ok(level_one_defense * defense_level_basis(level)? / 50.0)
+}
+
+pub fn validate_policy(policy: &FormulaPolicy) -> Result<()> {
+    ensure!(
+        [
+            policy.sharp_crit_base,
+            policy.general_damage_cap,
+            policy.ordinary_crit_damage_cap
+        ]
+        .into_iter()
+        .all(|value| value.is_finite() && value >= 0.0),
+        "伤害策略上限或锐暴常数无效"
+    );
+    ensure!(
+        (0.0..=1.0).contains(&policy.penetration_cap)
+            && (0.0..=2.0).contains(&policy.sharpen_crit_cap),
+        "穿透或锐暴概率上限无效"
+    );
+    for [low, high] in [
+        policy.resistance_bounds,
+        policy.vulnerability_bounds,
+        policy.stunned_bounds,
+        policy.unstunned_bounds,
+    ] {
+        ensure!(
+            low.is_finite() && high.is_finite() && low >= 0.0 && low <= high,
+            "倍率区间无效"
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct CritBranch {
+    pub probability: f64,
+    pub multiplier: f64,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Crit([CritBranch; 3]);
+
+impl Crit {
+    pub fn ordinary(rate: f64, damage: f64) -> Self {
+        let rate = rate.clamp(0.0, 1.0);
+        Self::new([1.0 - rate, rate, 0.0], [1.0, 1.0 + damage, 1.0])
+    }
+
+    pub fn sharpen(rate: f64, damage: f64, cap: f64) -> Self {
+        let rate = rate.clamp(0.0, cap);
+        let once = rate.min(1.0);
+        let twice = (rate - 1.0).max(0.0);
+        Self::new(
+            [1.0 - once, once - twice, twice],
+            [1.0, 1.0 + damage, (1.0 + damage).powi(2)],
+        )
+    }
+
+    fn new(probabilities: [f64; 3], multipliers: [f64; 3]) -> Self {
+        Self(std::array::from_fn(|i| CritBranch {
+            probability: probabilities[i],
+            multiplier: multipliers[i],
+        }))
+    }
+
+    pub fn expected(self) -> f64 {
+        self.0
+            .iter()
+            .map(|branch| branch.probability * branch.multiplier)
+            .sum()
+    }
+
+    pub fn expected_display(self, uncritical_damage: f64) -> f64 {
+        self.0
+            .iter()
+            .map(|branch| branch.probability * display_hit(branch.multiplier * uncritical_damage))
+            .sum()
+    }
+}
+
+fn display_hit(value: f64) -> f64 {
+    let lower = value.floor();
+    if lower > 0.0 && value - lower <= 4.0 * f64::EPSILON * value {
+        lower
+    } else {
+        value.ceil()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Zones {
+    pub base: f64,
+    pub multiplier: f64,
+    pub damage_bonus: f64,
+    pub crit: Crit,
+    pub defense: f64,
+    pub resistance: f64,
+    pub vulnerability: f64,
+    pub stun: f64,
+    pub special: f64,
+    pub imbue: f64,
+    pub sheer: f64,
+    pub sharpen: f64,
+    pub proficiency: f64,
+    pub anomaly_level: f64,
+    pub anomaly_bonus: f64,
+    pub alteration: f64,
+    pub special_level: f64,
+}
+
+impl Default for Zones {
+    fn default() -> Self {
+        Self {
+            base: 1.0,
+            multiplier: 1.0,
+            damage_bonus: 1.0,
+            crit: Crit::ordinary(0.0, 0.0),
+            defense: 1.0,
+            resistance: 1.0,
+            vulnerability: 1.0,
+            stun: 1.0,
+            special: 1.0,
+            imbue: 1.0,
+            sheer: 1.0,
+            sharpen: 1.0,
+            proficiency: 1.0,
+            anomaly_level: 1.0,
+            anomaly_bonus: 1.0,
+            alteration: 1.0,
+            special_level: 1.0,
+        }
+    }
+}
+
+impl Zones {
+    pub fn uncritical_damage(self) -> f64 {
+        self.base
+            * self.multiplier
+            * self.damage_bonus
+            * self.defense
+            * self.resistance
+            * self.vulnerability
+            * self.stun
+            * self.special
+            * self.imbue
+            * self.sheer
+            * self.sharpen
+            * self.proficiency
+            * self.anomaly_level
+            * self.anomaly_bonus
+            * self.alteration
+            * self.special_level
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rules {
+    pub skip_defense: bool,
+    pub allow_anomaly_crit: bool,
+    pub self_radiance: bool,
+    pub special: f64,
+    pub imbue: f64,
+    pub sheer: f64,
+    pub sharpen: f64,
+    pub skill_correction: f64,
+    pub alteration: f64,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            skip_defense: false,
+            allow_anomaly_crit: false,
+            self_radiance: false,
+            special: 1.0,
+            imbue: 1.0,
+            sheer: 1.0,
+            sharpen: 1.0,
+            skill_correction: 1.0,
+            alteration: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Hit<'a> {
+    pub kind: DamageType,
+    pub element: Element,
+    pub resistance_element: Element,
+    pub stats: &'a StatSheet,
+    pub enemy: &'a EnemyParameters,
+    pub enemy_stats: &'a StatSheet,
+    pub level: u16,
+    pub stunned: bool,
+    pub rules: Rules,
+    pub policy: &'a FormulaPolicy,
+}
+
+fn bounded(value: f64, [low, high]: [f64; 2]) -> f64 {
+    value.clamp(low, high)
+}
+
+fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
+    use StatKey::*;
+    let key = match element.damage_bonus_and_resistance_element() {
+        Element::Physical => PreCombatPhysicalDamageBonus,
+        Element::Fire => PreCombatFireDamageBonus,
+        Element::Ice => PreCombatIceDamageBonus,
+        Element::Electric => PreCombatElectricDamageBonus,
+        Element::Ether => PreCombatEtherDamageBonus,
+        Element::Wind => PreCombatWindDamageBonus,
+        Element::Lumen => PreCombatLumenDamageBonus,
+        _ => unreachable!("canonical element"),
+    };
+    stats[key]
+}
+
+pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {
+    use StatKey::*;
+    let stats = hit.stats;
+    let enemy = hit.enemy;
+    let target = hit.enemy_stats;
+    let both = |key| stats[key] + target[key];
+    let defense = if hit.rules.skip_defense || hit.kind == DamageType::Sheer {
+        1.0
+    } else {
+        let level = defense_level_basis(hit.level)?;
+        let penetration = stats[PreCombatPenetrationRate].clamp(0.0, hit.policy.penetration_cap);
+        let effective_defense = (target[PreCombatDefense]
+            * (1.0 - both(PreCombatDefenseReduction) - stats[PreCombatDefenseIgnore]).max(0.0)
+            * (1.0 - penetration)
+            - stats[PreCombatPenetration])
+            .max(0.0);
+        level / (level + effective_defense)
+    };
+    let (path_vulnerability, path_reduction, path_base) = if indirect {
+        (
+            PreCombatIndirectVulnerability,
+            PreCombatIndirectDamageReduction,
+            enemy.indirect_damage_taken,
+        )
+    } else {
+        (
+            PreCombatDirectVulnerability,
+            PreCombatDirectDamageReduction,
+            enemy.direct_damage_taken,
+        )
+    };
+    let stun = if hit.stunned {
+        bounded(
+            enemy.stunned_multiplier
+                + both(PreCombatGlobalStunVulnerability)
+                + both(PreCombatStunnedVulnerability),
+            hit.policy.stunned_bounds,
+        )
+    } else {
+        bounded(
+            enemy.unstunned_multiplier + both(PreCombatGlobalStunVulnerability) - 1.0,
+            [
+                hit.policy.unstunned_bounds[0] - 1.0,
+                hit.policy.unstunned_bounds[1] - 1.0,
+            ],
+        ) + 1.0
+    };
+    let resistance = enemy
+        .damage_resistance
+        .get(&hit.resistance_element)
+        .copied()
+        .or_else(|| {
+            enemy
+                .weakness
+                .contains(&hit.resistance_element)
+                .then_some(-0.2)
+        })
+        .unwrap_or(0.0);
+    let damage_penalty = if indirect {
+        0.0
+    } else {
+        stats[PreCombatDamagePenalty]
+    };
+    Ok(Zones {
+        damage_bonus: (1.0 + stats[PreCombatDamageBonus] + element_bonus(hit.element, stats)
+            - damage_penalty)
+            .clamp(0.0, hit.policy.general_damage_cap),
+        defense,
+        resistance: bounded(
+            1.0 - resistance - target[PreCombatDamageResistance]
+                + both(PreCombatResistanceReduction)
+                + stats[PreCombatResistancePenetration],
+            hit.policy.resistance_bounds,
+        ),
+        vulnerability: bounded(
+            enemy.damage_taken
+                + path_base
+                + both(PreCombatVulnerability)
+                + both(path_vulnerability)
+                - both(PreCombatDamageReduction)
+                - both(path_reduction),
+            hit.policy.vulnerability_bounds,
+        ),
+        stun,
+        special: (1.0 + stats[PreCombatSpecialMultiplier]).max(0.0) * hit.rules.special,
+        ..Zones::default()
+    })
+}
+
+pub fn multiplier(
+    base: f64,
+    additive: f64,
+    correction: f64,
+    segment: DamageSegment,
+    rules: Rules,
+) -> f64 {
+    (base + additive).max(0.0)
+        * (1.0 + correction).max(0.0)
+        * segment.multiplier_correction.unwrap_or(1.0)
+        * rules.skill_correction
+}
+
+pub fn evaluate(hit: Hit<'_>, segment: DamageSegment, training_level: u8) -> Result<Zones> {
+    use StatKey::*;
+    let stats = hit.stats;
+    if hit.kind == DamageType::TrueDamage {
+        return Ok(Zones {
+            base: segment.fixed_base + hit.enemy_stats[PreCombatHp] * segment.enemy_hp_ratio,
+            ..Zones::default()
+        });
+    }
+    let mut zones = common(hit, false)?;
+    zones.base = match hit.kind {
+        DamageType::Sheer => stats[PreCombatSheerForce],
+        DamageType::Sharpen => stats[PreCombatDefense],
+        _ => stats[PreCombatAttack],
+    }
+    .max(0.0);
+    let additive = if segment.finalization {
+        stats[PreCombatFinalizationMultiplier]
+    } else {
+        stats[PreCombatDirectMultiplier]
+    };
+    let base = segment.multiplier + segment.growth * f64::from(training_level - 1);
+    zones.multiplier = multiplier(
+        base,
+        additive,
+        stats[PreCombatDirectMultiplierCorrection],
+        segment,
+        hit.rules,
+    );
+    zones.imbue = (1.0 + stats[PreCombatImbueDamageBonus]).max(0.0) * hit.rules.imbue;
+    if hit.kind == DamageType::Sharpen {
+        let damage = (hit.policy.sharp_crit_base + stats[PreCombatSharpCritDamage]).max(0.0);
+        zones.crit = Crit::sharpen(
+            stats[PreCombatCritRate],
+            damage,
+            hit.policy.sharpen_crit_cap,
+        );
+        zones.sharpen = (1.0 + stats[PreCombatSharpenDamageBonus]).max(0.0) * hit.rules.sharpen;
+    } else {
+        zones.crit = Crit::ordinary(
+            stats[PreCombatCritRate],
+            stats[PreCombatCritDamage].clamp(0.0, hit.policy.ordinary_crit_damage_cap),
+        );
+        if hit.kind == DamageType::Sheer {
+            zones.sheer = (1.0 + stats[PreCombatSheerDamageBonus]).max(0.0) * hit.rules.sheer;
+        }
+    }
+    Ok(zones)
+}
+
+pub fn is_direct(kind: DamageType) -> bool {
+    matches!(
+        kind,
+        DamageType::RegularDirect
+            | DamageType::Sheer
+            | DamageType::Sharpen
+            | DamageType::TrueDamage
+    )
+}
+
+pub fn daze(hit: Hit<'_>, base: f64) -> f64 {
+    use StatKey::*;
+    let resistance = hit
+        .enemy
+        .daze_resistance
+        .get(&hit.resistance_element)
+        .copied()
+        .unwrap_or(0.0)
+        + hit.enemy_stats[PreCombatDazeResistance];
+    hit.stats[PreCombatImpact].max(0.0)
+        * base
+        * (1.0 - resistance).max(0.0)
+        * (1.0 + hit.stats[PreCombatDazeBonus]).clamp(0.0, 4.0)
+        * (1.0 + hit.enemy_stats[PreCombatDazeVulnerability]).clamp(0.0, 4.0)
+}
+
+pub fn buildup(hit: Hit<'_>, base: f64) -> f64 {
+    use StatKey::*;
+    let resistance = hit
+        .enemy
+        .anomaly_resistance
+        .get(&hit.resistance_element)
+        .copied()
+        .unwrap_or(0.0)
+        + hit.enemy_stats[PreCombatAnomalyBuildupResistance]
+        - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction];
+    base * (hit.stats[PreCombatAnomalyMastery].floor() / 100.0).clamp(0.0, 3.0)
+        * (1.0 + hit.stats[PreCombatAnomalyBuildupRate]).max(0.0)
+        * (1.0 - resistance).max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defense_uses_each_level_and_caps_at_sixty() -> Result<()> {
+        for (level, expected) in [
+            (1, 50.0),
+            (20, 172.0),
+            (59, 772.0),
+            (60, 794.0),
+            (70, 794.0),
+        ] {
+            assert_eq!(defense_level_basis(level)?, expected);
+        }
+        assert!((enemy_defense(60.0, 70)? - 952.8).abs() < 1e-10);
+        assert!(defense_level_basis(0).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn sharpen_probabilities_cover_neither_one_and_two_crits() {
+        for (rate, expected) in [
+            (0.0, 1.0),
+            (0.5, 1.6),
+            (1.0, 2.2),
+            (1.5, 3.52),
+            (2.0, 4.84),
+            (4.0, 4.84),
+        ] {
+            assert!((Crit::sharpen(rate, 1.2, 2.0).expected() - expected).abs() < 1e-10);
+        }
+        assert_eq!(Crit::ordinary(0.5, 0.5).expected_display(10.01), 13.5);
+        assert_eq!(display_hit(3740.0000000000005), 3740.0);
+    }
+}

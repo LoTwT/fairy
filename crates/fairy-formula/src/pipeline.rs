@@ -1,0 +1,863 @@
+use std::collections::BTreeSet;
+
+use anyhow::{Context, Result, ensure};
+use fairy_schema::*;
+use serde::Serialize;
+
+use crate::{
+    anomaly,
+    direct::{self, Hit, Rules, Zones},
+    effects::{self, CustomRuleRegistry, Event, Resolution},
+    panel::{self, Panels, Party},
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct FastPath {
+    pub damage: f64,
+    pub displayed_damage: f64,
+    pub daze: f64,
+    pub buildup: f64,
+}
+
+impl FastPath {
+    fn accumulate(&mut self, other: Self) {
+        self.damage += other.damage;
+        self.displayed_damage += other.displayed_damage;
+        self.daze += other.daze;
+        self.buildup += other.buildup;
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct TracePath {
+    pub totals: FastPath,
+    pub policy: FormulaPolicy,
+    pub buff_groups: Vec<BuffGroup>,
+    pub hits: Vec<HitTrace>,
+    pub needs_verify: BTreeSet<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HitTrace {
+    pub skill: EntityId,
+    pub name: String,
+    pub attribution: HitAttribution,
+    pub damage_type: DamageType,
+    pub element: Element,
+    pub source_effect: Option<String>,
+    pub delayed: bool,
+    pub repetitions: u64,
+    pub totals: FastPath,
+    pub segments: Vec<SegmentTrace>,
+    pub panels: PanelTrace,
+    pub effects: Vec<ResolvedEffect>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PanelTrace {
+    pub base: Panels,
+    pub pre_combat: Panels,
+    pub combat_before_conversion: Panels,
+    pub final_panels: Panels,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SegmentTrace {
+    pub zones: Zones,
+    pub totals: FastPath,
+    pub element: Element,
+    pub anomaly_provider: Option<AgentSlot>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ToggleDelta {
+    pub id: String,
+    pub enabled: TracePath,
+    pub disabled: TracePath,
+    pub delta: FastPath,
+    pub relative_damage_percent: Option<f64>,
+}
+
+pub struct Engine<'a> {
+    pub catalog: &'a NormalizedCatalog,
+    pub rules: &'a RuleCatalog,
+    pub registry: &'a CustomRuleRegistry,
+}
+
+impl Engine<'_> {
+    pub fn evaluate_combo(&self, input: &CalculationInput) -> Result<TracePath> {
+        let prepared = self.prepare(input)?;
+        let mut trace = TracePath {
+            totals: FastPath::default(),
+            policy: input.policy,
+            buff_groups: Vec::new(),
+            hits: Vec::new(),
+            needs_verify: BTreeSet::new(),
+        };
+        if prepared.party.slots().any(|slot| {
+            prepared
+                .party
+                .agent(slot)
+                .is_ok_and(|agent| agent.input.engine.is_some())
+        }) {
+            trace
+                .needs_verify
+                .insert("policy/weapon_growth_and_white_stat_rounding".into());
+        }
+        trace.totals = prepared.run(Some(&mut trace))?;
+        trace.buff_groups = prepared.groups;
+        Ok(trace)
+    }
+
+    pub fn evaluate_fast(&self, input: &CalculationInput) -> Result<FastPath> {
+        self.prepare(input)?.run(None)
+    }
+
+    pub fn evaluate_entry_toggle_delta(
+        &self,
+        input: &CalculationInput,
+        entry: &str,
+    ) -> Result<ToggleDelta> {
+        self.toggle_delta(input, entry, false)
+    }
+
+    pub fn evaluate_group_toggle_delta(
+        &self,
+        input: &CalculationInput,
+        group: &str,
+    ) -> Result<ToggleDelta> {
+        self.toggle_delta(input, group, true)
+    }
+
+    fn toggle_delta(
+        &self,
+        input: &CalculationInput,
+        id: &str,
+        is_group: bool,
+    ) -> Result<ToggleDelta> {
+        let prepared = self.prepare(input)?;
+        let matched: Vec<_> = prepared
+            .groups
+            .iter()
+            .flat_map(|group| &group.entries)
+            .filter(|entry| {
+                if is_group {
+                    prepared.groups.iter().any(|group| {
+                        group.id == id && group.entries.iter().any(|member| member.id == entry.id)
+                    })
+                } else {
+                    entry.id == id
+                }
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
+        ensure!(!matched.is_empty(), "未知增益条目或组 {id}");
+        drop(prepared);
+        let evaluate = |enabled| {
+            let mut input = input.clone();
+            for entry in &matched {
+                input
+                    .buffs
+                    .entries
+                    .entry(entry.clone())
+                    .or_default()
+                    .enabled = Some(enabled);
+            }
+            self.evaluate_combo(&input)
+        };
+        let mut enabled = evaluate(true)?;
+        let disabled = evaluate(false)?;
+        for (on, off) in enabled
+            .hits
+            .iter_mut()
+            .filter(|hit| hit.source_effect.is_none())
+            .zip(
+                disabled
+                    .hits
+                    .iter()
+                    .filter(|hit| hit.source_effect.is_none()),
+            )
+        {
+            for effect in &mut on.effects {
+                effect.disabled_outcome = off
+                    .effects
+                    .iter()
+                    .find(|other| {
+                        effect.entry_id == other.entry_id && effect.target == other.target
+                    })
+                    .and_then(|other| other.outcome.clone());
+            }
+        }
+        let on = enabled.totals;
+        let off = disabled.totals;
+        let delta = FastPath {
+            damage: on.damage - off.damage,
+            displayed_damage: on.displayed_damage - off.displayed_damage,
+            daze: on.daze - off.daze,
+            buildup: on.buildup - off.buildup,
+        };
+        let relative_damage_percent =
+            (off.damage != 0.0).then(|| delta.damage / off.damage * 100.0);
+        Ok(ToggleDelta {
+            id: id.into(),
+            enabled,
+            disabled,
+            delta,
+            relative_damage_percent,
+        })
+    }
+
+    fn prepare<'a>(&'a self, input: &'a CalculationInput) -> Result<Prepared<'a>> {
+        direct::validate_policy(&input.policy)?;
+        ensure!(
+            self.catalog.version == self.rules.version,
+            "规则与数据版本不匹配"
+        );
+        ensure!(!input.combo.hits.is_empty(), "招式组合不能为空");
+        let mut ids = BTreeSet::new();
+        for skill in self
+            .rules
+            .skills
+            .iter()
+            .map(|bound| &bound.skill)
+            .chain(&input.custom_skills)
+        {
+            validate_skill(skill)?;
+            ensure!(ids.insert(&skill.id), "重复技能 ID {}", skill.id.0);
+        }
+        let party = panel::prepare(&input.team, &input.enemy, self.catalog)?;
+        let groups = effects::expand(
+            &party,
+            input.field.as_ref(),
+            self.catalog,
+            self.rules,
+            &input.buffs,
+            self.registry,
+        )?;
+        Ok(Prepared {
+            input,
+            party,
+            rules: self.rules,
+            registry: self.registry,
+            groups,
+        })
+    }
+}
+
+pub fn validate_skill(skill: &SkillSpec) -> Result<()> {
+    ensure!(!skill.segments.is_empty(), "技能 {} 没有伤害段", skill.id.0);
+    for segment in &skill.segments {
+        let values = [
+            segment.multiplier,
+            segment.growth,
+            segment.fixed_base,
+            segment.enemy_hp_ratio,
+            segment.daze,
+            segment.daze_growth,
+            segment.buildup,
+            segment.multiplier_correction.unwrap_or(1.0),
+            segment.release_share.unwrap_or_default(),
+        ];
+        ensure!(
+            values
+                .iter()
+                .all(|value| value.is_finite() && *value >= 0.0),
+            "技能 {} 存在非法伤害段",
+            skill.id.0
+        );
+        if let Some(time) = segment.time_compensation {
+            ensure!(
+                time.interval_seconds.is_finite()
+                    && time.interval_seconds > 0.0
+                    && time.per_interval.is_finite(),
+                "无效时间补偿"
+            );
+        }
+        if let Some(polarity) = segment.polarity {
+            ensure!(
+                polarity.disorder_share.is_finite()
+                    && polarity.disorder_share >= 0.0
+                    && polarity.proficiency_multiplier.is_finite()
+                    && polarity.proficiency_multiplier >= 0.0,
+                "极性紊乱附加项无效"
+            );
+        }
+    }
+    Ok(())
+}
+
+struct Prepared<'a> {
+    input: &'a CalculationInput,
+    party: Party<'a>,
+    rules: &'a RuleCatalog,
+    registry: &'a CustomRuleRegistry,
+    groups: Vec<BuffGroup>,
+}
+
+struct Attack<'a> {
+    skill: &'a SkillSpec,
+    attribution: HitAttribution,
+    repetitions: u64,
+    combo: &'a ComboEntry,
+    damage_type: DamageType,
+    source: Option<(&'a str, bool)>,
+}
+
+impl Prepared<'_> {
+    fn skill(&self, id: &EntityId) -> Result<(&SkillSpec, EvidenceLevel)> {
+        if let Some(rule) = self.rules.skills.iter().find(|rule| rule.skill.id == *id) {
+            return Ok((&rule.skill, rule.evidence));
+        }
+        self.input
+            .custom_skills
+            .iter()
+            .find(|skill| skill.id == *id)
+            .map(|skill| (skill, EvidenceLevel::Provisional))
+            .with_context(|| format!("没有技能 {} 的伤害定义", id.0))
+    }
+
+    fn run(&self, mut trace: Option<&mut TracePath>) -> Result<FastPath> {
+        let mut totals = FastPath::default();
+        for combo in &self.input.combo.hits {
+            let (skill, evidence) = self.skill(&combo.skill)?;
+            let attack = Attack {
+                skill,
+                attribution: combo.attribution,
+                repetitions: u64::from(combo.repetitions.get()),
+                combo,
+                damage_type: skill.damage_type,
+                source: None,
+            };
+            totals.accumulate(self.evaluate(
+                attack,
+                evidence,
+                &mut Vec::new(),
+                trace.as_deref_mut(),
+            )?);
+        }
+        Ok(totals)
+    }
+
+    fn snapshot(&self, resolution: &Resolution<'_>, slot: AgentSlot) -> Result<ProviderSnapshot> {
+        Ok(ProviderSnapshot {
+            level: u16::from(self.party.agent(slot)?.input.training.level),
+            stats: *resolution.final_panels.get(EffectRecipient::Agent(slot))?,
+        })
+    }
+
+    fn evaluate<'a>(
+        &'a self,
+        attack: Attack<'a>,
+        evidence: EvidenceLevel,
+        lineage: &mut Vec<&'a str>,
+        mut trace: Option<&mut TracePath>,
+    ) -> Result<FastPath> {
+        let owner = self.party.agent(attack.attribution.owner)?;
+        ensure!(
+            owner.record.id == attack.skill.owner,
+            "技能 {} 不属于指定招式持有者",
+            attack.skill.id.0
+        );
+        for slot in [
+            attack.attribution.anomaly_provider,
+            attack.attribution.anomaly_trigger,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.party.agent(slot)?;
+        }
+        let level = if let Some(group) = &attack.skill.training_group {
+            *owner
+                .input
+                .training
+                .skill_levels
+                .get(group)
+                .with_context(|| format!("缺少技能组 {group} 等级"))?
+        } else {
+            1
+        };
+        ensure!((1..=16).contains(&level), "技能等级超出 1 至 16");
+        let supplied_anomaly_element = (!direct::is_direct(attack.damage_type))
+            .then_some(attack.combo.context.anomaly_element)
+            .flatten();
+        let element = supplied_anomaly_element
+            .or_else(|| {
+                (!direct::is_direct(attack.damage_type))
+                    .then_some(attack.attribution.anomaly_provider)
+                    .flatten()
+                    .and_then(|slot| self.party.agent(slot).ok())
+                    .map(|agent| agent.record.element)
+            })
+            .unwrap_or(attack.skill.element);
+        let distance = attack.combo.context.distance_multiplier.unwrap_or(1.0);
+        ensure!((0.0..=1.0).contains(&distance), "距离衰减比例无效");
+        let event = Event {
+            skill: &attack.skill.id,
+            attribution: attack.attribution,
+            damage_type: attack.damage_type,
+            element,
+            tags: &attack.skill.tags,
+            target_stunned: attack.combo.target_stunned,
+        };
+        let mut resolution = effects::resolve(
+            &self.party,
+            &self.groups,
+            event,
+            self.registry,
+            trace.is_some(),
+        )?;
+        let active_effect =
+            |entry: &&effects::Applied<'_>| applies_to_event(entry.target, attack.attribution);
+        let (kind, element, rules) = event_rules(event, &resolution.active)?;
+        let mut totals = FastPath::default();
+        let mut segments = Vec::new();
+        if let Some(trace) = trace.as_mut() {
+            add_notices(trace, kind, element, &attack, evidence, &resolution);
+        }
+        let samples = &attack.combo.context.radiance_samples;
+        if kind == DamageType::Radiance {
+            ensure!(samples.len() <= 3, "虚曜样本最多 3 份");
+        }
+        let sample_count = if kind == DamageType::Radiance {
+            samples.len().max(1)
+        } else {
+            1
+        };
+        for index in 0..sample_count {
+            let sample = if kind == DamageType::Radiance {
+                samples.get(index)
+            } else {
+                None
+            };
+            if let Some(sample) = sample {
+                self.party.agent(sample.provider)?;
+            }
+            let sample_event = sample.map(|sample| Event {
+                attribution: HitAttribution {
+                    anomaly_provider: Some(sample.provider),
+                    ..event.attribution
+                },
+                element: sample.element,
+                ..event
+            });
+            let sample_resolution = if let Some(event) = sample_event {
+                Some(effects::resolve(
+                    &self.party,
+                    &self.groups,
+                    event,
+                    self.registry,
+                    false,
+                )?)
+            } else {
+                None
+            };
+            let active_panels = sample_resolution.as_ref().unwrap_or(&resolution);
+            let (sample_element, sample_rules) = if let Some(event) = sample_event {
+                let (sample_kind, sample_element, sample_rules) =
+                    event_rules(event, &active_panels.active)?;
+                ensure!(sample_kind == kind, "虚曜样本不能改变整个耀变的伤害路径");
+                if let Some(trace) = trace.as_mut() {
+                    add_notices(
+                        trace,
+                        kind,
+                        sample_element,
+                        &attack,
+                        evidence,
+                        active_panels,
+                    );
+                }
+                (sample_element, sample_rules)
+            } else {
+                (element, rules)
+            };
+            if let Some(required) = attack.skill.required_anomaly_element {
+                ensure!(
+                    required.damage_bonus_and_resistance_element()
+                        == sample_element.damage_bonus_and_resistance_element(),
+                    "技能 {} 要求 {required:?} 异常元素",
+                    attack.skill.id.0
+                );
+            }
+            let provider_slot = sample
+                .map(|sample| sample.provider)
+                .or(attack.attribution.anomaly_provider);
+            let resistance_slot = provider_slot
+                .filter(|_| !direct::is_direct(kind))
+                .unwrap_or(attack.attribution.owner);
+            let resistance_element = if kind == DamageType::TrueDamage {
+                sample_element
+            } else {
+                panel::matching_element(
+                    &self.party,
+                    resistance_slot,
+                    sample_element,
+                    attack.combo.context.resistance_element,
+                )?
+            };
+            let (provider, trigger) = if direct::is_direct(kind) {
+                let owner = self.snapshot(active_panels, attack.attribution.owner)?;
+                (owner.clone(), owner)
+            } else {
+                let trigger_slot = attack
+                    .attribution
+                    .anomaly_trigger
+                    .context("异常事件须指定触发者槽位")?;
+                if kind == DamageType::Turbulence {
+                    ensure!(
+                        self.party.agent(trigger_slot)?.record.element == Element::Wind
+                            && self.party.slots().any(|slot| self
+                                .party
+                                .agent(slot)
+                                .is_ok_and(|agent| agent.record.element != Element::Wind)),
+                        "乱流需要风属性触发者与非风队友"
+                    );
+                }
+                let provider = if let Some(sample) = sample {
+                    match &sample.snapshot {
+                        Some(snapshot) => snapshot.clone(),
+                        None => self.snapshot(active_panels, sample.provider)?,
+                    }
+                } else if attack.combo.context.contributions.is_empty() {
+                    self.snapshot(
+                        active_panels,
+                        provider_slot.context("异常事件须指定强度提供者或积蓄贡献")?,
+                    )?
+                } else {
+                    for item in &attack.combo.context.contributions {
+                        if let Some(slot) = item.slot {
+                            self.party.agent(slot)?;
+                        } else {
+                            ensure!(
+                                self.party.input.bangboo.is_some(),
+                                "积蓄贡献含邦布，但队伍未编入邦布"
+                            );
+                        }
+                    }
+                    let threshold = attack
+                        .combo
+                        .context
+                        .buildup_threshold
+                        .or_else(|| {
+                            self.party
+                                .enemy
+                                .anomaly_thresholds
+                                .get(&resistance_element)
+                                .copied()
+                        })
+                        .context("异常积蓄权重缺少阈值")?;
+                    anomaly::weighted_snapshot(
+                        &attack.combo.context.contributions,
+                        threshold,
+                        |slot| self.snapshot(active_panels, slot),
+                    )?
+                };
+                anomaly::validate_snapshot(&provider)?;
+                (provider, self.snapshot(active_panels, trigger_slot)?)
+            };
+            let hit = Hit {
+                kind,
+                element: sample_element,
+                resistance_element,
+                stats: &provider.stats,
+                enemy: &self.party.enemy,
+                enemy_stats: &active_panels.final_panels.enemy,
+                level: provider.level,
+                stunned: attack.combo.target_stunned,
+                rules: sample_rules,
+                policy: &self.input.policy,
+            };
+            for &segment in &attack.skill.segments {
+                if segment.finalization && !attack.combo.include_secondary_damage {
+                    continue;
+                }
+                let mut zones = if direct::is_direct(kind) {
+                    direct::evaluate(hit, segment, level)?
+                } else {
+                    let mut segment = segment;
+                    let levels = f64::from(level - 1);
+                    segment.multiplier += segment.growth * levels;
+                    if let Some(polarity) = &mut segment.polarity {
+                        polarity.proficiency_multiplier += polarity.proficiency_growth * levels;
+                    }
+                    if kind == DamageType::Turbulence
+                        && let Some(values) = attack.combo.context.turbulence_coefficients
+                    {
+                        ensure!(
+                            values.base.is_finite() && values.base >= 0.0,
+                            "乱流基础倍率无效"
+                        );
+                        segment.multiplier = values.base;
+                        segment.time_compensation = Some(values.compensation);
+                    }
+                    anomaly::evaluate(
+                        hit,
+                        &trigger.stats,
+                        segment,
+                        attack.combo.context.remaining_seconds,
+                    )?
+                };
+                if direct::is_direct(kind) && kind != DamageType::TrueDamage {
+                    zones.special *= distance;
+                }
+                let uncritical = zones.uncritical_damage().max(0.0);
+                let repetitions = attack.repetitions as f64;
+                let daze = match kind {
+                    DamageType::Disorder | DamageType::PolarityDisorder => {
+                        direct::daze(hit, 2.0) * anomaly::disorder_daze_level(hit.level)
+                    }
+                    DamageType::TrueDamage => 0.0,
+                    _ => {
+                        direct::daze(
+                            hit,
+                            segment.daze + segment.daze_growth * f64::from(level - 1),
+                        ) * if direct::is_direct(kind) {
+                            distance
+                        } else {
+                            1.0
+                        }
+                    }
+                };
+                let buildup = if direct::is_direct(kind)
+                    && kind != DamageType::TrueDamage
+                    && (sample_element != Element::Physical
+                        || matches!(owner.record.element, Element::Physical | Element::HonedEdge))
+                {
+                    direct::buildup(hit, segment.buildup) * distance
+                } else {
+                    0.0
+                };
+                let values = FastPath {
+                    damage: zones.crit.expected() * uncritical * repetitions,
+                    displayed_damage: zones.crit.expected_display(uncritical) * repetitions,
+                    daze: daze * repetitions,
+                    buildup: buildup * repetitions,
+                };
+                ensure!(
+                    [
+                        values.damage,
+                        values.displayed_damage,
+                        values.daze,
+                        values.buildup
+                    ]
+                    .iter()
+                    .all(|value| value.is_finite()),
+                    "伤害结算溢出"
+                );
+                totals.accumulate(values);
+                if trace.is_some() {
+                    segments.push(SegmentTrace {
+                        zones,
+                        totals: values,
+                        element: sample_element,
+                        anomaly_provider: provider_slot.filter(|_| !direct::is_direct(kind)),
+                    });
+                }
+            }
+        }
+        if let Some(trace) = trace.as_mut() {
+            trace.hits.push(HitTrace {
+                skill: attack.skill.id.clone(),
+                name: attack.skill.name.clone(),
+                attribution: attack.attribution,
+                damage_type: kind,
+                element,
+                source_effect: attack.source.map(|(id, _)| id.into()),
+                delayed: attack.source.is_some_and(|(_, delayed)| delayed),
+                repetitions: attack.repetitions,
+                totals,
+                segments,
+                effects: std::mem::take(&mut resolution.trace),
+                panels: PanelTrace {
+                    base: resolution.base,
+                    pre_combat: resolution.pre_combat,
+                    combat_before_conversion: resolution.combat_before_conversion,
+                    final_panels: resolution.final_panels,
+                },
+            });
+        }
+        let mut fired = BTreeSet::new();
+        for effect in resolution.active.iter().filter(active_effect) {
+            let EffectPayload::TriggeredDamage {
+                skill,
+                damage_type,
+                delayed,
+                repetitions,
+            } = &effect.entry.effect.payload
+            else {
+                continue;
+            };
+            if !attack.combo.include_secondary_damage
+                || (*delayed && !attack.combo.include_delayed_damage)
+                || !fired.insert(effect.entry.id.as_str())
+            {
+                continue;
+            }
+            ensure!(
+                lineage.len() < 12 && !lineage.contains(&effect.entry.id.as_str()),
+                "附带伤害事件循环：{}",
+                effect.entry.id
+            );
+            let (skill, evidence) = self.skill(skill)?;
+            let owner =
+                effects::source_slot(&effect.entry.source).unwrap_or(attack.attribution.owner);
+            let repetitions = attack
+                .repetitions
+                .checked_mul(u64::from(*repetitions))
+                .context("附带伤害次数溢出")?;
+            let child = Attack {
+                skill,
+                damage_type: *damage_type,
+                attribution: HitAttribution {
+                    owner,
+                    ..attack.attribution
+                },
+                repetitions,
+                combo: attack.combo,
+                source: Some((&effect.entry.id, *delayed)),
+            };
+            // The ID is owned by the prepared groups, so recursive branches share it without cloning.
+            lineage.push(&effect.entry.id);
+            totals.accumulate(self.evaluate(child, evidence, lineage, trace.as_deref_mut())?);
+            lineage.pop();
+        }
+        Ok(totals)
+    }
+}
+
+fn applies_to_event(target: EffectRecipient, attribution: HitAttribution) -> bool {
+    target == EffectRecipient::Enemy || target == EffectRecipient::Agent(attribution.owner)
+}
+
+fn event_rules(
+    event: Event<'_>,
+    effects: &[effects::Applied<'_>],
+) -> Result<(DamageType, Element, Rules)> {
+    let mut kind = None;
+    let mut element = None;
+    for effect in effects
+        .iter()
+        .filter(|effect| applies_to_event(effect.target, event.attribution))
+    {
+        if let EffectOutcome::Rule { rule } = effect.outcome {
+            match rule {
+                PipelineRule::OverrideDamageType(value) => {
+                    ensure!(
+                        kind.is_none_or(|current| current == value),
+                        "伤害类型覆写冲突"
+                    );
+                    kind = Some(value);
+                }
+                PipelineRule::OverrideElement(value) => {
+                    ensure!(
+                        element.is_none_or(|current| current == value),
+                        "伤害元素覆写冲突"
+                    );
+                    element = Some(value);
+                }
+                _ => {}
+            }
+        }
+    }
+    let kind = kind.unwrap_or(event.damage_type);
+    let owner = Some(event.attribution.owner);
+    let (provider, trigger) = if direct::is_direct(kind) {
+        (owner, owner)
+    } else {
+        (
+            event.attribution.anomaly_provider,
+            event.attribution.anomaly_trigger,
+        )
+    };
+    let mut rules = Rules::default();
+    for effect in effects {
+        let applies = |slot: Option<AgentSlot>| {
+            effect.target == EffectRecipient::Enemy
+                || slot.map(EffectRecipient::Agent) == Some(effect.target)
+        };
+        match effect.outcome {
+            EffectOutcome::Rule {
+                rule: PipelineRule::AllowAnomalyCrit,
+            } if applies(trigger) => rules.allow_anomaly_crit = true,
+            EffectOutcome::Rule {
+                rule: PipelineRule::SkipDefense,
+            } if applies(provider) => rules.skip_defense = true,
+            EffectOutcome::Rule {
+                rule: PipelineRule::SelfRadiance,
+            } if applies(owner) => rules.self_radiance = true,
+            EffectOutcome::Multiplier { bucket, value } => {
+                let (target, slot) = match bucket {
+                    MultiplierBucket::Special => (&mut rules.special, provider),
+                    MultiplierBucket::Imbue => (&mut rules.imbue, owner),
+                    MultiplierBucket::Sheer => (&mut rules.sheer, owner),
+                    MultiplierBucket::Sharpen => (&mut rules.sharpen, owner),
+                    MultiplierBucket::SkillCorrection => (&mut rules.skill_correction, owner),
+                    MultiplierBucket::Alteration => (&mut rules.alteration, trigger),
+                };
+                if applies(slot) {
+                    *target *= (1.0 + value).max(0.0);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((kind, element.unwrap_or(event.element), rules))
+}
+
+fn add_notices(
+    trace: &mut TracePath,
+    kind: DamageType,
+    element: Element,
+    attack: &Attack<'_>,
+    evidence: EvidenceLevel,
+    resolution: &Resolution<'_>,
+) {
+    if matches!(
+        evidence,
+        EvidenceLevel::NeedsVerify | EvidenceLevel::Provisional
+    ) {
+        trace
+            .needs_verify
+            .insert(format!("skill/{}", attack.skill.id.0));
+    }
+    for effect in &resolution.active {
+        if matches!(
+            effect.entry.effect.evidence,
+            EvidenceLevel::NeedsVerify | EvidenceLevel::Provisional
+        ) {
+            trace.needs_verify.insert(effect.entry.id.clone());
+        }
+    }
+    if kind != DamageType::TrueDamage {
+        trace.needs_verify.insert("policy/3.3_zone_bounds".into());
+    }
+    if kind == DamageType::Sharpen {
+        trace
+            .needs_verify
+            .insert("policy/sharp_crit_base_and_second_roll".into());
+    }
+    if kind == DamageType::RegularDirect || kind == DamageType::Sheer || kind == DamageType::Sharpen
+    {
+        trace
+            .needs_verify
+            .insert("policy/imbue_and_damage_penalty".into());
+    }
+    if element == Element::Lumen || kind == DamageType::Radiance {
+        trace
+            .needs_verify
+            .insert("policy/lumen_resistance_and_radiance_attribution".into());
+    }
+    if kind == DamageType::Turbulence {
+        trace
+            .needs_verify
+            .insert("policy/turbulence_compensation".into());
+    }
+    if matches!(
+        kind,
+        DamageType::AnomalyRelease | DamageType::PolarityDisorder
+    ) {
+        trace
+            .needs_verify
+            .insert("policy/anomaly_attribution_and_additional_multiplier".into());
+    }
+}

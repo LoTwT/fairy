@@ -9,6 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 fairy-schema = { path = "crates/fairy-schema" }
+fairy-formula = { path = "crates/fairy-formula" }
 fairy-data = { path = "crates/fairy-data" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

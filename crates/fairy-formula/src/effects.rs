@@ -1,0 +1,1087 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Context, Result, ensure};
+use fairy_schema::*;
+
+use crate::panel::{self, Deltas, Panels, Party};
+
+#[derive(Default)]
+pub struct CustomRuleRegistry {
+    rules: BTreeMap<String, CustomRule>,
+}
+
+pub type CustomRule = fn(&CustomContext<'_>) -> Result<Option<EffectOutcome>>;
+
+pub struct CustomContext<'a> {
+    pub party: &'a Party<'a>,
+    pub panels: &'a Panels,
+    pub entry: &'a BuffEntry,
+    pub target: EffectRecipient,
+    pub event: Event<'a>,
+}
+
+impl CustomRuleRegistry {
+    pub fn standard() -> Self {
+        let mut registry = Self::default();
+        registry
+            .rules
+            .insert("remiel_self_radiance".into(), remiel_self_radiance);
+        registry
+    }
+
+    pub fn register(&mut self, id: CustomRuleId, rule: CustomRule) -> Result<()> {
+        ensure!(
+            !id.0.is_empty() && !self.rules.contains_key(&id.0),
+            "自定义规则 ID 重复或为空"
+        );
+        self.rules.insert(id.0, rule);
+        Ok(())
+    }
+
+    pub fn contains(&self, id: &CustomRuleId) -> bool {
+        self.rules.contains_key(&id.0)
+    }
+
+    fn evaluate(
+        &self,
+        id: &CustomRuleId,
+        context: &CustomContext<'_>,
+    ) -> Result<Option<EffectOutcome>> {
+        let rule = self
+            .rules
+            .get(&id.0)
+            .with_context(|| format!("未知 CustomRuleId {}", id.0))?;
+        rule(context)
+    }
+}
+
+fn remiel_self_radiance(context: &CustomContext<'_>) -> Result<Option<EffectOutcome>> {
+    let event = context.event;
+    Ok((event.damage_type == DamageType::Radiance
+        && source_slot(&context.entry.source) == Some(event.attribution.owner)
+        && event.attribution.anomaly_provider == Some(event.attribution.owner))
+    .then_some(EffectOutcome::Rule {
+        rule: PipelineRule::SelfRadiance,
+    }))
+}
+
+#[derive(Clone, Copy)]
+pub struct Event<'a> {
+    pub skill: &'a EntityId,
+    pub attribution: HitAttribution,
+    pub damage_type: DamageType,
+    pub element: Element,
+    pub tags: &'a [SkillTag],
+    pub target_stunned: bool,
+}
+
+pub fn expand(
+    party: &Party<'_>,
+    field: Option<&FieldSpec>,
+    catalog: &NormalizedCatalog,
+    rules: &RuleCatalog,
+    overrides: &BuffControlOverride,
+    registry: &CustomRuleRegistry,
+) -> Result<Vec<BuffGroup>> {
+    let mut groups: BTreeMap<String, BuffGroup> = BTreeMap::new();
+    let field_effects = match field {
+        Some(FieldSpec::Custom(parameters)) => Some(parameters.effects.as_slice()),
+        Some(FieldSpec::Preset(preset)) => {
+            let record = catalog
+                .field_presets
+                .iter()
+                .find(|record| record.id == preset.id)
+                .with_context(|| format!("找不到场地预设 {}", preset.id))?;
+            if let Some(stage) = &preset.overrides.stage {
+                ensure!(
+                    record.stages.iter().any(|entry| entry.id == *stage),
+                    "找不到场地阶段 {stage}"
+                );
+            }
+            preset.overrides.effects.as_deref()
+        }
+        None => None,
+    };
+    for rule in &rules.effects {
+        for (prefix, source) in sources(
+            party,
+            field.filter(|_| field_effects.is_none()),
+            &rule.source,
+        ) {
+            validate_effect(&rule.effect, registry)?;
+            let availability = availability(party, &source, rule)?;
+            add_entry(
+                &mut groups,
+                format!("{prefix}/{}", rule.group),
+                BuffEntry {
+                    id: format!("{prefix}/{}", rule.effect.id),
+                    label: rule.label.clone(),
+                    source,
+                    availability,
+                    defaults: rule.defaults.clone(),
+                    control: rule.defaults.clone(),
+                    effect: rule.effect.clone(),
+                },
+            );
+        }
+    }
+    for effect in field_effects.into_iter().flatten() {
+        validate_effect(effect, registry)?;
+        let entry = custom_entry(
+            effect,
+            EffectSource::Field {
+                id: "custom".into(),
+            },
+            default_control(),
+            "field",
+        );
+        add_entry(&mut groups, "field/custom".into(), entry);
+    }
+    for custom in &overrides.custom_buffs {
+        validate_effect(&custom.effect, registry)?;
+        if let Some(slot) = custom.owner {
+            party.agent(slot)?;
+        }
+        let source = EffectSource::Custom {
+            owner: custom.owner,
+            id: custom.effect.id.clone(),
+        };
+        add_entry(
+            &mut groups,
+            "custom".into(),
+            custom_entry(&custom.effect, source, custom.control.clone(), "custom"),
+        );
+    }
+    for key in overrides.groups.keys() {
+        ensure!(groups.contains_key(key), "未知增益组 {key}");
+    }
+    let mut ids = BTreeSet::new();
+    for group in groups.values_mut() {
+        group.entries.sort_by(|left, right| left.id.cmp(&right.id));
+        for entry in &mut group.entries {
+            ensure!(ids.insert(entry.id.clone()), "重复增益条目 {}", entry.id);
+            if let Some(enabled) = overrides.groups.get(&group.id) {
+                entry.control.enabled = *enabled;
+            }
+            if let Some(control) = overrides.entries.get(&entry.id) {
+                if let Some(enabled) = control.enabled {
+                    entry.control.enabled = enabled;
+                }
+                if let Some(stacks) = control.stacks {
+                    entry.control.stacks = stacks;
+                }
+                entry.control.parameters.extend(control.parameters.clone());
+            }
+            if let StackingPolicy::Stacks { maximum } = entry.effect.stacking {
+                entry.control.stacks = entry.control.stacks.min(maximum);
+            }
+            ensure!(
+                entry
+                    .control
+                    .parameters
+                    .values()
+                    .all(|value| value.is_finite()),
+                "无效增益参数 {}",
+                entry.id
+            );
+        }
+    }
+    for key in overrides.entries.keys() {
+        ensure!(ids.contains(key), "未知增益条目 {key}");
+    }
+    Ok(groups.into_values().collect())
+}
+
+fn add_entry(groups: &mut BTreeMap<String, BuffGroup>, id: String, entry: BuffEntry) {
+    let group = groups.entry(id.clone()).or_insert_with(|| BuffGroup {
+        label: id.clone(),
+        id,
+        default_enabled: false,
+        entries: Vec::new(),
+    });
+    group.default_enabled |= entry.defaults.enabled;
+    group.entries.push(entry);
+}
+
+fn default_control() -> BuffControl {
+    BuffControl {
+        enabled: true,
+        stacks: 1,
+        parameters: BTreeMap::new(),
+    }
+}
+
+fn custom_entry(
+    effect: &EffectSpec,
+    source: EffectSource,
+    control: BuffControl,
+    prefix: &str,
+) -> BuffEntry {
+    BuffEntry {
+        id: format!("{prefix}/{}", effect.id),
+        label: effect.id.clone(),
+        source,
+        availability: evidence_availability(effect.evidence),
+        defaults: control.clone(),
+        control,
+        effect: effect.clone(),
+    }
+}
+
+fn sources(
+    party: &Party<'_>,
+    field: Option<&FieldSpec>,
+    source: &RuleSource,
+) -> Vec<(String, EffectSource)> {
+    let mut instances = Vec::new();
+    for slot in party.slots() {
+        let agent = party.agents[panel::slot_index(slot)]
+            .as_ref()
+            .expect("occupied slot");
+        let instance = match source {
+            RuleSource::Agent { id } if *id == agent.record.id => Some(EffectSource::Agent {
+                slot,
+                id: id.clone(),
+            }),
+            RuleSource::WEngine { id }
+                if agent
+                    .input
+                    .engine
+                    .as_ref()
+                    .is_some_and(|engine| engine.engine == *id) =>
+            {
+                Some(EffectSource::WEngine {
+                    slot,
+                    id: id.clone(),
+                })
+            }
+            RuleSource::DriveDisc { id, pieces }
+                if agent.sets.get(id).is_some_and(|count| count >= pieces) =>
+            {
+                Some(EffectSource::DriveDisc {
+                    slot,
+                    id: id.clone(),
+                })
+            }
+            _ => None,
+        };
+        if let Some(instance) = instance {
+            let prefix = match slot {
+                AgentSlot::First => "first",
+                AgentSlot::Second => "second",
+                AgentSlot::Third => "third",
+            };
+            instances.push((prefix.into(), instance));
+        }
+    }
+    let extra = match source {
+        RuleSource::Bangboo { id } if party.input.bangboo.as_ref().is_some_and(|boo| boo.bangboo == *id) =>
+            Some(("bangboo", EffectSource::Bangboo { id: id.clone() })),
+        RuleSource::Enemy { id } if party.enemy_card.as_ref() == Some(id) =>
+            Some(("enemy", EffectSource::Enemy { id: id.clone() })),
+        RuleSource::Field { preset, stage } if field.is_some_and(|field| matches!(field, FieldSpec::Preset(spec) if spec.id == *preset && (stage.is_none() || spec.overrides.stage == *stage))) =>
+            Some(("field", EffectSource::Field { id: preset.clone() })),
+        _ => None,
+    };
+    if let Some((prefix, source)) = extra {
+        instances.push((prefix.into(), source));
+    }
+    instances
+}
+
+fn evidence_availability(evidence: EvidenceLevel) -> Availability {
+    match evidence {
+        EvidenceLevel::NeedsVerify | EvidenceLevel::Provisional => Availability::NeedsEvidence {
+            reason: "待实测".into(),
+        },
+        _ => Availability::Available,
+    }
+}
+
+fn availability(
+    party: &Party<'_>,
+    source: &EffectSource,
+    rule: &BoundEffect,
+) -> Result<Availability> {
+    if let Some(slot) = source_slot(source) {
+        let agent = party.agent(slot)?;
+        if matches!(source, EffectSource::WEngine { .. }) && !agent.engine_specialty_matches {
+            return Ok(Availability::Unavailable {
+                reason: "音擎特性不匹配".into(),
+            });
+        }
+        let training = &agent.input.training;
+        let unlock = &rule.unlock;
+        let refinement = agent
+            .input
+            .engine
+            .as_ref()
+            .map_or(0, |engine| engine.refinement);
+        for (min, max, actual, label) in [
+            (
+                unlock.core_min,
+                unlock.core_max,
+                training.core_level,
+                "核心技",
+            ),
+            (unlock.mindscape_min, None, training.mindscape, "影画"),
+            (
+                unlock.refinement_min,
+                unlock.refinement_max,
+                refinement,
+                "精炼",
+            ),
+        ] {
+            if min.is_some_and(|level| actual < level) || max.is_some_and(|level| actual > level) {
+                return Ok(Availability::Unavailable {
+                    reason: format!("{label}档位不匹配"),
+                });
+            }
+        }
+    }
+    if static_condition(party, source, &rule.effect.condition) == Some(false) {
+        return Ok(Availability::Unavailable {
+            reason: "队伍或固定条件不足".into(),
+        });
+    }
+    Ok(evidence_availability(rule.effect.evidence))
+}
+
+fn static_condition(
+    party: &Party<'_>,
+    source: &EffectSource,
+    condition: &Condition,
+) -> Option<bool> {
+    let team = |other: bool, predicate: &dyn Fn(&AgentRecord) -> bool| {
+        party
+            .slots()
+            .filter(|slot| !other || Some(*slot) != source_slot(source))
+            .any(|slot| party.agent(slot).is_ok_and(|agent| predicate(agent.record)))
+    };
+    let test = |condition| static_condition(party, source, condition);
+    Some(match condition {
+        Condition::Always => true,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            let is_or = matches!(condition, Condition::Or(_));
+            let mut unknown = false;
+            for condition in conditions {
+                match test(condition) {
+                    Some(result) if result == is_or => return Some(is_or),
+                    Some(_) => {}
+                    None => unknown = true,
+                }
+            }
+            if unknown {
+                return None;
+            }
+            !is_or
+        }
+        Condition::Not(child) => !test(child)?,
+        Condition::TeamHasSpecialty(value) => team(false, &|record| record.specialty == *value),
+        Condition::TeamHasElement(value) => team(false, &|record| record.element == *value),
+        Condition::TeamHasFaction(value) => team(false, &|record| record.faction == *value),
+        Condition::OtherHasSpecialty(value) => team(true, &|record| record.specialty == *value),
+        Condition::OtherHasElement(value) => team(true, &|record| record.element == *value),
+        Condition::OtherHasFaction(value) => team(true, &|record| record.faction == *value),
+        Condition::TeamSpecialtyCount { specialty, count } => {
+            party
+                .slots()
+                .filter(|slot| {
+                    party
+                        .agent(*slot)
+                        .is_ok_and(|agent| agent.record.specialty == *specialty)
+                })
+                .count()
+                == usize::from(*count)
+        }
+        Condition::MindscapeAtLeast { slot, level } => party
+            .agent(*slot)
+            .is_ok_and(|agent| agent.input.training.mindscape >= *level),
+        _ => return None,
+    })
+}
+
+pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Result<()> {
+    ensure!(!effect.id.is_empty(), "效果 ID 不能为空");
+    match &effect.payload {
+        EffectPayload::Custom(id) => ensure!(registry.contains(id), "未知 CustomRuleId {}", id.0),
+        EffectPayload::StatConvert {
+            from_stage,
+            to,
+            threshold,
+            ratio,
+            absolute_cap,
+            subtract_pre_combat,
+            ..
+        } => {
+            ensure!(
+                threshold.is_finite()
+                    && ratio.is_finite()
+                    && absolute_cap.is_none_or(|value| value.is_finite() && value >= 0.0),
+                "无效转模参数"
+            );
+            ensure!(
+                to.stage() != StatStage::PreCombat
+                    || *from_stage != ReadStage::CombatBeforeConversion,
+                "局外转模不能读取局内面板"
+            );
+            ensure!(
+                !*subtract_pre_combat
+                    || (to.stage() == StatStage::CombatDirect
+                        && *from_stage == ReadStage::CombatBeforeConversion),
+                "局外差额只适用于局内转模"
+            );
+        }
+        EffectPayload::TriggeredDamage { repetitions, .. } => {
+            ensure!(*repetitions > 0, "附带伤害次数必须大于 0")
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub fn source_slot(source: &EffectSource) -> Option<AgentSlot> {
+    match source {
+        EffectSource::Agent { slot, .. }
+        | EffectSource::WEngine { slot, .. }
+        | EffectSource::DriveDisc { slot, .. } => Some(*slot),
+        EffectSource::Custom { owner, .. } => *owner,
+        _ => None,
+    }
+}
+
+fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
+    match source {
+        EffectSource::Enemy { .. } => Some(EffectRecipient::Enemy),
+        EffectSource::Bangboo { .. } => Some(EffectRecipient::Bangboo),
+        source => source_slot(source).map(EffectRecipient::Agent),
+    }
+}
+
+fn source_key(source: &EffectSource) -> (u8, u64, &str) {
+    match source {
+        EffectSource::Agent { id, .. } => (0, id.0, ""),
+        EffectSource::WEngine { id, .. } => (1, id.0, ""),
+        EffectSource::DriveDisc { id, .. } => (2, id.0, ""),
+        EffectSource::Bangboo { id } => (3, id.0, ""),
+        EffectSource::Enemy { id } => (4, id.0, ""),
+        EffectSource::Field { id } => (5, 0, id),
+        EffectSource::Custom { id, .. } => (6, 0, id),
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Phase {
+    PreDirect,
+    PreConvert,
+    CombatDirect,
+    CombatConvert,
+}
+
+fn phase(payload: &EffectPayload) -> Phase {
+    match payload {
+        EffectPayload::StatMod { stat, .. } if stat.stage() == StatStage::PreCombat => {
+            Phase::PreDirect
+        }
+        EffectPayload::StatConvert { to, .. } if to.stage() == StatStage::PreCombat => {
+            Phase::PreConvert
+        }
+        EffectPayload::StatConvert { .. } => Phase::CombatConvert,
+        _ => Phase::CombatDirect,
+    }
+}
+
+type Blackboard<'a> = BTreeSet<(EffectRecipient, &'a StateTag)>;
+
+#[derive(Clone, Copy)]
+struct Candidate<'a> {
+    entry: &'a BuffEntry,
+    target: EffectRecipient,
+}
+
+fn targets(party: &Party<'_>, entry: &BuffEntry) -> Vec<EffectRecipient> {
+    let owner = source_target(&entry.source);
+    match entry.effect.target_scope {
+        TargetScope::SelfOnly => owner.into_iter().collect(),
+        TargetScope::Enemy => vec![EffectRecipient::Enemy],
+        TargetScope::Team | TargetScope::OtherAllies => party
+            .slots()
+            .map(EffectRecipient::Agent)
+            .filter(|target| {
+                entry.effect.target_scope == TargetScope::Team || Some(*target) != owner
+            })
+            .collect(),
+    }
+}
+
+pub struct Resolution<'a> {
+    pub base: Panels,
+    pub pre_combat: Panels,
+    pub combat_before_conversion: Panels,
+    pub final_panels: Panels,
+    pub active: Vec<Applied<'a>>,
+    pub trace: Vec<ResolvedEffect>,
+}
+
+pub struct Applied<'a> {
+    pub entry: &'a BuffEntry,
+    pub target: EffectRecipient,
+    pub outcome: EffectOutcome,
+}
+
+struct Contexts<'a> {
+    party: &'a Party<'a>,
+    event: Event<'a>,
+    base: &'a Panels,
+    pre: &'a Panels,
+    combat: &'a Panels,
+    toggles: &'a BTreeMap<&'a str, &'a BuffEntry>,
+}
+
+fn owner_target(owner: StatOwner, candidate: Candidate<'_>) -> Result<EffectRecipient> {
+    match owner {
+        StatOwner::Source => source_target(&candidate.entry.source).context("此来源无可读面板"),
+        StatOwner::Recipient => Ok(candidate.target),
+        StatOwner::Agent(slot) => Ok(EffectRecipient::Agent(slot)),
+        StatOwner::Enemy => Ok(EffectRecipient::Enemy),
+    }
+}
+
+impl Contexts<'_> {
+    fn read(
+        &self,
+        stage: ReadStage,
+        owner: StatOwner,
+        stat: StatKey,
+        candidate: Candidate<'_>,
+    ) -> Result<f64> {
+        let panels = match stage {
+            ReadStage::Base => self.base,
+            ReadStage::PreCombat => self.pre,
+            ReadStage::CombatBeforeConversion => self.combat,
+        };
+        Ok(panels.get(owner_target(owner, candidate)?)?[stat.panel_key()])
+    }
+
+    fn condition(
+        &self,
+        condition: &Condition,
+        candidate: Candidate<'_>,
+        states: &Blackboard<'_>,
+    ) -> Result<bool> {
+        let others = |slot| source_slot(&candidate.entry.source) != Some(slot);
+        let matches_team = |only_others: bool, predicate: &dyn Fn(&AgentRecord) -> bool| {
+            self.party
+                .slots()
+                .filter(|slot| !only_others || others(*slot))
+                .any(|slot| {
+                    self.party
+                        .agent(slot)
+                        .is_ok_and(|agent| predicate(agent.record))
+                })
+        };
+        Ok(match condition {
+            Condition::Always => true,
+            Condition::And(children) => {
+                for child in children {
+                    if !self.condition(child, candidate, states)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            Condition::Or(children) => {
+                for child in children {
+                    if self.condition(child, candidate, states)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            Condition::Not(child) => !self.condition(child, candidate, states)?,
+            Condition::HasTag(tag) => {
+                states.contains(&(candidate.target, tag))
+                    || states.contains(&(EffectRecipient::Enemy, tag))
+                    || source_target(&candidate.entry.source)
+                        .is_some_and(|owner| states.contains(&(owner, tag)))
+            }
+            Condition::TargetStunned => self.event.target_stunned,
+            Condition::SkillHasTag(tag) => self.event.tags.contains(tag),
+            Condition::SkillIs(id) => self.event.skill == id,
+            Condition::DamageTypeIs(kind) => self.event.damage_type == *kind,
+            Condition::ElementIs(element) => self.event.element == *element,
+            Condition::StatAtLeast {
+                owner,
+                stat,
+                stage,
+                minimum,
+            } => self.read(*stage, *owner, *stat, candidate)? >= *minimum,
+            Condition::TeamHasSpecialty(value) => {
+                matches_team(false, &|record| record.specialty == *value)
+            }
+            Condition::TeamHasElement(value) => {
+                matches_team(false, &|record| record.element == *value)
+            }
+            Condition::TeamHasFaction(value) => {
+                matches_team(false, &|record| record.faction == *value)
+            }
+            Condition::OtherHasFaction(value) => {
+                matches_team(true, &|record| record.faction == *value)
+            }
+            Condition::OtherHasSpecialty(value) => {
+                matches_team(true, &|record| record.specialty == *value)
+            }
+            Condition::OtherHasElement(value) => {
+                matches_team(true, &|record| record.element == *value)
+            }
+            Condition::TeamSpecialtyCount { specialty, count } => {
+                self.party
+                    .slots()
+                    .filter(|slot| {
+                        self.party
+                            .agent(*slot)
+                            .is_ok_and(|agent| agent.record.specialty == *specialty)
+                    })
+                    .count()
+                    == usize::from(*count)
+            }
+            Condition::MindscapeAtLeast { slot, level } => self
+                .party
+                .agent(*slot)
+                .is_ok_and(|agent| agent.input.training.mindscape >= *level),
+            Condition::Toggle(id) => self.toggles.get(id.as_str()).is_some_and(|entry| {
+                entry.control.enabled
+                    && !matches!(entry.availability, Availability::Unavailable { .. })
+            }),
+            Condition::SourceEntryStacksAtLeast { id, minimum } => {
+                let prefix = candidate
+                    .entry
+                    .id
+                    .rsplit_once('/')
+                    .map(|(prefix, _)| prefix);
+                self.toggles.iter().any(|(key, entry)| {
+                    key.rsplit_once('/').is_some_and(|(owner, key)| {
+                        Some(owner) == prefix
+                            && key == id
+                            && entry.control.enabled
+                            && entry.control.stacks >= *minimum
+                            && !matches!(entry.availability, Availability::Unavailable { .. })
+                    })
+                })
+            }
+        })
+    }
+}
+
+fn eligible(candidate: Candidate<'_>, phase: Phase, party: &Party<'_>) -> bool {
+    inactive_reason(candidate, phase, party).is_none()
+}
+
+fn inactive_reason(
+    candidate: Candidate<'_>,
+    phase: Phase,
+    party: &Party<'_>,
+) -> Option<InactiveReason> {
+    let entry = candidate.entry;
+    if matches!(entry.availability, Availability::Unavailable { .. }) {
+        return Some(InactiveReason::Unavailable);
+    }
+    if !entry.control.enabled {
+        return Some(InactiveReason::Disabled);
+    }
+    if matches!(entry.effect.stacking, StackingPolicy::Stacks { .. }) && entry.control.stacks == 0 {
+        return Some(InactiveReason::NoStacks);
+    }
+    (matches!(phase, Phase::PreDirect | Phase::PreConvert)
+        && matches!(candidate.target, EffectRecipient::Agent(slot)
+        if party.agent(slot).is_ok_and(|agent| matches!(agent.input.build, AgentBuild::Panel(_)))))
+    .then_some(InactiveReason::IncludedInPanel)
+}
+
+fn select(
+    candidates: &[Candidate<'_>],
+    phase: Phase,
+    ctx: &Contexts<'_>,
+    states: &Blackboard<'_>,
+) -> Result<Vec<usize>> {
+    let mut independent = Vec::new();
+    let mut once = BTreeSet::new();
+    let mut exclusive = BTreeMap::new();
+    for (index, &candidate) in candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| self::phase(&candidate.entry.effect.payload) == phase)
+    {
+        if !eligible(candidate, phase, ctx.party)
+            || !ctx.condition(&candidate.entry.effect.condition, candidate, states)?
+        {
+            continue;
+        }
+        match &candidate.entry.effect.stacking {
+            StackingPolicy::Independent | StackingPolicy::Stacks { .. } => independent.push(index),
+            StackingPolicy::OncePerSource { key } => {
+                if once.insert((candidate.target, key, source_key(&candidate.entry.source))) {
+                    independent.push(index);
+                }
+            }
+            StackingPolicy::Exclusive { key, priority } => {
+                let winner = exclusive
+                    .entry((candidate.target, key))
+                    .or_insert((*priority, index));
+                if *priority > winner.0 {
+                    *winner = (*priority, index);
+                }
+            }
+        }
+    }
+    independent.extend(exclusive.into_values().map(|(_, index)| index));
+    independent.sort_unstable();
+    Ok(independent)
+}
+
+fn tags_referenced<'a>(condition: &'a Condition, tags: &mut BTreeSet<&'a StateTag>) {
+    match condition {
+        Condition::HasTag(tag) => {
+            tags.insert(tag);
+        }
+        Condition::And(children) | Condition::Or(children) => {
+            for child in children {
+                tags_referenced(child, tags);
+            }
+        }
+        Condition::Not(child) => tags_referenced(child, tags),
+        _ => {}
+    }
+}
+
+fn validate_state_graph(candidates: &[Candidate<'_>], party: &Party<'_>) -> Result<()> {
+    let mut dependencies = BTreeMap::<_, BTreeSet<_>>::new();
+    for &candidate in candidates {
+        let EffectPayload::StateGrant(tag) = &candidate.entry.effect.payload else {
+            continue;
+        };
+        if !eligible(candidate, Phase::CombatDirect, party) {
+            continue;
+        }
+        let mut tags = BTreeSet::new();
+        tags_referenced(&candidate.entry.effect.condition, &mut tags);
+        let visible = [
+            Some(candidate.target),
+            Some(EffectRecipient::Enemy),
+            source_target(&candidate.entry.source),
+        ];
+        dependencies
+            .entry((candidate.target, tag))
+            .or_default()
+            .extend(
+                visible
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|target| tags.iter().map(move |tag| (target, *tag))),
+            );
+    }
+    while !dependencies.is_empty() {
+        let ready: Vec<_> = dependencies
+            .iter()
+            .filter(|(_, dependencies_of_tag)| {
+                dependencies_of_tag
+                    .iter()
+                    .all(|tag| !dependencies.contains_key(tag))
+            })
+            .map(|(&key, _)| key)
+            .collect();
+        ensure!(
+            !ready.is_empty(),
+            "StateTag 循环依赖：{:?}",
+            dependencies.keys().collect::<Vec<_>>()
+        );
+        for tag in ready {
+            dependencies.remove(&tag);
+        }
+    }
+    Ok(())
+}
+
+fn amount(value: &EffectAmount, entry: &BuffEntry) -> Result<f64> {
+    let base = match value {
+        EffectAmount::Fixed(value) => *value,
+        EffectAmount::Parameter { name, per_unit } => {
+            entry
+                .control
+                .parameters
+                .get(name)
+                .with_context(|| format!("{} 缺少参数 {name}", entry.id))?
+                * per_unit
+        }
+    };
+    let stacks = match entry.effect.stacking {
+        StackingPolicy::Stacks { .. } => entry.control.stacks,
+        _ => 1,
+    };
+    Ok(base * f64::from(stacks))
+}
+
+fn compute<'a>(
+    selected: &[usize],
+    candidates: &[Candidate<'a>],
+    ctx: &Contexts<'_>,
+    registry: &CustomRuleRegistry,
+) -> Result<(Deltas, Blackboard<'a>, Vec<Applied<'a>>)> {
+    let mut deltas = Deltas::default();
+    let mut tags = BTreeSet::new();
+    let mut active = Vec::new();
+    for &index in selected {
+        let candidate = candidates[index];
+        let entry = candidate.entry;
+        let outcome = match &entry.effect.payload {
+            EffectPayload::StatMod {
+                stat,
+                amount: value,
+            } => EffectOutcome::StatDelta {
+                stat: *stat,
+                value: amount(value, entry)?,
+            },
+            EffectPayload::StatConvert {
+                from_owner,
+                from,
+                from_stage,
+                to,
+                threshold,
+                ratio,
+                absolute_cap,
+                subtract_pre_combat,
+            } => {
+                let convert = |source: f64| {
+                    let value = (source - threshold).max(0.0) * ratio;
+                    absolute_cap.map_or(value, |cap| value.clamp(-cap, cap))
+                };
+                let value = convert(ctx.read(*from_stage, *from_owner, *from, candidate)?);
+                let prior = if *subtract_pre_combat {
+                    convert(ctx.read(ReadStage::PreCombat, *from_owner, *from, candidate)?)
+                } else {
+                    0.0
+                };
+                EffectOutcome::StatDelta {
+                    stat: *to,
+                    value: value - prior,
+                }
+            }
+            EffectPayload::SpecialMultiplier {
+                bucket,
+                amount: value,
+            } => EffectOutcome::Multiplier {
+                bucket: *bucket,
+                value: amount(value, entry)?,
+            },
+            EffectPayload::StateGrant(tag) => {
+                tags.insert((candidate.target, tag));
+                EffectOutcome::State { tag: tag.clone() }
+            }
+            EffectPayload::PipelineRule(rule) => EffectOutcome::Rule { rule: *rule },
+            EffectPayload::TriggeredDamage {
+                skill,
+                damage_type,
+                repetitions,
+                ..
+            } => EffectOutcome::Damage {
+                skill: skill.clone(),
+                damage_type: *damage_type,
+                repetitions: *repetitions,
+            },
+            EffectPayload::Custom(id) => {
+                let custom = CustomContext {
+                    party: ctx.party,
+                    panels: ctx.combat,
+                    entry,
+                    target: candidate.target,
+                    event: ctx.event,
+                };
+                let Some(outcome) = registry.evaluate(id, &custom)? else {
+                    continue;
+                };
+                ensure!(
+                    matches!(
+                        outcome,
+                        EffectOutcome::Rule { .. } | EffectOutcome::Multiplier { .. }
+                    ),
+                    "自定义规则须返回管线规则或独立乘区"
+                );
+                outcome
+            }
+        };
+        match outcome {
+            EffectOutcome::StatDelta { stat, value } => {
+                ensure!(value.is_finite(), "增益 {} 的数值非有限", entry.id);
+                deltas[panel::delta_index(candidate.target)][stat.panel_key()] += value;
+            }
+            EffectOutcome::Multiplier { value, .. } => {
+                ensure!(value.is_finite(), "增益 {} 的乘区非有限", entry.id)
+            }
+            _ => {}
+        }
+        active.push(Applied {
+            entry,
+            target: candidate.target,
+            outcome,
+        });
+    }
+    Ok((deltas, tags, active))
+}
+
+pub fn resolve<'a>(
+    party: &'a Party<'a>,
+    groups: &'a [BuffGroup],
+    event: Event<'a>,
+    registry: &CustomRuleRegistry,
+    keep_trace: bool,
+) -> Result<Resolution<'a>> {
+    let mut candidates: Vec<_> = groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .flat_map(|entry| {
+            targets(party, entry)
+                .into_iter()
+                .map(move |target| Candidate { entry, target })
+        })
+        .collect();
+    candidates
+        .sort_by(|left, right| (&left.entry.id, left.target).cmp(&(&right.entry.id, right.target)));
+    validate_state_graph(&candidates, party)?;
+    let toggles: BTreeMap<_, _> = groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .map(|entry| (entry.id.as_str(), entry))
+        .collect();
+    let base = panel::base(party);
+    let mut pre_combat = panel::pre_combat(party, &Deltas::default());
+    let mut states = BTreeSet::new();
+    let mut active = Vec::new();
+    let mut pre_deltas = Deltas::default();
+    let mut previous = None;
+    let mut signatures = BTreeSet::new();
+    for _ in 0..=128 {
+        let ctx = Contexts {
+            party,
+            event,
+            base: &base,
+            pre: &pre_combat,
+            combat: &pre_combat,
+            toggles: &toggles,
+        };
+        let selected = select(&candidates, Phase::PreDirect, &ctx, &states)?;
+        if previous.as_ref() == Some(&selected) {
+            break;
+        }
+        ensure!(
+            signatures.insert(selected.clone()) && signatures.len() <= 128,
+            "局外属性条件未收敛"
+        );
+        let (deltas, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
+        pre_deltas = deltas;
+        pre_combat = panel::pre_combat(party, &pre_deltas);
+        active = applied;
+        previous = Some(selected);
+    }
+    let ctx = Contexts {
+        party,
+        event,
+        base: &base,
+        pre: &pre_combat,
+        combat: &pre_combat,
+        toggles: &toggles,
+    };
+    let selected = select(&candidates, Phase::PreConvert, &ctx, &states)?;
+    let (conversion, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
+    panel::add_deltas(&mut pre_deltas, &conversion);
+    pre_combat = panel::pre_combat(party, &pre_deltas);
+    active.extend(applied);
+    let mut combat = pre_combat;
+    let mut previous = None;
+    signatures.clear();
+    let (mut combat_deltas, mut combat_effects) = (Deltas::default(), Vec::new());
+    for _ in 0..=128 {
+        let ctx = Contexts {
+            party,
+            event,
+            base: &base,
+            pre: &pre_combat,
+            combat: &combat,
+            toggles: &toggles,
+        };
+        let selected = select(&candidates, Phase::CombatDirect, &ctx, &states)?;
+        if previous.as_ref() == Some(&selected) {
+            break;
+        }
+        ensure!(
+            signatures.insert(selected.clone()) && signatures.len() <= 128,
+            "局内状态或属性条件未收敛"
+        );
+        let (deltas, tags, applied) = compute(&selected, &candidates, &ctx, registry)?;
+        combat_deltas = deltas;
+        states = tags;
+        combat_effects = applied;
+        combat = panel::combat(&pre_combat, &combat_deltas);
+        previous = Some(selected);
+    }
+    // Custom operations observe the converged temporary panel.
+    let ctx = Contexts {
+        party,
+        event,
+        base: &base,
+        pre: &pre_combat,
+        combat: &combat,
+        toggles: &toggles,
+    };
+    if let Some(selected) = &previous
+        && selected.iter().any(|&index| {
+            matches!(
+                candidates[index].entry.effect.payload,
+                EffectPayload::Custom(_)
+            )
+        })
+    {
+        combat_effects = compute(selected, &candidates, &ctx, registry)?.2;
+    }
+    active.extend(combat_effects);
+    let selected = select(&candidates, Phase::CombatConvert, &ctx, &states)?;
+    let (conversion, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
+    panel::add_deltas(&mut combat_deltas, &conversion);
+    let final_panels = panel::combat(&pre_combat, &combat_deltas);
+    active.extend(applied);
+    let trace = if keep_trace {
+        candidates
+            .iter()
+            .map(|candidate| {
+                let outcome = active
+                    .iter()
+                    .find(|active| {
+                        active.entry.id == candidate.entry.id && active.target == candidate.target
+                    })
+                    .map(|active| active.outcome.clone());
+                let inactive_reason = outcome.is_none().then(|| {
+                    inactive_reason(*candidate, phase(&candidate.entry.effect.payload), party)
+                        .unwrap_or(InactiveReason::ConditionOrStacking)
+                });
+                ResolvedEffect {
+                    entry_id: candidate.entry.id.clone(),
+                    source: candidate.entry.source.clone(),
+                    target: candidate.target,
+                    active: outcome.is_some(),
+                    outcome,
+                    disabled_outcome: None,
+                    inactive_reason,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Resolution {
+        base,
+        pre_combat,
+        combat_before_conversion: combat,
+        final_panels,
+        active,
+        trace,
+    })
+}

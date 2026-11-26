@@ -1,0 +1,1379 @@
+[
+  {
+    "name": "NGA 60 级对首领防御基数",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/references/zzz-data-introduction.txt §1.4，952.8 防御，794 等级基数",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 2200
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 70,
+          "hp": 2000,
+          "defense": 952.8,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 30000001,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "custom_skills": [
+        {
+          "id": 30000001,
+          "owner": 1241,
+          "name": "解析对照招式",
+          "damage_type": "regular_direct",
+          "element": "ether",
+          "segments": [
+            {
+              "multiplier": 1
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 1000,
+      "displayed_damage": 1000,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "NGA 20 级等级基数",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/references/zzz-data-introduction.txt §1.4，20 级基数 172",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 20,
+            "promotion": 1,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 50,
+          "hp": 2000,
+          "defense": 172,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 30000002,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "custom_skills": [
+        {
+          "id": 30000002,
+          "owner": 1241,
+          "name": "解析对照招式",
+          "damage_type": "regular_direct",
+          "element": "ether",
+          "segments": [
+            {
+              "multiplier": 1
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 500,
+      "displayed_damage": 500,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "多段向上取整与决算",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/references/zzz-data-introduction.txt §1，逐段向上取整。决算倍率单独计入。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 100,
+                "pre_combat_finalization_multiplier": 0.0501
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 30000003,
+            "repetitions": 2,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "custom_skills": [
+        {
+          "id": 30000003,
+          "owner": 1241,
+          "name": "解析对照招式",
+          "damage_type": "regular_direct",
+          "element": "ether",
+          "segments": [
+            {
+              "multiplier": 0.1001
+            },
+            {
+              "multiplier": 0.1001
+            },
+            {
+              "finalization": true
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 50.06,
+      "displayed_damage": 56,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "弱伤与独立浸染",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/specs/formulas-3.3.md 弱伤扣增伤加算区，浸染乘独立区。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 100,
+                "pre_combat_damage_penalty": 0.1,
+                "pre_combat_imbue_damage_bonus": 0.25
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 30000004,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "custom_skills": [
+        {
+          "id": 30000004,
+          "owner": 1241,
+          "name": "解析对照招式",
+          "damage_type": "regular_direct",
+          "element": "ether",
+          "segments": [
+            {
+              "multiplier": 1
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 112.5,
+      "displayed_damage": 113,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "仪玄贯穿绕过防御",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/specs/formulas-3.3.md 贯穿不乘防御区，技能 1371010 的公开倍率为 5.331。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1371,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "chain": 1
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_sheer_force": 500
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 952.8,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 1371010,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 2665.5,
+      "displayed_damage": 2666,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "克拉蕾 150% 暴击率的双分支",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/specs/formulas-3.3.md 采用可覆写锐暴 1.2 基线。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1611,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "special": 1
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_defense": 1000,
+                "pre_combat_crit_rate": 1.5
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 1611006,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "policy": {
+        "sharp_crit_base": 1.2
+      }
+    },
+    "expected": {
+      "damage": 5783.36,
+      "displayed_damage": 5784.5,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "有效积蓄加权并排除邦布和溢出",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/references/zzz-data-introduction.txt §3，角色有效份额 30:50，虚拟等级 25。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1261,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 900,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1081,
+          "training": {
+            "level": 40,
+            "promotion": 3,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1300,
+                "pre_combat_anomaly_proficiency": 180
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "third": null,
+        "bangboo": {
+          "bangboo": 53001,
+          "level": 1,
+          "promotion": 0,
+          "refinement": 1
+        }
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20012610,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {
+              "buildup_threshold": 100,
+              "contributions": [
+                {
+                  "slot": "first",
+                  "buildup": 30
+                },
+                {
+                  "slot": null,
+                  "buildup": 20
+                },
+                {
+                  "slot": "second",
+                  "buildup": 90
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 17301.354975,
+      "displayed_damage": 17302,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "物理紊乱与精确失衡等级区",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/references/zzz-data-introduction.txt §3，4.5 + floor(4.2)×0.075，lv60 失衡等级 1.45。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1261,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_anomaly_proficiency": 100,
+                "pre_combat_impact": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20012611,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {
+              "remaining_seconds": 4.2
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 9600,
+      "displayed_damage": 9600,
+      "tolerance": 1e-08,
+      "daze": 290
+    }
+  },
+  {
+    "name": "柳极性紊乱归属",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/references/zzz-data-introduction.txt §3，提供者攻击乘原紊乱份额，柳精通附加。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1261,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1221,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "special": 1
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 300,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20012210,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "second",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "second"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {
+              "remaining_seconds": 4.2
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 1445,
+      "displayed_damage": 1445,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "薇薇安异放按触发者精通",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/references/zzz-data-introduction.txt §3，原异常倍率 0.625，每 10 精通取 3.07%。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1331,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1,
+                "pre_combat_anomaly_proficiency": 200
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20013310,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "second",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "second"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 383.75,
+      "displayed_damage": 384,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "乱流显式倍率及异属性队友",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/specs/formulas-3.3.md 解析示例，3 和 0.1 是用例输入而非游戏常数。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1261,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1561,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015610,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "second",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "second"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {
+              "remaining_seconds": 4.2,
+              "turbulence_coefficients": {
+                "base": 3,
+                "compensation": {
+                  "interval_seconds": 1,
+                  "per_interval": 0.1
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 3740,
+      "displayed_damage": 3740,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "蕾米埃尔本人耀变与单次异化",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/specs/formulas-3.3.md 本人特殊等级区 1.025，技能倍率 1.05 + 0.1，异化 1.02。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1581,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 1
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_anomaly_proficiency": 100
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1031,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {},
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 0,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015810,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 1202.325,
+      "displayed_damage": 1203,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "真实伤害只读取基础项",
+    "version": "3.3",
+    "evidence": "consensus",
+    "reference": "docs/specs/formulas-3.3.md 真伤为 3 + 5% × 敌人生命 2000。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 1,
+            "promotion": 0,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_crit_rate": 1,
+                "pre_combat_damage_bonus": 4
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": null,
+        "third": null,
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 1,
+          "hp": 2000,
+          "defense": 952.8,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 30000003,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "custom_skills": [
+        {
+          "id": 30000003,
+          "owner": 1241,
+          "name": "解析对照招式",
+          "damage_type": "true_damage",
+          "element": "ether",
+          "segments": [
+            {
+              "fixed_base": 3,
+              "enemy_hp_ratio": 0.05
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 103,
+      "displayed_damage": 103,
+      "tolerance": 1e-08
+    }
+  },
+  {
+    "name": "朱鸢丽娜妮可三人快照",
+    "version": "3.3",
+    "evidence": "provisional",
+    "reference": "docs/references/zzz-data-introduction.txt §1；实际技能倍率；冻结触发条件。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1241,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "chain": 1
+            }
+          },
+          "engine": {
+            "engine": 14124,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 2200,
+                "pre_combat_crit_rate": 0.25,
+                "pre_combat_crit_damage": 0.5,
+                "pre_combat_ether_damage_bonus": 0.35
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        },
+        "second": {
+          "agent": 1211,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000,
+                "pre_combat_penetration_rate": 0.24
+              },
+              "equipped_set_counts": {
+                "31600": 4
+              }
+            }
+          }
+        },
+        "third": {
+          "agent": 1031,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 1000
+              },
+              "equipped_set_counts": {
+                "31600": 4
+              }
+            }
+          }
+        },
+        "bangboo": null
+      },
+      "enemy": {
+        "mode": "custom",
+        "input": {
+          "level": 70,
+          "hp": 2000,
+          "defense": 952.8,
+          "weakness": [],
+          "damage_resistance": {},
+          "anomaly_resistance": {},
+          "daze_resistance": {},
+          "anomaly_thresholds": {},
+          "stun_threshold": 0,
+          "stun_duration_seconds": 0,
+          "damage_taken": 1,
+          "direct_damage_taken": 0,
+          "indirect_damage_taken": 0,
+          "stunned_multiplier": 1.5,
+          "unstunned_multiplier": 1
+        }
+      },
+      "field": null,
+      "combo": {
+        "hits": [
+          {
+            "skill": 1241008,
+            "repetitions": 1,
+            "target_stunned": true,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": null,
+              "anomaly_trigger": null
+            },
+            "include_delayed_damage": true,
+            "include_secondary_damage": true,
+            "context": {}
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "second/rina.penetration": true,
+          "third/nicole.defense": true,
+          "second/swing_jazz.four_piece": true,
+          "third/swing_jazz.four_piece": true
+        }
+      }
+    },
+    "expected": {
+      "damage": 27199.672645246483,
+      "displayed_damage": 27200.300000000003,
+      "tolerance": 1e-08
+    }
+  }
+]

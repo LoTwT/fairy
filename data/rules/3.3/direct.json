@@ -1,0 +1,1484 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211501/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c0",
+        "source_text_hash": "2b8e99e279b9f46220b87de92e33fdd0b0660e835a9d12c830cf92d913d76b62",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.24,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031501/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c0",
+        "source_text_hash": "ef081965839b704ae98149153a5c38132a4f8edeb1e45d0d8678cddaf403ec28",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211502/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c1",
+        "source_text_hash": "29ed2f59a7fc89591f773a4b9f3d2c97a715a2d19991dbf43cea8c40b699670d",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.3,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 1,
+        "core_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031502/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c1",
+        "source_text_hash": "4b4365df8f1d1e7b733f62bed7cd443721e893c32609914dad2ada734ddb5ad1",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.25
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 1,
+        "core_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211503/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c2",
+        "source_text_hash": "10698f75d40cf993c98a8e9ec753a799564d3cca5c3e361cca42be2003048e2a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.36,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 2,
+        "core_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031503/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c2",
+        "source_text_hash": "fb01fbc63b8280f7b95ac6f7cfd313d64645da2bbafc503394ecf916f27bbeb4",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 2,
+        "core_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211504/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c3",
+        "source_text_hash": "a9048ccaa777348a3bef0fea9816b9af4ce3d428ce7e6462020d1571736181bf",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.408,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 3,
+        "core_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031504/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c3",
+        "source_text_hash": "7b0e8df056bf8712622e63071fb8ef6ea174bed1bf4115b544cca9de12c3b426",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.34
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 3,
+        "core_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211505/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c4",
+        "source_text_hash": "84f1eea3a0ee04cc4143da7e9b35053030208de4abb66ca17bd4194338f7e33c",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.432,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 4,
+        "core_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031505/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c4",
+        "source_text_hash": "8c01c0d4f1d9695511172b202a097d8531f26b2e803bb6c05dee350dce02e212",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.36
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 4,
+        "core_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211506/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c5",
+        "source_text_hash": "26725e4181f5792a43b4e5c12a93f7a14cfece9b1d2612ee36f551643edf5a9d",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.456,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 5,
+        "core_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031506/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c5",
+        "source_text_hash": "1142f8d209d5dc1d4996bce0213673276ee5a78eacabf077de1300ac3f8c9cbf",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.38
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 5,
+        "core_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1211
+      },
+      "text": {
+        "path": "zh/character/1211.json",
+        "pointer": "/passive/level/1211507/desc/0"
+      },
+      "group": "rina.penetration",
+      "label": "丽娜·迷你毁灭拍档",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "rina.penetration.c6",
+        "source_text_hash": "9e57be65216255d832151d3c3a8291ad263b9b953edcf459b14e0459e76b0890",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "人偶在外由快照开关指定。"
+        ],
+        "target_scope": "other_allies",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_penetration_rate",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_penetration_rate",
+            "threshold": -0.48,
+            "ratio": 0.25,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 6,
+        "core_max": 6
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031507/desc/0"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·机关箱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.defense.c6",
+        "source_text_hash": "908ab370900a3efa1229921ce052418df705e967837732faaa8ea28d799f4a25",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化弹或能量场命中后由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_defense_reduction",
+            "amount": {
+              "fixed": 0.4
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 6,
+        "core_max": 6
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1031
+      },
+      "text": {
+        "path": "zh/character/1031.json",
+        "pointer": "/passive/level/1031501/desc/1"
+      },
+      "group": "nicole.defense",
+      "label": "妮可·以太增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "nicole.ether",
+        "source_text_hash": "6b445365b402d5e1f275d9470f17ec4194b013cf1eb600281b0aaf22727d69b7",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "临时减益持续期间由开关指定。增伤乘区按 NGA 口径。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "other_has_element",
+              "value": "ether"
+            },
+            {
+              "kind": "other_has_faction",
+              "value": "狡兔屋"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_ether_damage_bonus",
+            "amount": {
+              "fixed": 0.25
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1241
+      },
+      "text": {
+        "path": "zh/character/1241.json",
+        "pointer": "/passive/level/1241501/desc/1"
+      },
+      "group": "zhu_yuan.follow_up_crit",
+      "label": "朱鸢·快速武装",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "zhu_yuan.follow_up_crit",
+        "source_text_hash": "5f6e7bf56295bfa252aacecb77f9c3e522823bec4a8c57869e52fa141dba16d0",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "快照限当前招式，先前触发仍持续的情况由手工增益指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "other_has_specialty",
+                  "value": "support"
+                },
+                {
+                  "kind": "other_has_faction",
+                  "value": "新艾利都治安局"
+                }
+              ]
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "chain"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "enhanced_special"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "ultimate"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31600,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31600.json",
+        "pointer": "/desc2"
+      },
+      "group": "swing_jazz.two_piece",
+      "label": "摇摆爵士·能量",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "swing_jazz.two_piece",
+        "source_text_hash": "f3a2a5e3a49eba02dcf16326c466b2821a1d610d72e746ac6e441a997ecef68e",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_energy_regen_percent",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31600,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31600.json",
+        "pointer": "/desc4"
+      },
+      "group": "swing_jazz.four_piece",
+      "label": "摇摆爵士·全队增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "swing_jazz.four_piece",
+        "source_text_hash": "39eb22a75a8bab468a7299aa18e822974fbfcfcc05618ce4993184579c9cc2a5",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "由快照开关指定任一装备者的有效触发。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "once_per_source",
+          "key": "swing_jazz"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/1/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.crit.r1",
+        "source_text_hash": "c34851e6d08248a45a8c32fcfd976b61137ccbf546d630f43e9c36a0b781b199",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "充能消耗单独建模。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 1,
+        "refinement_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/1/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·充能霰弹",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.shell.r1",
+        "source_text_hash": "c34851e6d08248a45a8c32fcfd976b61137ccbf546d630f43e9c36a0b781b199",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "单次攻击是否消耗充能由快照开关指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "element_is",
+              "value": "ether"
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "basic"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "dash"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.35
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 1,
+        "refinement_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/2/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.crit.r2",
+        "source_text_hash": "6ffc6ec4c5be8574c8a4af7d791769e612c4203d443c243694e6f161af7d1341",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "充能消耗单独建模。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.188
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 2,
+        "refinement_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/2/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·充能霰弹",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.shell.r2",
+        "source_text_hash": "6ffc6ec4c5be8574c8a4af7d791769e612c4203d443c243694e6f161af7d1341",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "单次攻击是否消耗充能由快照开关指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "element_is",
+              "value": "ether"
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "basic"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "dash"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.435
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 2,
+        "refinement_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/3/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.crit.r3",
+        "source_text_hash": "61d79dc418cddebe666d40b05ca5e97b29782af8a2084b88820b9cef66472004",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "充能消耗单独建模。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.226
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 3,
+        "refinement_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/3/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·充能霰弹",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.shell.r3",
+        "source_text_hash": "61d79dc418cddebe666d40b05ca5e97b29782af8a2084b88820b9cef66472004",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "单次攻击是否消耗充能由快照开关指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "element_is",
+              "value": "ether"
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "basic"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "dash"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.52
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 3,
+        "refinement_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/4/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.crit.r4",
+        "source_text_hash": "49ee8335a68fba63b482ab7675d389c4ca42bcd83dba29a2b0c6aa0a2a3c5736",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "充能消耗单独建模。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.264
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 4,
+        "refinement_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/4/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·充能霰弹",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.shell.r4",
+        "source_text_hash": "49ee8335a68fba63b482ab7675d389c4ca42bcd83dba29a2b0c6aa0a2a3c5736",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "单次攻击是否消耗充能由快照开关指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "element_is",
+              "value": "ether"
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "basic"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "dash"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.605
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 4,
+        "refinement_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/5/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.crit.r5",
+        "source_text_hash": "bf0ed8f5413b53f40bb11b0d208a11641a050fd3aaa9aa6c14173e129dff0c76",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "充能消耗单独建模。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 5,
+        "refinement_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14124
+      },
+      "text": {
+        "path": "zh/weapon/14124.json",
+        "pointer": "/talents/5/desc"
+      },
+      "group": "riot_suppressor",
+      "label": "防暴者Ⅵ型·充能霰弹",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "riot_suppressor.shell.r5",
+        "source_text_hash": "bf0ed8f5413b53f40bb11b0d208a11641a050fd3aaa9aa6c14173e129dff0c76",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "单次攻击是否消耗充能由快照开关指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "element_is",
+              "value": "ether"
+            },
+            {
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "basic"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "dash"
+                }
+              ]
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.7
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 5,
+        "refinement_max": 5
+      }
+    }
+  ],
+  "skills": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1241
+      },
+      "text": {
+        "path": "zh/character/1241.json",
+        "pointer": "/skill/chain/description/2/param/0/desc"
+      },
+      "source_text_hash": "e2017eb564138771573ed331fbc8a9dfd6b5a2e6d6f59abd2ba28fb76d055f45",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/chain/description/2/param/0/param/1241022"
+      ],
+      "skill": {
+        "id": 1241008,
+        "owner": 1241,
+        "name": "朱鸢·歼灭模式",
+        "damage_type": "regular_direct",
+        "element": "ether",
+        "tags": [
+          "chain"
+        ],
+        "training_group": "chain",
+        "segments": [
+          {
+            "multiplier": 5.875,
+            "growth": 0.535,
+            "daze": 1.486,
+            "daze_growth": 0.068
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1241
+      },
+      "text": {
+        "path": "zh/character/1241.json",
+        "pointer": "/skill/special/description/3/param/0/desc"
+      },
+      "source_text_hash": "57d1fd147b71a65d4b21bef72c7a9865beda05f6bd248989406803eb284cbca6",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/special/description/3/param/0/param/1241016"
+      ],
+      "skill": {
+        "id": 1241004,
+        "owner": 1241,
+        "name": "朱鸢·全弹连射",
+        "damage_type": "regular_direct",
+        "element": "ether",
+        "tags": [
+          "enhanced_special"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "multiplier": 5.874,
+            "growth": 0.534,
+            "daze": 4.8,
+            "daze_growth": 0.219
+          }
+        ]
+      }
+    }
+  ]
+}
