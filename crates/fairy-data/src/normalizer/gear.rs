@@ -80,12 +80,14 @@ pub(super) fn weapon(raw: RawWeapon, cx: &mut DetailContext<'_>) -> Result<WEngi
         rarity: raw.rarity,
         specialty: specialty(raw.weapon_type)?,
         base_attribute: AttributeValue {
+            is_base: true,
             stat: base_stat,
             name: raw.base_property.name2,
             raw_value: raw.base_property.value,
             format: raw.base_property.format,
         },
         advanced_attribute: AttributeValue {
+            is_base: false,
             stat,
             name: raw.rand_property.name2,
             raw_value: raw.rand_property.value,

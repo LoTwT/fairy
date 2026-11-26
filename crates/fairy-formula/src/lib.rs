@@ -7,3 +7,6 @@ pub mod panel;
 pub mod pipeline;
 
 pub use fairy_schema as schema;
+
+#[cfg(test)]
+mod tests;

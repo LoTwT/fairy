@@ -150,11 +150,7 @@ fn build_agent<'a>(
         );
         for attr in &row.attributes {
             let stat = attr.stat.context("核心技属性未映射")?;
-            if matches!(
-                stat,
-                PreCombatHp | PreCombatAttack | PreCombatDefense | PreCombatEnergyRegen
-            ) && attr.name.starts_with("基础")
-            {
+            if attr.is_base {
                 base[stat] += attribute_amount(attr);
             } else {
                 gear[stat] += attribute_amount(attr);
@@ -527,7 +523,7 @@ pub fn add_deltas(left: &mut Deltas, right: &Deltas) {
     }
 }
 
-fn calculate(base: StatSheet, deltas: &StatSheet, floor_mastery: bool) -> StatSheet {
+fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
     use StatKey::*;
     let mut out = base;
     for key in StatKey::ALL
@@ -550,9 +546,11 @@ fn calculate(base: StatSheet, deltas: &StatSheet, floor_mastery: bool) -> StatSh
         (PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent),
         (PreCombatEnergyRegen, PreCombatEnergyRegenPercent),
     ] {
-        out[attribute] += base[attribute] * deltas[percent];
+        if !(enemy && attribute == PreCombatDefense) {
+            out[attribute] += base[attribute] * deltas[percent];
+        }
     }
-    if floor_mastery {
+    if !enemy {
         out[PreCombatAnomalyMastery] = out[PreCombatAnomalyMastery].floor();
     }
     out
@@ -568,18 +566,18 @@ pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
                 for (value, delta) in modifiers.0.iter_mut().zip(deltas[index].0) {
                     *value += delta;
                 }
-                calculate(agent.base, &modifiers, true)
+                calculate(agent.base, &modifiers, false)
             }
         })
     });
     Panels {
         agents,
-        enemy: calculate(enemy_stats(&party.enemy), &deltas[3], false),
+        enemy: calculate(enemy_stats(&party.enemy), &deltas[3], true),
         bangboo: party.bangboo.map(|(base, mut gear)| {
             for (value, delta) in gear.0.iter_mut().zip(deltas[4].0) {
                 *value += delta;
             }
-            calculate(base, &gear, true)
+            calculate(base, &gear, false)
         }),
     }
 }
@@ -587,10 +585,10 @@ pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
 pub fn combat(pre: &Panels, deltas: &Deltas) -> Panels {
     Panels {
         agents: std::array::from_fn(|index| {
-            pre.agents[index].map(|base| calculate(base, &deltas[index], true))
+            pre.agents[index].map(|base| calculate(base, &deltas[index], false))
         }),
-        enemy: calculate(pre.enemy, &deltas[3], false),
-        bangboo: pre.bangboo.map(|base| calculate(base, &deltas[4], true)),
+        enemy: calculate(pre.enemy, &deltas[3], true),
+        bangboo: pre.bangboo.map(|base| calculate(base, &deltas[4], false)),
     }
 }
 

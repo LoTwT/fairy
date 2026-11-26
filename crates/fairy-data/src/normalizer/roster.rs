@@ -116,6 +116,7 @@ pub(super) fn core_attributes(
             };
             AttributeValue {
                 stat,
+                is_base: stat.is_some() && property.prop % 100 == 1,
                 name: property.name,
                 raw_value: property.value,
                 format: property.format,

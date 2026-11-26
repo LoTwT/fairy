@@ -310,20 +310,7 @@ mod tests {
     #[test]
     fn seal_is_exclusive_and_verify_checks_bytes_and_inventory() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let directory = root.path().join("3.3");
-        fs::create_dir(&directory)?;
-        fs::write(
-            directory.join("manifest.json"),
-            br#"{"zzz":{"live":"3.3","latest":"3.3","available":["3.3"]}}"#,
-        )?;
-        for entity in ENTITIES {
-            fs::write(directory.join(format!("{entity}.json")), br#"{"1":{}}"#)?;
-            for lang in LANGUAGES {
-                let details = directory.join(lang).join(entity);
-                fs::create_dir_all(&details)?;
-                fs::write(details.join("1.json"), b"{}")?;
-            }
-        }
+        let directory = crate::nanoka::test_support::minimal_snapshot(root.path(), b"{}")?;
         let sealed = seal(root.path(), "3.3")?;
         assert!(seal(root.path(), "3.3").is_err());
         assert_eq!(verify(root.path(), "3.3")?.snapshot_id, sealed.snapshot_id);
@@ -333,6 +320,21 @@ mod tests {
         fs::write(&path, b"{}")?;
         fs::create_dir(directory.join("extra"))?;
         assert!(verify(root.path(), "3.3").is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn verify_rejects_symlink_even_with_original_bytes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let directory = crate::nanoka::test_support::minimal_snapshot(root.path(), b"{}")?;
+        seal(root.path(), "3.3")?;
+        let path = directory.join("zh/boss/1.json");
+        let original = root.path().join("same-bytes.json");
+        fs::rename(&path, &original)?;
+        std::os::unix::fs::symlink(original, &path)?;
+        let error = verify(root.path(), "3.3").unwrap_err();
+        assert!(format!("{error:#}").contains("快照含非法文件 zh/boss/1.json"));
         Ok(())
     }
 }

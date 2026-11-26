@@ -168,6 +168,14 @@ pub fn expand(
                     entry.control.enabled = enabled;
                 }
                 if let Some(stacks) = control.stacks {
+                    match entry.effect.stacking {
+                        StackingPolicy::Stacks { maximum } => ensure!(
+                            stacks <= maximum,
+                            "增益 {} 的层数 {stacks} 超过上限 {maximum}",
+                            entry.id
+                        ),
+                        _ => ensure!(stacks == 1, "增益 {} 不支持指定 {stacks} 层", entry.id),
+                    }
                     entry.control.stacks = stacks;
                 }
                 entry.control.parameters.extend(control.parameters.clone());
@@ -698,25 +706,12 @@ fn inactive_reason(
     .then_some(InactiveReason::IncludedInPanel)
 }
 
-fn select(
-    candidates: &[Candidate<'_>],
-    phase: Phase,
-    ctx: &Contexts<'_>,
-    states: &Blackboard<'_>,
-) -> Result<Vec<usize>> {
+fn arbitrate(candidates: &[Candidate<'_>], eligible: &[usize]) -> Vec<usize> {
     let mut independent = Vec::new();
     let mut once = BTreeSet::new();
     let mut exclusive = BTreeMap::new();
-    for (index, &candidate) in candidates
-        .iter()
-        .enumerate()
-        .filter(|(_, candidate)| self::phase(&candidate.entry.effect.payload) == phase)
-    {
-        if !eligible(candidate, phase, ctx.party)
-            || !ctx.condition(&candidate.entry.effect.condition, candidate, states)?
-        {
-            continue;
-        }
+    for &index in eligible {
+        let candidate = candidates[index];
         match &candidate.entry.effect.stacking {
             StackingPolicy::Independent | StackingPolicy::Stacks { .. } => independent.push(index),
             StackingPolicy::OncePerSource { key } => {
@@ -736,7 +731,7 @@ fn select(
     }
     independent.extend(exclusive.into_values().map(|(_, index)| index));
     independent.sort_unstable();
-    Ok(independent)
+    independent
 }
 
 fn tags_referenced<'a>(condition: &'a Condition, tags: &mut BTreeSet<&'a StateTag>) {
@@ -822,7 +817,7 @@ fn amount(value: &EffectAmount, entry: &BuffEntry) -> Result<f64> {
 }
 
 fn compute<'a>(
-    selected: &[usize],
+    selected: impl IntoIterator<Item = usize>,
     candidates: &[Candidate<'a>],
     ctx: &Contexts<'_>,
     registry: &CustomRuleRegistry,
@@ -830,7 +825,7 @@ fn compute<'a>(
     let mut deltas = Deltas::default();
     let mut tags = BTreeSet::new();
     let mut active = Vec::new();
-    for &index in selected {
+    for index in selected {
         let candidate = candidates[index];
         let entry = candidate.entry;
         let outcome = match &entry.effect.payload {
@@ -953,101 +948,95 @@ pub fn resolve<'a>(
         .map(|entry| (entry.id.as_str(), entry))
         .collect();
     let base = panel::base(party);
-    let mut pre_combat = panel::pre_combat(party, &Deltas::default());
-    let mut states = BTreeSet::new();
-    let mut active = Vec::new();
-    let mut pre_deltas = Deltas::default();
-    let mut previous = None;
+    let empty_states = Blackboard::new();
+    let mut selected = Vec::new();
     let mut signatures = BTreeSet::new();
-    for _ in 0..=128 {
-        let ctx = Contexts {
+    let (pre_combat, combat, final_panels, active) = loop {
+        // Rebuild panels whenever a winner changes so displaced effects leave no stats or tags.
+        let in_phase = |wanted| {
+            let candidates = &candidates;
+            selected.iter().copied().filter(move |&index: &usize| {
+                phase(&candidates[index].entry.effect.payload) == wanted
+            })
+        };
+        let baseline = panel::pre_combat(party, &Deltas::default());
+        let mut ctx = Contexts {
             party,
             event,
             base: &base,
-            pre: &pre_combat,
-            combat: &pre_combat,
+            pre: &baseline,
+            combat: &baseline,
             toggles: &toggles,
         };
-        let selected = select(&candidates, Phase::PreDirect, &ctx, &states)?;
-        if previous.as_ref() == Some(&selected) {
-            break;
-        }
-        ensure!(
-            signatures.insert(selected.clone()) && signatures.len() <= 128,
-            "局外属性条件未收敛"
-        );
-        let (deltas, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
-        pre_deltas = deltas;
-        pre_combat = panel::pre_combat(party, &pre_deltas);
-        active = applied;
-        previous = Some(selected);
-    }
-    let ctx = Contexts {
-        party,
-        event,
-        base: &base,
-        pre: &pre_combat,
-        combat: &pre_combat,
-        toggles: &toggles,
-    };
-    let selected = select(&candidates, Phase::PreConvert, &ctx, &states)?;
-    let (conversion, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
-    panel::add_deltas(&mut pre_deltas, &conversion);
-    pre_combat = panel::pre_combat(party, &pre_deltas);
-    active.extend(applied);
-    let mut combat = pre_combat;
-    let mut previous = None;
-    signatures.clear();
-    let (mut combat_deltas, mut combat_effects) = (Deltas::default(), Vec::new());
-    for _ in 0..=128 {
-        let ctx = Contexts {
-            party,
-            event,
-            base: &base,
-            pre: &pre_combat,
-            combat: &combat,
-            toggles: &toggles,
-        };
-        let selected = select(&candidates, Phase::CombatDirect, &ctx, &states)?;
-        if previous.as_ref() == Some(&selected) {
-            break;
-        }
-        ensure!(
-            signatures.insert(selected.clone()) && signatures.len() <= 128,
-            "局内状态或属性条件未收敛"
-        );
-        let (deltas, tags, applied) = compute(&selected, &candidates, &ctx, registry)?;
-        combat_deltas = deltas;
-        states = tags;
-        combat_effects = applied;
-        combat = panel::combat(&pre_combat, &combat_deltas);
-        previous = Some(selected);
-    }
-    // Custom operations observe the converged temporary panel.
-    let ctx = Contexts {
-        party,
-        event,
-        base: &base,
-        pre: &pre_combat,
-        combat: &combat,
-        toggles: &toggles,
-    };
-    if let Some(selected) = &previous
-        && selected.iter().any(|&index| {
+        let (mut pre_deltas, _, mut active) =
+            compute(in_phase(Phase::PreDirect), &candidates, &ctx, registry)?;
+        let pre_before_conversion = panel::pre_combat(party, &pre_deltas);
+        ctx.pre = &pre_before_conversion;
+        ctx.combat = &pre_before_conversion;
+        let (conversion, _, applied) =
+            compute(in_phase(Phase::PreConvert), &candidates, &ctx, registry)?;
+        panel::add_deltas(&mut pre_deltas, &conversion);
+        active.extend(applied);
+
+        let pre_combat = panel::pre_combat(party, &pre_deltas);
+        ctx.pre = &pre_combat;
+        ctx.combat = &pre_combat;
+        let direct = in_phase(Phase::CombatDirect);
+        let is_custom = |&index: &usize| {
             matches!(
                 candidates[index].entry.effect.payload,
                 EffectPayload::Custom(_)
             )
-        })
-    {
-        combat_effects = compute(selected, &candidates, &ctx, registry)?.2;
-    }
-    active.extend(combat_effects);
-    let selected = select(&candidates, Phase::CombatConvert, &ctx, &states)?;
-    let (conversion, _, applied) = compute(&selected, &candidates, &ctx, registry)?;
-    panel::add_deltas(&mut combat_deltas, &conversion);
-    let final_panels = panel::combat(&pre_combat, &combat_deltas);
-    active.extend(applied);
+        };
+        let (mut combat_deltas, states, applied) = compute(
+            direct.clone().filter(|index| !is_custom(index)),
+            &candidates,
+            &ctx,
+            registry,
+        )?;
+        active.extend(applied);
+        let combat = panel::combat(&pre_combat, &combat_deltas);
+        ctx.combat = &combat;
+
+        let pre_context = Contexts {
+            pre: &pre_before_conversion,
+            combat: &pre_before_conversion,
+            ..ctx
+        };
+        let mut contenders = Vec::new();
+        for (index, &candidate) in candidates.iter().enumerate() {
+            let phase = phase(&candidate.entry.effect.payload);
+            let (context, states) = match phase {
+                Phase::PreDirect | Phase::PreConvert => (&pre_context, &empty_states),
+                Phase::CombatDirect | Phase::CombatConvert => (&ctx, &states),
+            };
+            if eligible(candidate, phase, party)
+                && context.condition(&candidate.entry.effect.condition, candidate, states)?
+            {
+                contenders.push(index);
+            }
+        }
+        let winners = arbitrate(&candidates, &contenders);
+        if winners == selected {
+            let (_, _, applied) = compute(direct.filter(is_custom), &candidates, &ctx, registry)?;
+            active.extend(applied);
+            let (conversion, _, applied) =
+                compute(in_phase(Phase::CombatConvert), &candidates, &ctx, registry)?;
+            panel::add_deltas(&mut combat_deltas, &conversion);
+            active.extend(applied);
+            break (
+                pre_combat,
+                combat,
+                panel::combat(&pre_combat, &combat_deltas),
+                active,
+            );
+        }
+        ensure!(
+            signatures.insert(selected) && signatures.len() <= 128,
+            "跨阶段增益仲裁或属性条件未收敛"
+        );
+        selected = winners;
+    };
     let trace = if keep_trace {
         candidates
             .iter()

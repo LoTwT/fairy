@@ -54,6 +54,8 @@ pub struct Promotion {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct AttributeValue {
     pub stat: Option<StatKey>,
+    #[serde(default)]
+    pub is_base: bool,
     pub name: String,
     pub raw_value: f64,
     pub format: String,

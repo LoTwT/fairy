@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
 use fairy_schema::*;
@@ -39,6 +39,8 @@ pub struct TracePath {
 
 #[derive(Debug, Serialize)]
 pub struct HitTrace {
+    #[serde(skip)]
+    event_path: (usize, Vec<String>),
     pub skill: EntityId,
     pub name: String,
     pub attribution: HitAttribution,
@@ -51,6 +53,18 @@ pub struct HitTrace {
     pub segments: Vec<SegmentTrace>,
     pub panels: PanelTrace,
     pub effects: Vec<ResolvedEffect>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub radiance_samples: Vec<RadianceSampleTrace>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RadianceSampleTrace {
+    pub provider: AgentSlot,
+    pub element: Element,
+    pub segment_start: usize,
+    pub segment_end: usize,
+    pub panels: PanelTrace,
+    pub effects: Vec<ResolvedEffect>,
 }
 
 #[derive(Debug, Serialize)]
@@ -59,6 +73,17 @@ pub struct PanelTrace {
     pub pre_combat: Panels,
     pub combat_before_conversion: Panels,
     pub final_panels: Panels,
+}
+
+impl From<&Resolution<'_>> for PanelTrace {
+    fn from(resolution: &Resolution<'_>) -> Self {
+        Self {
+            base: resolution.base,
+            pre_combat: resolution.pre_combat,
+            combat_before_conversion: resolution.combat_before_conversion,
+            final_panels: resolution.final_panels,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -167,25 +192,17 @@ impl Engine<'_> {
         };
         let mut enabled = evaluate(true)?;
         let disabled = evaluate(false)?;
-        for (on, off) in enabled
+        let disabled_hits: BTreeMap<_, _> = disabled
             .hits
-            .iter_mut()
-            .filter(|hit| hit.source_effect.is_none())
-            .zip(
-                disabled
-                    .hits
-                    .iter()
-                    .filter(|hit| hit.source_effect.is_none()),
-            )
-        {
-            for effect in &mut on.effects {
-                effect.disabled_outcome = off
-                    .effects
-                    .iter()
-                    .find(|other| {
-                        effect.entry_id == other.entry_id && effect.target == other.target
-                    })
-                    .and_then(|other| other.outcome.clone());
+            .iter()
+            .map(|hit| (&hit.event_path, hit))
+            .collect();
+        for on in &mut enabled.hits {
+            if let Some(off) = disabled_hits.get(&on.event_path) {
+                record_disabled(&mut on.effects, &off.effects);
+                for (on, off) in on.radiance_samples.iter_mut().zip(&off.radiance_samples) {
+                    record_disabled(&mut on.effects, &off.effects);
+                }
             }
         }
         let on = enabled.totals;
@@ -301,6 +318,7 @@ struct Attack<'a> {
     combo: &'a ComboEntry,
     damage_type: DamageType,
     source: Option<(&'a str, bool)>,
+    combo_index: usize,
 }
 
 impl Prepared<'_> {
@@ -318,7 +336,7 @@ impl Prepared<'_> {
 
     fn run(&self, mut trace: Option<&mut TracePath>) -> Result<FastPath> {
         let mut totals = FastPath::default();
-        for combo in &self.input.combo.hits {
+        for (combo_index, combo) in self.input.combo.hits.iter().enumerate() {
             let (skill, evidence) = self.skill(&combo.skill)?;
             let attack = Attack {
                 skill,
@@ -327,6 +345,7 @@ impl Prepared<'_> {
                 combo,
                 damage_type: skill.damage_type,
                 source: None,
+                combo_index,
             };
             totals.accumulate(self.evaluate(
                 attack,
@@ -412,6 +431,7 @@ impl Prepared<'_> {
         let (kind, element, rules) = event_rules(event, &resolution.active)?;
         let mut totals = FastPath::default();
         let mut segments = Vec::new();
+        let mut sample_traces = Vec::new();
         if let Some(trace) = trace.as_mut() {
             add_notices(trace, kind, element, &attack, evidence, &resolution);
         }
@@ -441,13 +461,13 @@ impl Prepared<'_> {
                 element: sample.element,
                 ..event
             });
-            let sample_resolution = if let Some(event) = sample_event {
+            let mut sample_resolution = if let Some(event) = sample_event {
                 Some(effects::resolve(
                     &self.party,
                     &self.groups,
                     event,
                     self.registry,
-                    false,
+                    trace.is_some(),
                 )?)
             } else {
                 None
@@ -567,6 +587,7 @@ impl Prepared<'_> {
                 rules: sample_rules,
                 policy: &self.input.policy,
             };
+            let segment_start = segments.len();
             for &segment in &attack.skill.segments {
                 if segment.finalization && !attack.combo.include_secondary_damage {
                     continue;
@@ -654,9 +675,25 @@ impl Prepared<'_> {
                     });
                 }
             }
+            if trace.is_some()
+                && let (Some(sample), Some(resolution)) = (sample, &mut sample_resolution)
+            {
+                sample_traces.push(RadianceSampleTrace {
+                    provider: sample.provider,
+                    element: sample_element,
+                    segment_start,
+                    segment_end: segments.len(),
+                    panels: PanelTrace::from(&*resolution),
+                    effects: std::mem::take(&mut resolution.trace),
+                });
+            }
         }
         if let Some(trace) = trace.as_mut() {
             trace.hits.push(HitTrace {
+                event_path: (
+                    attack.combo_index,
+                    lineage.iter().map(|id| (*id).into()).collect(),
+                ),
                 skill: attack.skill.id.clone(),
                 name: attack.skill.name.clone(),
                 attribution: attack.attribution,
@@ -667,13 +704,9 @@ impl Prepared<'_> {
                 repetitions: attack.repetitions,
                 totals,
                 segments,
+                radiance_samples: sample_traces,
                 effects: std::mem::take(&mut resolution.trace),
-                panels: PanelTrace {
-                    base: resolution.base,
-                    pre_combat: resolution.pre_combat,
-                    combat_before_conversion: resolution.combat_before_conversion,
-                    final_panels: resolution.final_panels,
-                },
+                panels: PanelTrace::from(&resolution),
             });
         }
         let mut fired = BTreeSet::new();
@@ -715,6 +748,7 @@ impl Prepared<'_> {
                 repetitions,
                 combo: attack.combo,
                 source: Some((&effect.entry.id, *delayed)),
+                combo_index: attack.combo_index,
             };
             // The ID is owned by the prepared groups, so recursive branches share it without cloning.
             lineage.push(&effect.entry.id);
@@ -722,6 +756,15 @@ impl Prepared<'_> {
             lineage.pop();
         }
         Ok(totals)
+    }
+}
+
+fn record_disabled(enabled: &mut [ResolvedEffect], disabled: &[ResolvedEffect]) {
+    for effect in enabled {
+        effect.disabled_outcome = disabled
+            .iter()
+            .find(|other| effect.entry_id == other.entry_id && effect.target == other.target)
+            .and_then(|other| other.outcome.clone());
     }
 }
 

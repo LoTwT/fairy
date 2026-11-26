@@ -235,6 +235,14 @@ fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
 }
 
 pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {
+    common_with_resistance_penetration(hit, indirect, 0.0)
+}
+
+pub(crate) fn common_with_resistance_penetration(
+    hit: Hit<'_>,
+    indirect: bool,
+    extra_penetration: f64,
+) -> Result<Zones> {
     use StatKey::*;
     let stats = hit.stats;
     let enemy = hit.enemy;
@@ -246,7 +254,10 @@ pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {
         let level = defense_level_basis(hit.level)?;
         let penetration = stats[PreCombatPenetrationRate].clamp(0.0, hit.policy.penetration_cap);
         let effective_defense = (target[PreCombatDefense]
-            * (1.0 - both(PreCombatDefenseReduction) - stats[PreCombatDefenseIgnore]).max(0.0)
+            * (1.0 + target[PreCombatDefensePercent]
+                - both(PreCombatDefenseReduction)
+                - stats[PreCombatDefenseIgnore])
+                .max(0.0)
             * (1.0 - penetration)
             - stats[PreCombatPenetration])
             .max(0.0);
@@ -305,7 +316,8 @@ pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {
         resistance: bounded(
             1.0 - resistance - target[PreCombatDamageResistance]
                 + both(PreCombatResistanceReduction)
-                + stats[PreCombatResistancePenetration],
+                + stats[PreCombatResistancePenetration]
+                + extra_penetration,
             hit.policy.resistance_bounds,
         ),
         vulnerability: bounded(
@@ -423,7 +435,8 @@ pub fn buildup(hit: Hit<'_>, base: f64) -> f64 {
         + hit.enemy_stats[PreCombatAnomalyBuildupResistance]
         - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction];
     base * (hit.stats[PreCombatAnomalyMastery].floor() / 100.0).clamp(0.0, 3.0)
-        * (1.0 + hit.stats[PreCombatAnomalyBuildupRate]).max(0.0)
+        * (1.0 + hit.stats[PreCombatAnomalyBuildupRate] + hit.stats[PreCombatAnomalyBuildup])
+            .max(0.0)
         * (1.0 - resistance).max(0.0)
 }
 

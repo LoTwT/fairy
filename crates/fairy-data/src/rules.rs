@@ -275,3 +275,102 @@ pub fn damage_types(catalog: &RuleCatalog) -> BTreeSet<String> {
         .map(|entry| format!("{:?}", entry.skill.damage_type))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fairy_schema::*;
+
+    #[test]
+    fn audit_rejects_numeric_drift_and_missing_trigger_target_independently() -> Result<()> {
+        let snapshots = tempfile::tempdir()?;
+        nanoka::test_support::minimal_snapshot(snapshots.path(), br#"{
+            "id": 1, "desc": "Audited text", "skill_list": {"10": {"name": "test"}},
+            "row": {"damage_percentage": 12500, "damage_percentage_growth": 1000, "stun_ratio": 3000, "stun_ratio_growth": 200}
+        }"#)?;
+        nanoka::seal(snapshots.path(), "3.3")?;
+        let root = tempfile::tempdir()?;
+        fs::create_dir(root.path().join("3.3"))?;
+        let path = root.path().join("3.3/test.json");
+        let registry = CustomRuleRegistry::standard();
+        let source = RuleSource::Agent { id: EntityId(1) };
+        let text = SourceLocation {
+            path: "zh/character/1.json".into(),
+            pointer: "/desc".into(),
+        };
+        let digest = nanoka::sha256(b"Audited text");
+        let mut catalog = RuleCatalog {
+            version: "3.3".into(),
+            skills: vec![BoundSkill {
+                source: source.clone(),
+                text: text.clone(),
+                source_text_hash: digest.clone(),
+                evidence: EvidenceLevel::Consensus,
+                ignored_clauses: Vec::new(),
+                coefficient_pointers: vec!["/row".into()],
+                skill: SkillSpec {
+                    id: EntityId(10),
+                    owner: EntityId(1),
+                    name: "test".into(),
+                    damage_type: DamageType::RegularDirect,
+                    element: Element::Fire,
+                    tags: Vec::new(),
+                    training_group: None,
+                    required_anomaly_element: None,
+                    segments: vec![DamageSegment {
+                        multiplier: 1.25,
+                        growth: 0.10,
+                        daze: 0.30,
+                        daze_growth: 0.02,
+                        ..Default::default()
+                    }],
+                },
+            }],
+            effects: vec![BoundEffect {
+                source,
+                text,
+                group: "test".into(),
+                label: "follow".into(),
+                unlock: RuleUnlock::default(),
+                defaults: BuffControl::default(),
+                effect: EffectSpec {
+                    id: "follow".into(),
+                    source_text_hash: digest,
+                    evidence: EvidenceLevel::Consensus,
+                    ignored_clauses: Vec::new(),
+                    condition: Condition::Always,
+                    target_scope: TargetScope::SelfOnly,
+                    stacking: StackingPolicy::Independent,
+                    payload: EffectPayload::TriggeredDamage {
+                        skill: EntityId(10),
+                        damage_type: DamageType::RegularDirect,
+                        delayed: false,
+                        repetitions: 1,
+                    },
+                },
+            }],
+        };
+        let audit = |catalog: &RuleCatalog| {
+            fs::write(&path, serde_json::to_vec(catalog)?)?;
+            load_and_audit(root.path(), snapshots.path(), "3.3", &registry)
+        };
+        audit(&catalog)?;
+        catalog.skills[0].skill.segments[0].multiplier += 0.01;
+        let error = audit(&catalog)
+            .err()
+            .context("expected numeric drift rejection")?;
+        assert!(format!("{error:#}").contains("倍率漂移 /row/damage_percentage"));
+
+        catalog.skills[0].skill.segments[0].multiplier = 1.25;
+        let EffectPayload::TriggeredDamage { skill, .. } = &mut catalog.effects[0].effect.payload
+        else {
+            unreachable!()
+        };
+        *skill = EntityId(99);
+        let error = audit(&catalog)
+            .err()
+            .context("expected missing trigger rejection")?;
+        assert!(format!("{error:#}").contains("引用了未登记的附带技能"));
+        Ok(())
+    }
+}

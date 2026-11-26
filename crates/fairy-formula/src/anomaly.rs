@@ -124,7 +124,13 @@ pub fn evaluate(
     remaining: Option<f64>,
 ) -> Result<Zones> {
     use StatKey::*;
-    let mut zones = direct::common(hit, true)?;
+    let radiance_penetration = if hit.kind == DamageType::Radiance {
+        trigger[PreCombatRadianceResistancePenetration]
+    } else {
+        0.0
+    };
+    let mut zones = direct::common_with_resistance_penetration(hit, true, radiance_penetration)?;
+    let damage_bonus = |key| trigger[key] + hit.enemy_stats[key];
     zones.base = hit.stats[PreCombatAttack].max(0.0);
     zones.proficiency = (hit.stats[PreCombatAnomalyProficiency] / 100.0).clamp(0.0, 10.0);
     zones.anomaly_level = level_zone(hit.level)?;
@@ -140,7 +146,7 @@ pub fn evaluate(
                 base,
                 PreCombatAnomalyMultiplierCorrection,
                 PreCombatAnomalyMultiplier,
-                trigger[PreCombatAnomalyDamageBonus],
+                damage_bonus(PreCombatAnomalyDamageBonus),
                 trigger[PreCombatAnomalyCritRate],
                 trigger[PreCombatAnomalyCritDamage],
             )
@@ -192,7 +198,7 @@ pub fn evaluate(
                 base,
                 correction,
                 additive,
-                trigger[PreCombatDisorderDamageBonus],
+                damage_bonus(PreCombatDisorderDamageBonus),
                 trigger[PreCombatDisorderCritRate],
                 trigger[PreCombatDisorderCritDamage],
             )
@@ -212,7 +218,8 @@ pub fn evaluate(
                 base,
                 PreCombatAnomalyReleaseMultiplierCorrection,
                 PreCombatAnomalyReleaseMultiplier,
-                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatAnomalyReleaseDamageBonus],
+                damage_bonus(PreCombatAnomalyDamageBonus)
+                    + damage_bonus(PreCombatAnomalyReleaseDamageBonus),
                 trigger[PreCombatAnomalyCritRate] + trigger[PreCombatAnomalyReleaseCritRate],
                 trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatAnomalyReleaseCritDamage],
             )
@@ -227,7 +234,8 @@ pub fn evaluate(
                 base,
                 PreCombatTurbulenceMultiplierCorrection,
                 PreCombatTurbulenceMultiplier,
-                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatTurbulenceDamageBonus],
+                damage_bonus(PreCombatAnomalyDamageBonus)
+                    + damage_bonus(PreCombatTurbulenceDamageBonus),
                 trigger[PreCombatTurbulenceCritRate],
                 trigger[PreCombatTurbulenceCritDamage],
             )
@@ -247,7 +255,8 @@ pub fn evaluate(
                 segment.multiplier,
                 PreCombatRadianceMultiplierCorrection,
                 PreCombatRadianceMultiplier,
-                trigger[PreCombatAnomalyDamageBonus] + trigger[PreCombatRadianceDamageBonus],
+                damage_bonus(PreCombatAnomalyDamageBonus)
+                    + damage_bonus(PreCombatRadianceDamageBonus),
                 trigger[PreCombatRadianceCritRate],
                 trigger[PreCombatRadianceCritDamage],
             )

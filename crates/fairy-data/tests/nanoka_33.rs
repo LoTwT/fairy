@@ -45,6 +45,29 @@ fn verifies_and_normalizes_local_33_snapshot() -> Result<()> {
     assert_eq!(parameter.damage.base, 0.312);
     assert_eq!(parameter.damage.growth, 0.029);
 
+    for (agent_id, core_level, stat) in [
+        (1371, 6, StatKey::PreCombatHp),
+        (1161, 1, StatKey::PreCombatImpact),
+        (1511, 1, StatKey::PreCombatAnomalyMastery),
+    ] {
+        let attr = catalog
+            .agents
+            .iter()
+            .find(|agent| agent.id.0 == agent_id)
+            .and_then(|agent| agent.core_upgrades.get(&core_level))
+            .and_then(|upgrade| {
+                upgrade
+                    .attributes
+                    .iter()
+                    .find(|attr| attr.stat == Some(stat))
+            })
+            .with_context(|| format!("代理人 {agent_id} 缺少核心技属性 {stat:?}"))?;
+        assert!(
+            attr.is_base,
+            "代理人 {agent_id} 的 {stat:?} 应按基础属性代码标记"
+        );
+    }
+
     let engine = catalog
         .w_engines
         .iter()
