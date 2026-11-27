@@ -106,7 +106,6 @@ fn build_agent<'a>(
     input: &'a AgentBuildInput,
     catalog: &'a NormalizedCatalog,
 ) -> Result<Agent<'a>> {
-    use StatKey::*;
     let record = catalog
         .agents
         .iter()
@@ -129,8 +128,6 @@ fn build_agent<'a>(
         record.name
     );
     let mut base = record.base_stats;
-    // Interpret the raw sharpen field through the explicit formula policy.
-    base[PreCombatSharpCritDamage] = 0.0;
     let mut gear = StatSheet::default();
     add_growth(
         &mut base,
@@ -174,7 +171,7 @@ fn build_agent<'a>(
         engine_specialty_matches = record.specialty == engine_record.specialty;
         let level = engine_record
             .level_curves
-            .get(&(engine.level - 1))
+            .get(&engine.level)
             .context("缺少音擎等级曲线")?;
         let promotion = engine_record
             .promotion_curves

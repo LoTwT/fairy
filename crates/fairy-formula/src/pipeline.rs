@@ -894,7 +894,7 @@ fn add_notices(
     if kind == DamageType::Sharpen {
         trace
             .needs_verify
-            .insert("policy/sharp_crit_base_and_second_roll".into());
+            .insert("policy/sharp_crit_second_roll_and_rounding".into());
     }
     if kind == DamageType::RegularDirect || kind == DamageType::Sheer || kind == DamageType::Sharpen
     {

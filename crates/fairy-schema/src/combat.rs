@@ -22,7 +22,6 @@ pub struct CalculationInput {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct FormulaPolicy {
-    pub sharp_crit_base: f64,
     pub penetration_cap: f64,
     pub sharpen_crit_cap: f64,
     pub general_damage_cap: f64,
@@ -36,7 +35,6 @@ pub struct FormulaPolicy {
 impl Default for FormulaPolicy {
     fn default() -> Self {
         Self {
-            sharp_crit_base: 1.2,
             penetration_cap: 0.95,
             sharpen_crit_cap: 2.0,
             general_damage_cap: 6.0,

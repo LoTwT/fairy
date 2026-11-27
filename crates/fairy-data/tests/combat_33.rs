@@ -26,6 +26,46 @@ fn check_close(left: f64, right: f64) {
     assert!((left - right).abs() < 1e-8, "left={left}, right={right}");
 }
 
+#[derive(serde::Deserialize)]
+struct GoldenWeaponBase {
+    version: String,
+    evidence: EvidenceLevel,
+    reference: String,
+    engine: WEngineInput,
+    observed_base_attack: f64,
+    reconstructed_base_attack: f64,
+}
+
+fn check_weapon_base(
+    root: &Path,
+    catalog: &NormalizedCatalog,
+    input: &CalculationInput,
+) -> Result<()> {
+    use StatKey::PreCombatAttack;
+    let case: GoldenWeaponBase = serde_json::from_slice(&fs::read(
+        root.join("data/golden/panel/weapon-base-3.3.json"),
+    )?)?;
+    assert_eq!(case.version, catalog.version);
+    assert_eq!(case.evidence, EvidenceLevel::VerifiedInGame);
+    assert!(!case.reference.is_empty());
+    let mut team = input.team.clone();
+    let base = |team: &TeamInput| -> Result<f64> {
+        let party = fairy_formula::panel::prepare(team, &input.enemy, catalog)?;
+        Ok(party.agent(AgentSlot::First)?.base[PreCombatAttack])
+    };
+    let unarmed = base(&team)?;
+    team.first.engine = Some(case.engine);
+    let contribution = base(&team)? - unarmed;
+    check_close(contribution, case.reconstructed_base_attack);
+    assert_eq!(contribution.round(), case.observed_base_attack);
+
+    let weapon = team.first.engine.as_mut().unwrap();
+    weapon.level = 1;
+    weapon.promotion = 0;
+    check_close(base(&team)? - unarmed, 53.2128);
+    Ok(())
+}
+
 fn custom(
     id: &str,
     owner: AgentSlot,
@@ -94,6 +134,7 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
         registry: &registry,
     };
     let cases = actual_cases(&root)?;
+    check_weapon_base(&root, &catalog, &cases[0].input)?;
     for case in &cases {
         let trace = engine
             .evaluate_combo(&case.input)
@@ -298,7 +339,7 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     let panels = &defense_weapon.hits[0].panels;
     check_close(
         panels.base.agents[0].unwrap()[PreCombatDefense],
-        base[PreCombatDefense] + 19.0,
+        base[PreCombatDefense] + 21.9792,
     );
     check_close(
         panels.base.agents[0].unwrap()[PreCombatAttack],
@@ -307,6 +348,32 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     check_close(
         panels.pre_combat.agents[0].unwrap()[PreCombatDefense],
         1000.0,
+    );
+    check_close(
+        panels.pre_combat.agents[0].unwrap()[PreCombatSharpCritDamage],
+        1.5,
+    );
+    let mut clare_disc = clare.clone();
+    clare_disc.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: Default::default(),
+    }));
+    clare_disc.buffs.custom_buffs.push(custom(
+        "sharp-crit",
+        First,
+        stat(CombatDirectSharpCritDamage, 0.25),
+        TargetScope::SelfOnly,
+        Condition::Always,
+        StackingPolicy::Independent,
+    ));
+    let disc_trace = engine.evaluate_combo(&clare_disc)?;
+    let panels = &disc_trace.hits[0].panels;
+    check_close(
+        panels.pre_combat.agents[0].unwrap()[PreCombatSharpCritDamage],
+        1.5,
+    );
+    check_close(
+        panels.final_panels.agents[0].unwrap()[PreCombatSharpCritDamage],
+        1.75,
     );
     clare
         .buffs

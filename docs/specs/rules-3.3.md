@@ -33,3 +33,5 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 耀变含多份虚曜时，`radiance_samples` 按输入顺序记录每份样本实际使用的面板及效果。样本关联 `segments` 中左闭右开的段索引。顶层记录招式本身的触发上下文。
 
 `verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整伤害、显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。现有样本为 NGA 可复算样例和项目解析对照。P0 实测样本记录真实版本、角色养成与配装、敌人、每段跳字、暴击分支和测量来源，经签收可标记为 `verified_in_game`。
+
+音擎白值 P0 样本位于 `data/golden/panel/`，由真实快照集成测试核对。样本分别记录游戏面板读数和 Nanoka 未取整复算值。

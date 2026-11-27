@@ -76,6 +76,15 @@ fn verifies_and_normalizes_local_33_snapshot() -> Result<()> {
     assert_eq!(engine.base_attribute.stat, Some(StatKey::PreCombatDefense));
     assert_eq!(engine.base_attribute.raw_value, 19.0);
     assert_eq!(engine.refinements.len(), 5);
+    for engine in &catalog.w_engines {
+        for level in 1..=60 {
+            assert!(
+                engine.level_curves.contains_key(&level),
+                "音擎 {} 缺少等级 {level}",
+                engine.id.0
+            );
+        }
+    }
 
     let disc = catalog
         .drive_discs

@@ -677,7 +677,7 @@ fn all_damage_paths_work_in_memory_with_routed_bonuses_and_anomaly_crit() -> Res
     let cases = [
         (RegularDirect, 100.0),
         (Sheer, 50.0),
-        (Sharpen, 80.0 * 3.52),
+        (Sharpen, 80.0 * 5.15625),
         (Anomaly, 156.25),
         (Disorder, 650.0),
         (PolarityDisorder, 197.5),
@@ -695,10 +695,24 @@ fn all_damage_paths_work_in_memory_with_routed_bonuses_and_anomaly_crit() -> Res
             ..Default::default()
         };
         if kind == Sharpen {
+            let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+                unreachable!()
+            };
+            panel.stats[PreCombatSharpCritDamage] = 1.5;
             add(
                 &mut input,
                 First,
                 stat("crit", CombatDirectCritRate, 1.5, TargetScope::SelfOnly),
+            );
+            add(
+                &mut input,
+                First,
+                stat(
+                    "sharp-crit",
+                    CombatDirectSharpCritDamage,
+                    0.25,
+                    TargetScope::SelfOnly,
+                ),
             );
         }
         if kind == RegularDirect {

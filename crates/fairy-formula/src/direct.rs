@@ -22,14 +22,10 @@ pub fn enemy_defense(level_one_defense: f64, level: u16) -> Result<f64> {
 
 pub fn validate_policy(policy: &FormulaPolicy) -> Result<()> {
     ensure!(
-        [
-            policy.sharp_crit_base,
-            policy.general_damage_cap,
-            policy.ordinary_crit_damage_cap
-        ]
-        .into_iter()
-        .all(|value| value.is_finite() && value >= 0.0),
-        "伤害策略上限或锐暴常数无效"
+        [policy.general_damage_cap, policy.ordinary_crit_damage_cap]
+            .into_iter()
+            .all(|value| value.is_finite() && value >= 0.0),
+        "伤害策略上限无效"
     );
     ensure!(
         (0.0..=1.0).contains(&policy.penetration_cap)
@@ -379,7 +375,7 @@ pub fn evaluate(hit: Hit<'_>, segment: DamageSegment, training_level: u8) -> Res
     );
     zones.imbue = (1.0 + stats[PreCombatImbueDamageBonus]).max(0.0) * hit.rules.imbue;
     if hit.kind == DamageType::Sharpen {
-        let damage = (hit.policy.sharp_crit_base + stats[PreCombatSharpCritDamage]).max(0.0);
+        let damage = stats[PreCombatSharpCritDamage].max(0.0);
         zones.crit = Crit::sharpen(
             stats[PreCombatCritRate],
             damage,
@@ -464,13 +460,13 @@ mod tests {
     fn sharpen_probabilities_cover_neither_one_and_two_crits() {
         for (rate, expected) in [
             (0.0, 1.0),
-            (0.5, 1.6),
-            (1.0, 2.2),
-            (1.5, 3.52),
-            (2.0, 4.84),
-            (4.0, 4.84),
+            (0.5, 1.75),
+            (1.0, 2.5),
+            (1.5, 4.375),
+            (2.0, 6.25),
+            (4.0, 6.25),
         ] {
-            assert!((Crit::sharpen(rate, 1.2, 2.0).expected() - expected).abs() < 1e-10);
+            assert!((Crit::sharpen(rate, 1.5, 2.0).expected() - expected).abs() < 1e-10);
         }
         assert_eq!(Crit::ordinary(0.5, 0.5).expected_display(10.01), 13.5);
         assert_eq!(display_hit(3740.0000000000005), 3740.0);
