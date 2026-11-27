@@ -4,6 +4,20 @@
 
 `data audit 3.3` 先离线验证快照，再核对源文件、实体、原文字节哈希、技能倍率、附带技能引用和注册的 `CustomRuleId`。输出给出规则数量、路径和待确认规则。发生来源漂移时，重新检查对应技能文本及数值，并更新受影响的规则和对照。
 
+## 人工签收清单
+
+```text
+cargo run -p fairy-cli -- data review-sheet 3.3 --entity equipment --missing-only
+cargo run -p fairy-cli -- data review-sheet 3.3 --entity weapon --id <entity_id> --format json
+cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <local_json_path>
+```
+
+`--entity` 支持 `equipment`、`weapon`、`character` 和 `bangboo`。默认输出 Markdown，也可用 `--format json`。命令离线验证快照和现有规则，列出中文原文、JSON Pointer、按原文 UTF-8 字节计算的 SHA-256、可用的结构化参数，以及已绑定规则的证据等级和忽略条款。空白且无规则绑定的文本字段略过。
+
+`--missing-only` 保留未绑定规则或关联 `NeedsVerify`、`Provisional` 规则的字段及所属实体。总览和实体统计均在该筛选前计算，`--id` 将统计范围限定为指定实体。覆盖数反映规则的字段绑定情况，人工仍需逐条确认文本中的机制。
+
+`--zzzhp` 仅在显式指定时读取本地 JSON。以中文名或 ID 匹配，单独显示增益摘要，标注「只读参考，禁止照搬结构」。对照内容不参与快照哈希、规则校验或覆盖统计。
+
 ## 代表快照
 
 - 朱鸢、丽娜、妮可演示强化武装、跨人穿透、敌方减防、以太增伤与两套摇摆爵士四件套去重。规则覆盖丽娜和妮可核心技各档及防暴者Ⅵ型精炼各档。

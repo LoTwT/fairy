@@ -108,7 +108,13 @@ pub fn verify(root: &Path, version: &str) -> Result<Snapshot> {
         stamp.to_utc().to_rfc3339_opts(SecondsFormat::Millis, true) == *timestamp,
         "快照时间戳必须为 UTC 毫秒格式"
     );
-    let files = scan(&directory, &snapshot.entities, &snapshot.languages, true)?;
+    let files = scan(
+        &directory,
+        version,
+        &snapshot.entities,
+        &snapshot.languages,
+        true,
+    )?;
     ensure!(files.len() == snapshot.files.len(), "快照文件清单数量错误");
     for (actual, declared) in files.iter().zip(&snapshot.files) {
         ensure!(
@@ -148,7 +154,7 @@ pub(super) fn create_snapshot(directory: &Path, version: &str, fetched: bool) ->
     ensure_directory(directory)?;
     let languages = LANGUAGES.map(str::to_owned).to_vec();
     let entities = ENTITIES.map(str::to_owned).to_vec();
-    let files = scan(directory, &entities, &languages, false)?;
+    let files = scan(directory, version, &entities, &languages, false)?;
     let upstream = files
         .iter()
         .find(|file| file.path == "manifest.json")
@@ -204,6 +210,7 @@ fn read_limited(path: &Path, limit: usize) -> Result<Vec<u8>> {
 
 fn scan(
     directory: &Path,
+    version: &str,
     entities: &[String],
     languages: &[String],
     sealed: bool,
@@ -226,7 +233,7 @@ fn scan(
         files.push(entry(path, &bytes));
         Ok(bytes)
     };
-    check_manifest(&read("manifest.json".into())?, None)?;
+    check_manifest(&read("manifest.json".into())?, Some(version))?;
     for entity in entities {
         let path = format!("{entity}.json");
         let ids = index_ids(&read(path.clone())?, &path)?;
@@ -335,6 +342,46 @@ mod tests {
         std::os::unix::fs::symlink(original, &path)?;
         let error = verify(root.path(), "3.3").unwrap_err();
         assert!(format!("{error:#}").contains("快照含非法文件 zh/boss/1.json"));
+        Ok(())
+    }
+
+    #[test]
+    fn seal_and_verify_require_version_in_upstream_manifest() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let directory = crate::nanoka::test_support::minimal_snapshot(root.path(), b"{}")?;
+        let manifest = directory.join("manifest.json");
+        let original = fs::read(&manifest)?;
+        let other = br#"{"zzz":{"live":"3.4","latest":"3.4","available":["3.4"]}}"#;
+        fs::write(&manifest, other)?;
+        assert!(
+            seal(root.path(), "3.3")
+                .unwrap_err()
+                .to_string()
+                .contains("不在 manifest available")
+        );
+        assert!(!directory.join(SNAPSHOT_FILE).exists());
+
+        fs::write(&manifest, original)?;
+        let mut snapshot = seal(root.path(), "3.3")?;
+        // A matching manifest hash cannot substitute for version membership.
+        fs::write(&manifest, other)?;
+        snapshot.upstream_manifest_sha256 = sha256(other);
+        let file = snapshot
+            .files
+            .iter_mut()
+            .find(|entry| entry.path == "manifest.json")
+            .unwrap();
+        *file = entry("manifest.json".into(), other);
+        fs::write(
+            directory.join(SNAPSHOT_FILE),
+            serde_json::to_vec(&snapshot)?,
+        )?;
+        assert!(
+            verify(root.path(), "3.3")
+                .unwrap_err()
+                .to_string()
+                .contains("不在 manifest available")
+        );
         Ok(())
     }
 }

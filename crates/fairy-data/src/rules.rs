@@ -28,6 +28,17 @@ pub fn load_and_audit(
     registry: &CustomRuleRegistry,
 ) -> Result<Audit> {
     nanoka::validate_version(version)?;
+    let catalog = load_catalog(rules_root, version)?;
+    ensure!(
+        !catalog.effects.is_empty() && !catalog.skills.is_empty(),
+        "规则目录缺少效果或技能"
+    );
+    let snapshot = nanoka::verify(snapshot_root, version)?;
+    let root = snapshot_root.join(version);
+    audit_catalog(catalog, &mut Sources::new(&root, &snapshot), registry)
+}
+
+pub(crate) fn load_catalog(rules_root: &Path, version: &str) -> Result<RuleCatalog> {
     let directory = rules_root.join(version);
     let mut files = fs::read_dir(&directory)
         .with_context(|| format!("读取规则目录 {}", directory.display()))?
@@ -55,17 +66,15 @@ pub fn load_and_audit(
         catalog.effects.extend(package.effects);
         catalog.skills.extend(package.skills);
     }
-    ensure!(
-        !catalog.effects.is_empty() && !catalog.skills.is_empty(),
-        "规则目录缺少效果或技能"
-    );
-    let snapshot = nanoka::verify(snapshot_root, version)?;
-    let root = snapshot_root.join(version);
-    let mut sources = Sources {
-        root: &root,
-        snapshot: &snapshot,
-        documents: BTreeMap::new(),
-    };
+    Ok(catalog)
+}
+
+pub(crate) fn audit_catalog(
+    catalog: RuleCatalog,
+    sources: &mut Sources<'_>,
+    registry: &CustomRuleRegistry,
+) -> Result<Audit> {
+    check_effect_ids(&catalog)?;
     let mut pending = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for skill in &catalog.skills {
@@ -87,14 +96,8 @@ pub fn load_and_audit(
             pending.insert(format!("skill/{id}"));
         }
     }
-    let mut ids = BTreeSet::new();
     for bound in &catalog.effects {
         let effect = &bound.effect;
-        ensure!(
-            ids.insert((bound.source.clone(), effect.id.as_str())),
-            "重复来源规则 {}",
-            effect.id
-        );
         effects::validate_effect(effect, registry)
             .with_context(|| format!("效果 {}", effect.id))?;
         sources
@@ -122,6 +125,37 @@ pub fn load_and_audit(
     Ok(Audit { catalog, pending })
 }
 
+fn check_effect_ids(catalog: &RuleCatalog) -> Result<()> {
+    let mut owners = BTreeMap::<&str, Vec<&RuleSource>>::new();
+    for bound in &catalog.effects {
+        let id = bound.effect.id.as_str();
+        let sources = owners.entry(id).or_default();
+        for existing in &*sources {
+            ensure!(
+                *existing != &bound.source && !share_agent_slot(existing, &bound.source),
+                "增益条目 ID {id} 在可能共存的来源 {existing:?} 和 {:?} 中重名",
+                bound.source,
+            );
+        }
+        sources.push(&bound.source);
+    }
+    Ok(())
+}
+
+fn share_agent_slot(left: &RuleSource, right: &RuleSource) -> bool {
+    use RuleSource::{Agent, DriveDisc, WEngine};
+    match (left, right) {
+        (Agent { .. }, WEngine { .. } | DriveDisc { .. })
+        | (WEngine { .. }, Agent { .. } | DriveDisc { .. })
+        | (DriveDisc { .. }, Agent { .. } | WEngine { .. }) => true,
+        // A four-piece set also activates its own two-piece rule.
+        (DriveDisc { id: a, pieces: x }, DriveDisc { id: b, pieces: y }) => {
+            a == b || u16::from(*x) + u16::from(*y) <= 6
+        }
+        _ => false,
+    }
+}
+
 fn needs_evidence(level: EvidenceLevel) -> bool {
     matches!(
         level,
@@ -129,13 +163,21 @@ fn needs_evidence(level: EvidenceLevel) -> bool {
     )
 }
 
-struct Sources<'a> {
+pub(crate) struct Sources<'a> {
     root: &'a Path,
     snapshot: &'a Snapshot,
     documents: BTreeMap<String, Value>,
 }
 
-impl Sources<'_> {
+impl<'a> Sources<'a> {
+    pub(crate) fn new(root: &'a Path, snapshot: &'a Snapshot) -> Self {
+        Self {
+            root,
+            snapshot,
+            documents: BTreeMap::new(),
+        }
+    }
+
     fn verify(
         &mut self,
         source: &RuleSource,
@@ -235,7 +277,7 @@ impl Sources<'_> {
         Ok(())
     }
 
-    fn document(&mut self, path: &str) -> Result<&Value> {
+    pub(crate) fn document(&mut self, path: &str) -> Result<&Value> {
         if !self.documents.contains_key(path) {
             let entry = self
                 .snapshot
@@ -282,7 +324,7 @@ mod tests {
     use fairy_schema::*;
 
     #[test]
-    fn audit_rejects_numeric_drift_and_missing_trigger_target_independently() -> Result<()> {
+    fn audit_rejects_drift_missing_trigger_and_cross_source_id_collision() -> Result<()> {
         let snapshots = tempfile::tempdir()?;
         nanoka::test_support::minimal_snapshot(snapshots.path(), br#"{
             "id": 1, "desc": "Audited text", "skill_list": {"10": {"name": "test"}},
@@ -371,6 +413,19 @@ mod tests {
             .err()
             .context("expected missing trigger rejection")?;
         assert!(format!("{error:#}").contains("引用了未登记的附带技能"));
+
+        let EffectPayload::TriggeredDamage { skill, .. } = &mut catalog.effects[0].effect.payload
+        else {
+            unreachable!()
+        };
+        *skill = EntityId(10);
+        let mut duplicate = catalog.effects[0].clone();
+        duplicate.source = RuleSource::WEngine { id: EntityId(1) };
+        catalog.effects.push(duplicate);
+        let error = audit(&catalog)
+            .err()
+            .context("expected cross-source effect ID collision rejection")?;
+        assert!(format!("{error:#}").contains("重名"));
         Ok(())
     }
 }

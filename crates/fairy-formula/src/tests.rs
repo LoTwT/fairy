@@ -5,6 +5,135 @@ use fairy_schema::{AgentSlot::*, StatKey::*, *};
 
 use crate::{effects::CustomRuleRegistry, panel, pipeline::Engine};
 
+#[test]
+fn custom_initial_stacks_are_validated_even_if_overridden() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for (policy, invalid, message) in [
+        (StackingPolicy::Independent, 0, "不支持指定 0 层"),
+        (StackingPolicy::Independent, 2, "不支持指定 2 层"),
+        (StackingPolicy::Stacks { maximum: 3 }, 4, "超过上限 3"),
+    ] {
+        let mut entry = stat("invalid", CombatDirectAttack, 10.0, TargetScope::SelfOnly);
+        entry.stacking = policy;
+        input.buffs.custom_buffs = vec![CustomBuff {
+            owner: Some(First),
+            effect: entry,
+            control: control(invalid),
+        }];
+        input
+            .buffs
+            .entries
+            .entry("custom/invalid".into())
+            .or_default()
+            .stacks = Some(1);
+        assert!(
+            engine
+                .evaluate_fast(&input)
+                .unwrap_err()
+                .to_string()
+                .contains(message)
+        );
+    }
+    input.buffs.custom_buffs[0].control.stacks = 0;
+    input.buffs.entries.clear();
+    close(engine.evaluate_fast(&input)?.damage, 100.0);
+    Ok(())
+}
+
+#[test]
+fn polarity_growth_rejects_non_finite_and_negative_values() {
+    for growth in [f64::NAN, f64::INFINITY, -0.1] {
+        let rule = skill(
+            1,
+            DamageType::PolarityDisorder,
+            Element::Fire,
+            DamageSegment {
+                polarity: Some(PolaritySpec {
+                    disorder_share: 0.15,
+                    proficiency_multiplier: 1.0,
+                    proficiency_growth: growth,
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(
+            crate::pipeline::validate_skill(&rule)
+                .unwrap_err()
+                .to_string()
+                .contains("极性紊乱附加项无效")
+        );
+    }
+}
+
+#[test]
+fn virtual_provider_applies_team_rules_once_without_inheriting_self_rules() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    input.custom_skills[0].damage_type = DamageType::Anomaly;
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        defense: 200.0,
+        ..enemy()
+    });
+    let hit = &mut input.combo.hits[0];
+    hit.attribution.anomaly_provider = None;
+    hit.context.buildup_threshold = Some(100.0);
+    hit.context.contributions = [First, Second]
+        .map(|slot| AnomalyContribution {
+            slot: Some(slot),
+            buildup: 50.0,
+            snapshot: None,
+        })
+        .to_vec();
+
+    let special = |id, amount, scope| {
+        effect(
+            id,
+            EffectPayload::SpecialMultiplier {
+                bucket: MultiplierBucket::Special,
+                amount: EffectAmount::Fixed(amount),
+            },
+            scope,
+        )
+    };
+    add(
+        &mut input,
+        First,
+        special("personal", 0.9, TargetScope::SelfOnly),
+    );
+    add(
+        &mut input,
+        Second,
+        special("team_special", 0.25, TargetScope::Team),
+    );
+    add(
+        &mut input,
+        Second,
+        effect(
+            "ignore",
+            EffectPayload::PipelineRule(PipelineRule::SkipDefense),
+            TargetScope::Team,
+        ),
+    );
+    let trace = engine.evaluate_combo(&input)?;
+    let zones = trace.hits[0].segments[0].zones;
+    close(zones.defense, 1.0);
+    close(zones.special, 1.25);
+    close(trace.totals.damage, 125.0);
+    assert_eq!(trace.totals, engine.evaluate_fast(&input)?);
+    Ok(())
+}
+
 fn sheet(values: &[(StatKey, f64)]) -> StatSheet {
     let mut stats = StatSheet::default();
     for &(stat, value) in values {

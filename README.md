@@ -16,10 +16,13 @@ cargo run -p fairy-cli -- nanoka verify 3.3
 cargo run -p fairy-cli -- data inspect 3.3
 cargo run -p fairy-cli -- data normalize 3.3 -o data/raw/normalized-3.3.json
 cargo run -p fairy-cli -- data audit 3.3
+cargo run -p fairy-cli -- data review-sheet 3.3 --entity equipment --missing-only
 cargo run -p fairy-cli -- verify-golden
 ```
 
 全新缓存可使用 `nanoka fetch 3.3` 抓取。已有完整原始文件可使用 `nanoka seal 3.3` 生成清单。抓取和封存要求目标尚未发布。
+
+`data review-sheet` 从本地快照生成待签收文本与规则覆盖清单。选项见[人工签收清单](docs/specs/rules-3.3.md#人工签收清单)。
 
 从解析对照中取出朱鸢、丽娜、妮可的配队，比较妮可减防启用前后的结果。
 

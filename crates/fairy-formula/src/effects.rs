@@ -139,6 +139,11 @@ pub fn expand(
     }
     for custom in &overrides.custom_buffs {
         validate_effect(&custom.effect, registry)?;
+        validate_stacks(
+            &custom.effect.id,
+            &custom.effect.stacking,
+            custom.control.stacks,
+        )?;
         if let Some(slot) = custom.owner {
             party.agent(slot)?;
         }
@@ -168,14 +173,7 @@ pub fn expand(
                     entry.control.enabled = enabled;
                 }
                 if let Some(stacks) = control.stacks {
-                    match entry.effect.stacking {
-                        StackingPolicy::Stacks { maximum } => ensure!(
-                            stacks <= maximum,
-                            "增益 {} 的层数 {stacks} 超过上限 {maximum}",
-                            entry.id
-                        ),
-                        _ => ensure!(stacks == 1, "增益 {} 不支持指定 {stacks} 层", entry.id),
-                    }
+                    validate_stacks(&entry.id, &entry.effect.stacking, stacks)?;
                     entry.control.stacks = stacks;
                 }
                 entry.control.parameters.extend(control.parameters.clone());
@@ -198,6 +196,17 @@ pub fn expand(
         ensure!(ids.contains(key), "未知增益条目 {key}");
     }
     Ok(groups.into_values().collect())
+}
+
+fn validate_stacks(id: &str, policy: &StackingPolicy, stacks: u16) -> Result<()> {
+    match policy {
+        StackingPolicy::Stacks { maximum } => ensure!(
+            stacks <= *maximum,
+            "增益 {id} 的层数 {stacks} 超过上限 {maximum}"
+        ),
+        _ => ensure!(stacks == 1, "增益 {id} 不支持指定 {stacks} 层"),
+    }
+    Ok(())
 }
 
 fn add_entry(groups: &mut BTreeMap<String, BuffGroup>, id: String, entry: BuffEntry) {

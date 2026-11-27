@@ -295,7 +295,9 @@ pub fn validate_skill(skill: &SkillSpec) -> Result<()> {
                 polarity.disorder_share.is_finite()
                     && polarity.disorder_share >= 0.0
                     && polarity.proficiency_multiplier.is_finite()
-                    && polarity.proficiency_multiplier >= 0.0,
+                    && polarity.proficiency_multiplier >= 0.0
+                    && polarity.proficiency_growth.is_finite()
+                    && polarity.proficiency_growth >= 0.0,
                 "极性紊乱附加项无效"
             );
         }
@@ -428,7 +430,11 @@ impl Prepared<'_> {
         )?;
         let active_effect =
             |entry: &&effects::Applied<'_>| applies_to_event(entry.target, attack.attribution);
-        let (kind, element, rules) = event_rules(event, &resolution.active)?;
+        let (kind, element, rules) = event_rules(
+            event,
+            &resolution.active,
+            !attack.combo.context.contributions.is_empty(),
+        )?;
         let mut totals = FastPath::default();
         let mut segments = Vec::new();
         let mut sample_traces = Vec::new();
@@ -475,7 +481,7 @@ impl Prepared<'_> {
             let active_panels = sample_resolution.as_ref().unwrap_or(&resolution);
             let (sample_element, sample_rules) = if let Some(event) = sample_event {
                 let (sample_kind, sample_element, sample_rules) =
-                    event_rules(event, &active_panels.active)?;
+                    event_rules(event, &active_panels.active, false)?;
                 ensure!(sample_kind == kind, "虚曜样本不能改变整个耀变的伤害路径");
                 if let Some(trace) = trace.as_mut() {
                     add_notices(
@@ -775,6 +781,7 @@ fn applies_to_event(target: EffectRecipient, attribution: HitAttribution) -> boo
 fn event_rules(
     event: Event<'_>,
     effects: &[effects::Applied<'_>],
+    has_contributions: bool,
 ) -> Result<(DamageType, Element, Rules)> {
     let mut kind = None;
     let mut element = None;
@@ -813,18 +820,24 @@ fn event_rules(
         )
     };
     let mut rules = Rules::default();
+    let virtual_provider = !direct::is_direct(kind) && provider.is_none() && has_contributions;
+    // Expansion applies each team entry to several recipients. A virtual provider reads it once.
+    let mut virtual_specials = BTreeSet::new();
     for effect in effects {
         let applies = |slot: Option<AgentSlot>| {
             effect.target == EffectRecipient::Enemy
                 || slot.map(EffectRecipient::Agent) == Some(effect.target)
         };
+        let virtual_team = virtual_provider
+            && effect.entry.effect.target_scope == TargetScope::Team
+            && matches!(effect.target, EffectRecipient::Agent(_));
         match effect.outcome {
             EffectOutcome::Rule {
                 rule: PipelineRule::AllowAnomalyCrit,
             } if applies(trigger) => rules.allow_anomaly_crit = true,
             EffectOutcome::Rule {
                 rule: PipelineRule::SkipDefense,
-            } if applies(provider) => rules.skip_defense = true,
+            } if applies(provider) || virtual_team => rules.skip_defense = true,
             EffectOutcome::Rule {
                 rule: PipelineRule::SelfRadiance,
             } if applies(owner) => rules.self_radiance = true,
@@ -837,7 +850,11 @@ fn event_rules(
                     MultiplierBucket::SkillCorrection => (&mut rules.skill_correction, owner),
                     MultiplierBucket::Alteration => (&mut rules.alteration, trigger),
                 };
-                if applies(slot) {
+                if applies(slot)
+                    || (bucket == MultiplierBucket::Special
+                        && virtual_team
+                        && virtual_specials.insert(effect.entry.id.as_str()))
+                {
                     *target *= (1.0 + value).max(0.0);
                 }
             }

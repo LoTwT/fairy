@@ -4,8 +4,12 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand};
-use fairy_data::{nanoka, normalizer, rules};
+use clap::{Parser, Subcommand, ValueEnum};
+use fairy_data::{
+    nanoka, normalizer,
+    review_sheet::{self, ReviewEntity, ReviewOptions},
+    rules,
+};
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{CalculationInput, GoldenCase};
 
@@ -67,6 +71,25 @@ enum Data {
     Audit {
         version: String,
     },
+    ReviewSheet {
+        version: String,
+        #[arg(long)]
+        entity: ReviewEntity,
+        #[arg(long)]
+        missing_only: bool,
+        #[arg(long)]
+        id: Option<u64>,
+        #[arg(long)]
+        zzzhp: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = ReviewFormat::Markdown)]
+        format: ReviewFormat,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ReviewFormat {
+    Markdown,
+    Json,
 }
 
 fn main() -> Result<()> {
@@ -125,6 +148,37 @@ fn main() -> Result<()> {
             println!("NeedsVerify / Provisional: {}", audit.pending.len());
             for id in audit.pending {
                 println!("  {id}");
+            }
+        }
+        Command::Data {
+            command:
+                Data::ReviewSheet {
+                    version,
+                    entity,
+                    missing_only,
+                    id,
+                    zzzhp,
+                    format,
+                },
+        } => {
+            let report = review_sheet::build(
+                &cache_root,
+                &rules_root,
+                &version,
+                ReviewOptions {
+                    entity,
+                    id,
+                    missing_only,
+                    zzzhp: zzzhp.as_deref(),
+                },
+            )?;
+            let mut output = io::stdout().lock();
+            match format {
+                ReviewFormat::Markdown => review_sheet::write_markdown(&report, &mut output)?,
+                ReviewFormat::Json => {
+                    serde_json::to_writer_pretty(&mut output, &report)?;
+                    io::Write::write_all(&mut output, b"\n")?;
+                }
             }
         }
         Command::Calc {
