@@ -1411,7 +1411,7 @@
       "group": "yidhari.spring",
       "label": "伊德海莉·以太帷幕·涌泉状态",
       "defaults": {
-        "enabled": false,
+        "enabled": true,
         "stacks": 1,
         "parameters": {}
       },
@@ -1446,7 +1446,7 @@
       "group": "yidhari.spring",
       "label": "伊德海莉·以太帷幕·涌泉专属状态",
       "defaults": {
-        "enabled": false,
+        "enabled": true,
         "stacks": 1,
         "parameters": {}
       },

@@ -15765,7 +15765,7 @@
       "group": "chinatsu.veil.attack",
       "label": "千夏·妄想重奏帷幕状态",
       "defaults": {
-        "enabled": false,
+        "enabled": true,
         "stacks": 1,
         "parameters": {}
       },

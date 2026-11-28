@@ -2469,7 +2469,7 @@
       "text": {"path": "zh/character/1511.json", "pointer": "/skill/chain/description/1/desc"},
       "group": "nangongyu.delusion",
       "label": "以太帷幕·妄想重奏",
-      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
       "effect": {
         "id": "nangongyu.delusion.state",
         "source_text_hash": "df331d4cb3f8f1b7ebe2e54e9e3c1c63d40091f852dd99a488c2bb22c3614c1c",
@@ -2477,7 +2477,7 @@
         "ignored_clauses": ["开启、刷新与结束由快照开关表示。"],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "always"},
+        "condition": {"kind": "source_entry_enabled", "value": "nangongyu.delusion.attack"},
         "payload": {"kind": "state_grant", "value": "ether_veil.active"}
       }
     },
@@ -2919,12 +2919,12 @@
       "effect": {
         "id": "norma.guidance.attack",
         "source_text_hash": "da750059db75a6d448c66631bb730c0b02b06476dbb5517858a66f421a1380d7",
-        "evidence": "consensus",
+        "evidence": "needs_verify",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "always"},
-        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_sheer_force", "from_stage": "pre_combat", "to": "combat_direct_attack", "threshold": 0, "ratio": 1.25, "absolute_cap": 1200}}
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_sheer_force", "from_stage": "combat_before_conversion", "to": "combat_direct_attack", "threshold": 0, "ratio": 1.25, "absolute_cap": 1200}}
       }
     },
     {

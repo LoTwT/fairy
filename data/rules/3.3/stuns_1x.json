@@ -6075,9 +6075,9 @@
       "effect": {
         "id": "lycaon.m6.damage",
         "source_text_hash": "3cef78e6120fe6d39ce8accc71ae300954a16820377ed8ab66930c22feea4465",
-        "evidence": "consensus",
+        "evidence": "needs_verify",
         "ignored_clauses": [
-          "叠层限定莱卡恩对当前目标；按 ZZZ-HP 对照归入易伤区。"
+          "叠层限定莱卡恩对当前目标。按 NGA 导论 §1.2 归入通用增伤，ZZZ-HP 易伤口径待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -6090,7 +6090,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "combat_direct_vulnerability",
+            "stat": "combat_direct_damage_bonus",
             "amount": {
               "fixed": 0.1
             }

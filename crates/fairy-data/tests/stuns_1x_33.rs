@@ -244,6 +244,17 @@ fn lycaon(engine: &Engine<'_>) -> Result<()> {
     close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.35);
     close(agent_stat(&trace, 0, PreCombatImpact), 115.0);
     close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.80);
+    input.team.first.training.mindscape = 6;
+    let baseline_vulnerability = hit(&trace).segments[0].zones.vulnerability;
+    for (layers, bonus) in [(0, 0.0), (2, 0.20), (5, 0.50)] {
+        stacks(&mut input, "lycaon.m6.damage", layers);
+        let trace = engine.evaluate_combo(&input)?;
+        close(agent_stat(&trace, 0, PreCombatDamageBonus), bonus);
+        close(agent_stat(&trace, 1, PreCombatDamageBonus), 0.0);
+        let zones = hit(&trace).segments[0].zones;
+        close(zones.damage_bonus, 1.30 + bonus);
+        close(zones.vulnerability, baseline_vulnerability);
+    }
     movement(&mut input, 1141005, Frost, &[SkillTag::Dash], &[]);
     let trace = engine.evaluate_combo(&input)?;
     close(enemy_stat(&trace, PreCombatDamageBonus), 0.0);

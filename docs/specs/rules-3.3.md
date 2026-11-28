@@ -39,7 +39,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 扳机的破隙幽瞳在失衡前后均生效，Lv6 加 M1 为 55%。灵目银灯读取转模前局内暴率，仅作用于追加攻击，90% 暴率达到失衡增幅上限。
 - 橘福福的虎啸从初始攻击 2800 起按超出部分连续转模，每 100 点对应 5% 暴伤，3400 达到额外 30% 上限。 [ZZZ-HP 转模实现](https://github.com/Nie7bai/ZZZ-HP/blob/d22699a7e1b8d25fab5ad1531055e9d58523a03c/zzz-hp/src/utils/buffEffect.ts#L567-L578)
 - 琉音 M2 的恶意投诉同时提高失衡易伤和通用增伤。南宫羽的核心与 M4 精通记入局内，掌控转冲击读取初始面板。南宫羽的可爱地雷飞天撞使用逐命中标记 `nangongyu.landmine`，精准蓄力另加 `nangongyu.perfect_charge`。
-- 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
+- 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。精准制导暂读取转模前局内贯穿力。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
 - 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。用 `roxy.weathered` 标记风化，`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
 
 ## 代表快照
@@ -82,6 +82,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 - 安比的 `anby.after_basic_third` 标记第三段后衔接，已有快速特技 ID 可直接识别。M6 的 `anby.charge_spent` 标记本次命中消耗充能。
 - 珂蕾妲潜能版消耗熔炉升温时，全队固定增伤 35%。使用 `koleda.enhanced_basic_second` 标记第二段，每消耗一层再给该段 +10% 增伤和 +20% 失衡。莱卡恩潜能的非冰 +30% 归入目标侧通用增伤，烈霜沿用冰桶；围猎离场招式可标记 `lycaon.off_field_hunt`。
+- 莱卡恩 M6 每层 10% 按 NGA 导论 §1.2 归入通用增伤。本地 ZZZ-HP 归入易伤，规则标为 `NeedsVerify`。用固定招式和目标交叉对照层数、通用增伤及易伤以验证加乘关系。详见[待确认项](open-questions.md#静态规则包待补证)。
 - 莱特按取得昂扬时的局内转模前冲击计算。超过 170 的部分暂按每满 10 点计算，单层为 1.25% 加每档 0.25%，再按有效层数相乘并截断总量。M0–M1 上限 75%，M2+ 为 90%。阶段和取整见[待确认项](open-questions.md#静态规则包待补证)。
 - 青衣的羁服层数同时驱动失衡易伤、太平令增伤和 M2 满层失衡增益。波可娜的困迹在 M0–M5 检查追加攻击标签，M6 扩展到常规伤害。`pulchra.nightmare` 区分噩梦袭影。
 

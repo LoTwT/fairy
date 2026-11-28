@@ -261,14 +261,18 @@ fn check_shared_delusion(engine: &Engine<'_>) -> Result<()> {
         (false, true, 150.0),
         (true, true, 150.0),
     ] {
-        input
-            .buffs
-            .groups
-            .insert("first/nangongyu.delusion".into(), nangongyu);
-        input
-            .buffs
-            .groups
-            .insert("second/chinatsu.veil.attack".into(), chinatsu);
+        for (id, enabled) in [
+            ("first/nangongyu.delusion.attack", nangongyu),
+            ("second/chinatsu.veil.attack", chinatsu),
+        ] {
+            input.buffs.entries.insert(
+                id.into(),
+                EntryControlOverride {
+                    enabled: Some(enabled),
+                    ..Default::default()
+                },
+            );
+        }
         let trace = evaluate(engine, &input)?;
         close(owner(&trace, PreCombatAttack), expected);
         close(ally(&trace, PreCombatAttack), expected);
@@ -313,15 +317,30 @@ fn check_shared_delusion(engine: &Engine<'_>) -> Result<()> {
             .any(|effect| { effect.entry_id == "third/yidhari.m4.spring_hp" && !effect.active })
     );
 
-    input
-        .buffs
-        .groups
-        .insert("third/yidhari.spring".into(), true);
+    input.buffs.entries.insert(
+        "third/yidhari.spring".into(),
+        EntryControlOverride {
+            enabled: Some(true),
+            ..Default::default()
+        },
+    );
     let trace = evaluate(engine, &input)?;
     close(
         trace.panels.final_panels.agents[2].unwrap()[PreCombatHp],
         1100.0,
     );
+    for (id, tag) in [
+        ("third/yidhari.spring.state", "ether_veil.active"),
+        (
+            "third/yidhari.spring.wellspring_state",
+            "ether_veil.wellspring.active",
+        ),
+    ] {
+        assert!(trace.effects.iter().any(|effect| {
+            effect.entry_id == id && effect.active && effect.target == EffectRecipient::Agent(Third)
+                && matches!(&effect.outcome, Some(EffectOutcome::State { tag: actual }) if actual.0 == tag)
+        }));
+    }
     Ok(())
 }
 
@@ -333,10 +352,40 @@ fn check_norma(engine: &Engine<'_>) -> Result<()> {
         group(&mut input, &format!("norma.{id}"));
     }
     set_stat(&mut input, PreCombatCritRate, 0.75);
-    set_stat(&mut input, PreCombatSheerForce, 400.0);
+    let trace = evaluate(engine, &input)?;
+    close(owner(&trace, PreCombatAttack), 100.0 + 870.0);
+    input.buffs.custom_buffs.push(CustomBuff {
+        owner: Some(First),
+        control: BuffControl {
+            enabled: true,
+            stacks: 1,
+            ..Default::default()
+        },
+        effect: EffectSpec {
+            id: "direct_sheer_force".into(),
+            source_text_hash: String::new(),
+            evidence: EvidenceLevel::Consensus,
+            ignored_clauses: Vec::new(),
+            target_scope: TargetScope::SelfOnly,
+            stacking: StackingPolicy::Independent,
+            condition: Condition::Always,
+            payload: EffectPayload::StatMod {
+                stat: CombatDirectSheerForce,
+                amount: EffectAmount::Fixed(400.0),
+            },
+        },
+    });
     for (mindscape, stun) in [(0, 1.80), (1, 1.80), (2, 2.10)] {
         input.team.first.training.mindscape = mindscape;
         let trace = evaluate(engine, &input)?;
+        close(
+            trace.panels.pre_combat.agents[0].unwrap()[PreCombatSheerForce],
+            0.0,
+        );
+        close(
+            trace.panels.combat_before_conversion.agents[0].unwrap()[PreCombatSheerForce],
+            400.0,
+        );
         close(owner(&trace, PreCombatAttack), 100.0 + 500.0 + 870.0);
         close(owner(&trace, PreCombatCritDamage), 0.425);
         close(owner(&trace, PreCombatDazeBonus), 0.20);
