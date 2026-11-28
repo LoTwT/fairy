@@ -73,6 +73,7 @@ pub struct Event<'a> {
     pub element: Element,
     pub tags: &'a [SkillTag],
     pub target_stunned: bool,
+    pub target_hp_ratio: Option<f64>,
 }
 
 pub fn expand(
@@ -662,6 +663,12 @@ impl Contexts<'_> {
                         .is_some_and(|owner| states.contains(&(owner, tag)))
             }
             Condition::TargetStunned => self.event.target_stunned,
+            Condition::TargetHpAtLeast(minimum) => {
+                self.event.target_hp_ratio.is_some_and(|hp| hp >= *minimum)
+            }
+            Condition::TargetHpBelow(maximum) => {
+                self.event.target_hp_ratio.is_some_and(|hp| hp < *maximum)
+            }
             Condition::SkillHasTag(tag) => self.event.tags.contains(tag),
             Condition::SkillIs(id) => self.event.skill == id,
             Condition::DamageTypeIs(kind) => self.event.damage_type == *kind,

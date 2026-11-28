@@ -302,8 +302,119 @@ fn check_damage_paths(engine: &Engine<'_>) -> Result<()> {
     Ok(())
 }
 
+fn check_overflow_conversion(engine: &Engine<'_>) -> Result<()> {
+    for (rank, ratio, cap) in [
+        (1, 0.48, 0.24),
+        (2, 0.56, 0.28),
+        (3, 0.64, 0.32),
+        (4, 0.72, 0.36),
+        (5, 0.80, 0.40),
+    ] {
+        let mut calc = input(wearer(1611, 13021, rank), None, Element::Electric);
+        calc.custom_skills[0].damage_type = DamageType::Sharpen;
+        for (crit_rate, expected) in [(0.99, 0.0), (1.25, 0.25 * ratio), (2.0, cap)] {
+            let AgentBuild::Panel(panel) = &mut calc.team.first.build else {
+                unreachable!()
+            };
+            panel.stats[PreCombatCritRate] = crit_rate;
+            let trace = engine.evaluate_combo(&calc)?;
+            close(
+                trace.hits[0].panels.combat_before_conversion.agents[0].unwrap()
+                    [PreCombatDamageBonus],
+                0.0,
+            );
+            close(final_stat(&trace, 0, PreCombatDamageBonus), expected);
+        }
+    }
+    Ok(())
+}
+
+fn check_ab_team_bonuses(engine: &Engine<'_>) -> Result<()> {
+    for (weapon, amount) in [(13113, 0.02), (13115, 0.025)] {
+        let mut calc = input(
+            wearer(1031, weapon, 1),
+            Some(wearer(1151, weapon, 1)),
+            Element::Ether,
+        );
+        for (slot, stacks) in [("first", 2), ("second", 4)] {
+            enable(
+                &mut calc,
+                &format!("{slot}/engine.{weapon}.team_attack.r1"),
+                Some(stacks),
+            );
+        }
+        let trace = engine.evaluate_combo(&calc)?;
+        for slot in [0, 1] {
+            close(
+                final_stat(&trace, slot, PreCombatAttack),
+                100.0 * (1.0 + 4.0 * amount),
+            );
+        }
+    }
+    for (weapon, group, rank) in [(13103, "hit", 1), (12005, "team", 5)] {
+        let mut calc = input(
+            wearer(1031, weapon, rank),
+            Some(wearer(1151, weapon, rank)),
+            Element::Ether,
+        );
+        for slot in ["first", "second"] {
+            calc.buffs
+                .groups
+                .insert(format!("{slot}/engine.{weapon}.{group}"), true);
+        }
+        let trace = engine.evaluate_combo(&calc)?;
+        for slot in [0, 1] {
+            if weapon == 13103 {
+                close(final_stat(&trace, slot, PreCombatDamageBonus), 0.15);
+                close(final_stat(&trace, slot, PreCombatEnergyRegen), 0.5);
+            } else {
+                close(final_stat(&trace, slot, PreCombatAnomalyMastery), 16.0);
+                close(final_stat(&trace, slot, PreCombatAnomalyProficiency), 116.0);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_rupture_stacks_and_hp_thresholds(engine: &Engine<'_>) -> Result<()> {
+    let mut calc = input(wearer(1371, 13019, 5), None, Element::AuricInk);
+    calc.custom_skills[0].damage_type = DamageType::Sheer;
+    for (stacks, crit) in [(2, 0.0), (3, 0.104)] {
+        enable(&mut calc, "first/engine.13019.damage.r5", Some(stacks));
+        let trace = engine.evaluate_combo(&calc)?;
+        close(
+            final_stat(&trace, 0, PreCombatDamageBonus),
+            f64::from(stacks) * 0.064,
+        );
+        close(final_stat(&trace, 0, PreCombatCritRate), crit);
+    }
+    calc.team.first.engine.as_mut().unwrap().engine = EntityId(13014);
+    calc.buffs.entries.clear();
+    enable(&mut calc, "first/engine.13014.sheer_force.r5", Some(3));
+    close(
+        engine.evaluate_combo(&calc)?.hits[0].segments[0].zones.base,
+        100.0 + 3.0 * 128.0,
+    );
+
+    let mut calc = input(wearer(1011, 13006, 1), None, Element::Electric);
+    for (hp, expected) in [
+        (None, 0.0),
+        (Some(0.499), 0.0),
+        (Some(0.5), 0.10),
+        (Some(0.749), 0.10),
+        (Some(0.75), 0.20),
+    ] {
+        calc.combo.hits[0].context.target_hp_ratio = hp;
+        close(
+            final_stat(&engine.evaluate_combo(&calc)?, 0, PreCombatDazeBonus),
+            expected,
+        );
+    }
+    Ok(())
+}
+
 #[test]
-fn signed_s_engines_route_bonuses_to_matching_wearers_and_events() -> Result<()> {
+fn signed_w_engines_route_bonuses_to_matching_wearers_and_events() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let snapshots = root.join("data/raw/nanoka");
     if !snapshots.join("3.3").try_exists()? {
@@ -321,5 +432,8 @@ fn signed_s_engines_route_bonuses_to_matching_wearers_and_events() -> Result<()>
     check_damage_element_buckets(&engine)?;
     check_wearer_availability(&engine)?;
     check_team_bonuses(&engine)?;
-    check_damage_paths(&engine)
+    check_damage_paths(&engine)?;
+    check_overflow_conversion(&engine)?;
+    check_ab_team_bonuses(&engine)?;
+    check_rupture_stacks_and_hp_thresholds(&engine)
 }

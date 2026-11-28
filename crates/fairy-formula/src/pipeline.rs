@@ -428,6 +428,11 @@ impl Prepared<'_> {
             .unwrap_or(attack.skill.element);
         let distance = attack.combo.context.distance_multiplier.unwrap_or(1.0);
         ensure!((0.0..=1.0).contains(&distance), "距离衰减比例无效");
+        let target_hp_ratio = attack.combo.context.target_hp_ratio;
+        ensure!(
+            target_hp_ratio.is_none_or(|hp| (0.0..=1.0).contains(&hp)),
+            "目标生命值比例无效"
+        );
         let event = Event {
             skill: &attack.skill.id,
             attribution: attack.attribution,
@@ -435,6 +440,7 @@ impl Prepared<'_> {
             element,
             tags: &attack.skill.tags,
             target_stunned: attack.combo.target_stunned,
+            target_hp_ratio,
         };
         let mut resolution = effects::resolve(
             &self.party,

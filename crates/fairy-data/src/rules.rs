@@ -10,7 +10,8 @@ use fairy_formula::{
     pipeline,
 };
 use fairy_schema::{
-    BoundSkill, EffectPayload, EvidenceLevel, RuleCatalog, RuleSource, SourceLocation,
+    BoundEffect, BoundSkill, Condition, EffectAmount, EffectPayload, EvidenceLevel, RuleCatalog,
+    RuleSource, SourceLocation, StackingPolicy,
 };
 use serde_json::Value;
 
@@ -75,6 +76,7 @@ pub(crate) fn audit_catalog(
     registry: &CustomRuleRegistry,
 ) -> Result<Audit> {
     check_effect_ids(&catalog)?;
+    check_stack_dependencies(&catalog)?;
     let mut pending = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for skill in &catalog.skills {
@@ -154,6 +156,97 @@ fn share_agent_slot(left: &RuleSource, right: &RuleSource) -> bool {
         }
         _ => false,
     }
+}
+
+fn check_stack_dependencies(catalog: &RuleCatalog) -> Result<()> {
+    for bound in &catalog.effects {
+        let check = |id: &str| -> Result<()> {
+            let target = catalog
+                .effects
+                .iter()
+                .find(|target| {
+                    target.effect.id == id
+                        && same_stack_source(&bound.source, &target.source)
+                        && overlapping_unlocks(bound, target)
+                })
+                .with_context(|| {
+                    format!(
+                        "{} 引用了同来源可共存档位中不存在的叠层条目 {id}",
+                        bound.effect.id
+                    )
+                })?;
+            ensure!(
+                matches!(target.effect.stacking, StackingPolicy::Stacks { .. }),
+                "{} 引用的条目 {id} 必须使用 Stacks",
+                bound.effect.id
+            );
+            Ok(())
+        };
+        match &bound.effect.payload {
+            EffectPayload::StatMod { amount, .. }
+            | EffectPayload::SpecialMultiplier { amount, .. }
+            | EffectPayload::ElementalBuildupResistanceReduction { amount } => {
+                if let EffectAmount::SourceStacks { id, .. } = amount {
+                    check(id)?;
+                }
+            }
+            _ => {}
+        }
+        check_condition_stacks(&bound.effect.condition, &check)?;
+    }
+    Ok(())
+}
+
+fn check_condition_stacks(
+    condition: &Condition,
+    check: &impl Fn(&str) -> Result<()>,
+) -> Result<()> {
+    match condition {
+        Condition::SourceEntryStacksAtLeast { id, .. } => check(id)?,
+        Condition::And(conditions) | Condition::Or(conditions) => {
+            for child in conditions {
+                check_condition_stacks(child, check)?;
+            }
+        }
+        Condition::Not(child) => check_condition_stacks(child, check)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+fn same_stack_source(left: &RuleSource, right: &RuleSource) -> bool {
+    match (left, right) {
+        (RuleSource::DriveDisc { id: left, .. }, RuleSource::DriveDisc { id: right, .. }) => {
+            left == right
+        }
+        (
+            RuleSource::Field {
+                preset: left,
+                stage: a,
+            },
+            RuleSource::Field {
+                preset: right,
+                stage: b,
+            },
+        ) => left == right && (a.is_none() || b.is_none() || a == b),
+        _ => left == right,
+    }
+}
+
+fn overlapping_unlocks(left: &BoundEffect, right: &BoundEffect) -> bool {
+    let left = &left.unlock;
+    let right = &right.unlock;
+    let overlaps = |a_min: Option<u8>, a_max: Option<u8>, b_min: Option<u8>, b_max: Option<u8>| {
+        a_min.unwrap_or(0).max(b_min.unwrap_or(0))
+            <= a_max.unwrap_or(u8::MAX).min(b_max.unwrap_or(u8::MAX))
+    };
+    overlaps(left.core_min, left.core_max, right.core_min, right.core_max)
+        && overlaps(
+            left.refinement_min,
+            left.refinement_max,
+            right.refinement_min,
+            right.refinement_max,
+        )
 }
 
 fn needs_evidence(level: EvidenceLevel) -> bool {
@@ -322,6 +415,121 @@ pub fn damage_types(catalog: &RuleCatalog) -> BTreeSet<String> {
 mod tests {
     use super::*;
     use fairy_schema::*;
+
+    #[test]
+    fn audit_requires_stack_references_to_resolve_within_the_source_and_unlocks() -> Result<()> {
+        let snapshots = tempfile::tempdir()?;
+        let directory = nanoka::test_support::minimal_snapshot(
+            snapshots.path(),
+            br#"{"id":1,"desc":"stack text"}"#,
+        )?;
+        let snapshot = nanoka::seal(snapshots.path(), "3.3")?;
+        let registry = CustomRuleRegistry::standard();
+        let create = |id: &str, stacking, amount, condition| BoundEffect {
+            source: RuleSource::Agent { id: EntityId(1) },
+            text: SourceLocation {
+                path: "zh/character/1.json".into(),
+                pointer: "/desc".into(),
+            },
+            group: "stacks".into(),
+            label: id.into(),
+            defaults: BuffControl::default(),
+            unlock: RuleUnlock::default(),
+            effect: EffectSpec {
+                id: id.into(),
+                source_text_hash: nanoka::sha256(b"stack text"),
+                evidence: EvidenceLevel::Consensus,
+                ignored_clauses: Vec::new(),
+                condition,
+                target_scope: TargetScope::SelfOnly,
+                stacking,
+                payload: EffectPayload::StatMod {
+                    stat: StatKey::CombatDirectAttack,
+                    amount,
+                },
+            },
+        };
+        let mut counter = create(
+            "counter",
+            StackingPolicy::Stacks {
+                maximum: 3,
+                unique_key: None,
+            },
+            EffectAmount::Fixed(0.1),
+            Condition::Always,
+        );
+        counter.unlock.core_min = Some(1);
+        counter.unlock.core_max = Some(3);
+        counter.unlock.refinement_max = Some(3);
+        let audit = |counter: BoundEffect, reader: BoundEffect| {
+            audit_catalog(
+                RuleCatalog {
+                    version: "3.3".into(),
+                    effects: vec![counter, reader],
+                    skills: Vec::new(),
+                },
+                &mut Sources::new(&directory, &snapshot),
+                &registry,
+            )
+        };
+        for in_condition in [false, true] {
+            let create_reader = |id: &str| {
+                let (amount, condition) = if in_condition {
+                    (
+                        EffectAmount::Fixed(0.2),
+                        Condition::And(vec![Condition::Not(Box::new(Condition::Or(vec![
+                            Condition::SourceEntryStacksAtLeast {
+                                id: id.into(),
+                                minimum: 2,
+                            },
+                        ])))]),
+                    )
+                } else {
+                    (
+                        EffectAmount::SourceStacks {
+                            id: id.into(),
+                            per_stack: 0.1,
+                        },
+                        Condition::Always,
+                    )
+                };
+                let mut reader = create("reader", StackingPolicy::Independent, amount, condition);
+                reader.unlock.core_min = Some(3);
+                reader.unlock.refinement_min = Some(3);
+                reader
+            };
+            let reader = create_reader("counter");
+            audit(counter.clone(), reader.clone())?;
+            let mut wrong_source = counter.clone();
+            wrong_source.source = RuleSource::Agent { id: EntityId(2) };
+            let mut wrong_core = counter.clone();
+            wrong_core.unlock.core_max = Some(2);
+            let mut wrong_refinement = counter.clone();
+            wrong_refinement.unlock.refinement_max = Some(2);
+            for (counter, reader) in [
+                (counter.clone(), create_reader("unknown")),
+                (wrong_source, reader.clone()),
+                (wrong_core, reader.clone()),
+                (wrong_refinement, reader.clone()),
+            ] {
+                let error = audit(counter, reader)
+                    .err()
+                    .context("expected missing stack target")?;
+                assert!(
+                    error
+                        .to_string()
+                        .contains("同来源可共存档位中不存在的叠层条目")
+                );
+            }
+            let mut independent = counter.clone();
+            independent.effect.stacking = StackingPolicy::Independent;
+            let error = audit(independent, reader)
+                .err()
+                .context("expected a Stacks target")?;
+            assert!(error.to_string().contains("必须使用 Stacks"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn audit_rejects_drift_missing_trigger_and_cross_source_id_collision() -> Result<()> {

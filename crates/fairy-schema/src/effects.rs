@@ -204,6 +204,8 @@ pub enum Condition {
     Not(Box<Condition>),
     HasTag(StateTag),
     TargetStunned,
+    TargetHpAtLeast(f64),
+    TargetHpBelow(f64),
     SkillHasTag(SkillTag),
     SkillIs(EntityId),
     DamageTypeIs(DamageType),

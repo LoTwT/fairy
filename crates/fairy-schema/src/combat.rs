@@ -58,6 +58,8 @@ pub struct HitContext {
     pub radiance_samples: Vec<RadianceSample>,
     pub turbulence_coefficients: Option<TurbulenceCoefficients>,
     pub distance_multiplier: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_hp_ratio: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
