@@ -12853,7 +12853,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13003,7 +13005,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13153,7 +13157,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13303,7 +13309,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13453,7 +13461,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13603,7 +13613,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -13753,7 +13765,9 @@
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.wellspring.hp",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -16147,6 +16161,70 @@
         }
       },
       "unlock": {}
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1451
+      },
+      "text": {
+        "path": "zh/character/1451.json",
+        "pointer": "/passive/level/1451501/desc/0"
+      },
+      "group": "lucia.spring.state",
+      "label": "卢西娅·涌泉状态",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "lucia.spring.state",
+        "source_text_hash": "856cf81ba1db18aa8f1c82fdbe90875f10307c8fb697e4645052cc8ef12cdf78",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c0"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c1"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c2"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c3"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c4"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c5"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c6"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "ether_veil.active"
+        }
+      }
     }
   ],
   "skills": []

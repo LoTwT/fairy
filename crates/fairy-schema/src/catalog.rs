@@ -70,6 +70,8 @@ pub struct AgentRecord {
     pub element: Element,
     pub special_element_description: Option<SourceText>,
     pub faction: String,
+    #[serde(default)]
+    pub has_parry_assist: bool,
     pub base_stats: StatSheet,
     pub growth_per_level: GrowthRate,
     pub promotions: BTreeMap<u8, Promotion>,

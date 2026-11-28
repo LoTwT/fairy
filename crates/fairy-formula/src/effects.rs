@@ -471,6 +471,7 @@ fn static_condition(
         Condition::OtherHasElement(value) => {
             team(true, &|record| element_matches(record.element, *value))
         }
+        Condition::OtherHasParryAssist => team(true, &|record| record.has_parry_assist),
         Condition::OtherHasFaction(value) => team(true, &|record| record.faction == *value),
         Condition::TeamSpecialtyCount { specialty, count } => {
             party
@@ -796,7 +797,8 @@ impl Contexts<'_> {
             Condition::SourceElementIs(_)
             | Condition::SourceAgentIs(_)
             | Condition::SourceSpecialtyIs(_)
-            | Condition::TeamFactionAtLeast { .. } => {
+            | Condition::TeamFactionAtLeast { .. }
+            | Condition::OtherHasParryAssist => {
                 static_condition(self.party, &candidate.entry.source, condition) == Some(true)
             }
             Condition::StatAtLeast {

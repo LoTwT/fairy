@@ -311,7 +311,7 @@ pub(crate) fn common_with_resistance_penetration(
         stats[PreCombatDamagePenalty]
     };
     Ok(Zones {
-        damage_bonus: (1.0 + stats[PreCombatDamageBonus] + element_bonus(hit.element, stats)
+        damage_bonus: (1.0 + both(PreCombatDamageBonus) + element_bonus(hit.element, stats)
             - damage_penalty)
             .clamp(0.0, hit.policy.general_damage_cap),
         defense,

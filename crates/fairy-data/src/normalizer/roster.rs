@@ -357,6 +357,11 @@ pub(super) fn agent(raw: RawAgent, cx: &mut DetailContext<'_>) -> Result<AgentRe
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let has_parry_assist = raw.skill.get("assist").is_some_and(|group| {
+        group.description.iter().any(|entry| {
+            matches!(entry, RawSkillEntry::Description { name, .. } if name.starts_with("招架支援："))
+        })
+    });
     let skill_groups = raw
         .skill
         .into_iter()
@@ -370,6 +375,7 @@ pub(super) fn agent(raw: RawAgent, cx: &mut DetailContext<'_>) -> Result<AgentRe
         element,
         special_element_description,
         faction: single(raw.camp, "阵营")?.1,
+        has_parry_assist,
         base_stats,
         growth_per_level,
         promotions: raw

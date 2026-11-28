@@ -163,6 +163,7 @@ fn agent(id: u64, element: Element) -> AgentRecord {
         element,
         special_element_description: None,
         faction: "test".into(),
+        has_parry_assist: false,
         base_stats: sheet(&[
             (PreCombatAttack, 100.0),
             (PreCombatHp, 1000.0),
@@ -378,6 +379,130 @@ fn convert(id: &str, from: StatKey, to: StatKey, stage: ReadStage, difference: b
 
 fn close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() < 1e-9, "{actual} != {expected}");
+}
+
+#[test]
+fn conversion_rejects_invalid_steps_and_scaled_cap_endpoints() {
+    let registry = CustomRuleRegistry::standard();
+    let template = convert(
+        "step",
+        PreCombatHp,
+        CombatDirectAttack,
+        ReadStage::PreCombat,
+        false,
+    );
+    for step in [-1.0, 0.0, f64::NAN] {
+        let mut effect = template.clone();
+        if let EffectPayload::StatConvert { step_size, .. } = &mut effect.payload {
+            *step_size = Some(step);
+        }
+        assert!(crate::effects::validate_effect(&effect, &registry).is_err());
+    }
+    for (base, per_level) in [(-2.0, 1.0), (15.0, -1.0)] {
+        let mut effect = template.clone();
+        if let EffectPayload::StatConvert { scaling, .. } = &mut effect.payload {
+            *scaling = Some(StatConvertScaling {
+                absolute_cap: Some(SkillLevelLinear {
+                    group: "special".into(),
+                    base,
+                    per_level,
+                }),
+                ..Default::default()
+            });
+        }
+        let error = crate::effects::validate_effect(&effect, &registry).unwrap_err();
+        assert!(error.to_string().contains("缩放上限须为非负值"));
+    }
+}
+
+#[test]
+fn skill_scaling_rejects_levels_outside_one_through_sixteen() {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    add(
+        &mut input,
+        First,
+        effect(
+            "skill-scaling",
+            EffectPayload::StatMod {
+                stat: CombatDirectAttack,
+                amount: EffectAmount::SkillLevelLinear(SkillLevelLinear {
+                    group: "special".into(),
+                    base: 0.0,
+                    per_level: 1.0,
+                }),
+            },
+            TargetScope::SelfOnly,
+        ),
+    );
+    for level in [0, 17] {
+        input
+            .team
+            .first
+            .training
+            .skill_levels
+            .insert("special".into(), level);
+        let error = engine.evaluate_fast(&input).unwrap_err();
+        assert!(format!("{error:#}").contains("技能等级超出 1 至 16"));
+    }
+}
+
+#[test]
+fn recipient_level_requires_an_agent_target() -> Result<()> {
+    use crate::effects::{self, Event};
+
+    let (catalog, input, _) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let mut rule = effect(
+        "recipient-level",
+        EffectPayload::StatMod {
+            stat: CombatDirectAttack,
+            amount: EffectAmount::BasePlusRecipientLevel {
+                base: 0.0,
+                per_level: 1.0,
+            },
+        },
+        TargetScope::Enemy,
+    );
+    let error = effects::validate_effect(&rule, &registry).unwrap_err();
+    assert!(error.to_string().contains("须作用于代理人"));
+
+    rule.target_scope = TargetScope::SelfOnly;
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let groups = [BuffGroup {
+        id: "bangboo".into(),
+        label: "Bangboo".into(),
+        default_enabled: true,
+        entries: vec![BuffEntry {
+            id: "bangboo/recipient-level".into(),
+            label: "Bangboo".into(),
+            source: EffectSource::Bangboo { id: EntityId(1) },
+            availability: Availability::Available,
+            defaults: control(1),
+            control: control(1),
+            effect: rule,
+        }],
+    }];
+    let hit = &input.combo.hits[0];
+    let event = Event {
+        skill: &hit.skill,
+        attribution: hit.attribution,
+        damage_type: DamageType::RegularDirect,
+        element: Element::Fire,
+        tags: &[],
+        target_stunned: false,
+        target_hp_ratio: None,
+    };
+    let error = effects::resolve(&party, &groups, event, &registry, false)
+        .err()
+        .expect("Bangboo recipient must be rejected");
+    assert!(format!("{error:#}").contains("受益代理人"));
+    Ok(())
 }
 
 #[test]

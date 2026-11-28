@@ -11,7 +11,7 @@ use fairy_formula::{
 };
 use fairy_schema::{
     BoundEffect, BoundSkill, Condition, EffectAmount, EffectPayload, EvidenceLevel, RuleCatalog,
-    RuleSource, RuleUnlock, SourceLocation, StackingPolicy,
+    RuleSource, RuleUnlock, SourceLocation, StackingPolicy, TargetScope,
 };
 use serde_json::Value;
 
@@ -76,6 +76,11 @@ pub(crate) fn audit_catalog(
     registry: &CustomRuleRegistry,
 ) -> Result<Audit> {
     check_effect_ids(&catalog)?;
+    for bound in &catalog.effects {
+        validate_unlock(&bound.source, &bound.unlock)
+            .with_context(|| format!("效果 {}", bound.effect.id))?;
+        validate_effect_source(bound).with_context(|| format!("效果 {}", bound.effect.id))?;
+    }
     check_effect_dependencies(&catalog)?;
     let mut pending = BTreeSet::new();
     let mut ids = BTreeSet::new();
@@ -125,6 +130,94 @@ pub(crate) fn audit_catalog(
         }
     }
     Ok(Audit { catalog, pending })
+}
+
+fn validate_unlock(source: &RuleSource, unlock: &RuleUnlock) -> Result<()> {
+    use RuleSource::{Agent, Bangboo, WEngine};
+    for (label, min, max, first, last, allowed) in [
+        (
+            "核心技",
+            unlock.core_min,
+            unlock.core_max,
+            0,
+            6,
+            matches!(source, Agent { .. }),
+        ),
+        (
+            "影画",
+            unlock.mindscape_min,
+            unlock.mindscape_max,
+            0,
+            6,
+            matches!(source, Agent { .. }),
+        ),
+        (
+            "潜能",
+            unlock.potential_min,
+            unlock.potential_max,
+            0,
+            5,
+            matches!(source, Agent { .. }),
+        ),
+        (
+            "精炼",
+            unlock.refinement_min,
+            unlock.refinement_max,
+            1,
+            5,
+            matches!(source, WEngine { .. } | Bangboo { .. }),
+        ),
+        (
+            "邦布主动技",
+            unlock.bangboo_skill_level_min,
+            unlock.bangboo_skill_level_max,
+            1,
+            10,
+            matches!(source, Bangboo { .. }),
+        ),
+    ] {
+        ensure!(
+            allowed || (min.is_none() && max.is_none()),
+            "此来源不能设置{label}档位"
+        );
+        let min = min.unwrap_or(first);
+        let max = max.unwrap_or(last);
+        ensure!(
+            first <= min && min <= max && max <= last,
+            "{label}档位超出范围或下限大于上限"
+        );
+    }
+    if matches!(source, Bangboo { .. }) {
+        ensure!(
+            overlapping_bangboo_skill_levels(unlock, unlock),
+            "邦布主动技档位在指定精炼范围内不可达"
+        );
+    }
+    Ok(())
+}
+
+fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
+    let effect = &bound.effect;
+    let amount = match &effect.payload {
+        EffectPayload::StatMod { amount, .. }
+        | EffectPayload::SpecialMultiplier { amount, .. }
+        | EffectPayload::ElementalBuildupResistanceReduction { amount } => Some(amount),
+        _ => None,
+    };
+    ensure!(
+        !(matches!(bound.source, RuleSource::Bangboo { .. })
+            && effect.target_scope == TargetScope::SelfOnly
+            && matches!(amount, Some(EffectAmount::BasePlusRecipientLevel { .. }))),
+        "按受益代理人等级结算的效果不能以邦布自身为目标"
+    );
+    let uses_skill_level = matches!(amount, Some(EffectAmount::SkillLevelLinear(_)))
+        || matches!(&effect.payload, EffectPayload::StatConvert { scaling: Some(scaling), .. }
+            if scaling.ratio.is_some() || scaling.offset_per_level.is_some() || scaling.absolute_cap.is_some());
+    ensure!(
+        !uses_skill_level || matches!(bound.source, RuleSource::Agent { .. }),
+        "技能等级缩放须使用代理人规则来源"
+    );
+    Ok(())
 }
 
 fn check_effect_ids(catalog: &RuleCatalog) -> Result<()> {
@@ -463,6 +556,157 @@ mod tests {
     use fairy_schema::*;
 
     #[test]
+    fn unlocks_must_match_source_bounds_and_reachable_bangboo_training() -> Result<()> {
+        let agent = RuleSource::Agent { id: EntityId(1) };
+        let engine = RuleSource::WEngine { id: EntityId(1) };
+        let disc = RuleSource::DriveDisc {
+            id: EntityId(1),
+            pieces: 2,
+        };
+        let bangboo = RuleSource::Bangboo { id: EntityId(1) };
+        let parse = |json: &str| serde_json::from_str::<RuleUnlock>(json);
+        for (source, json, diagnostic) in [
+            (&agent, r#"{"core_max":7}"#, "核心技"),
+            (&agent, r#"{"mindscape_min":4,"mindscape_max":3}"#, "影画"),
+            (&agent, r#"{"potential_min":6}"#, "潜能"),
+            (&engine, r#"{"refinement_min":0}"#, "精炼"),
+            (&engine, r#"{"refinement_max":6}"#, "精炼"),
+            (&bangboo, r#"{"bangboo_skill_level_min":0}"#, "邦布主动技"),
+            (&bangboo, r#"{"bangboo_skill_level_max":11}"#, "邦布主动技"),
+            (
+                &bangboo,
+                r#"{"refinement_max":1,"bangboo_skill_level_min":7}"#,
+                "不可达",
+            ),
+            (
+                &bangboo,
+                r#"{"refinement_min":5,"bangboo_skill_level_max":4}"#,
+                "不可达",
+            ),
+            (&agent, r#"{"refinement_min":1}"#, "不能设置精炼"),
+            (
+                &agent,
+                r#"{"bangboo_skill_level_min":1}"#,
+                "不能设置邦布主动技",
+            ),
+            (
+                &engine,
+                r#"{"bangboo_skill_level_min":1}"#,
+                "不能设置邦布主动技",
+            ),
+            (
+                &disc,
+                r#"{"bangboo_skill_level_min":1}"#,
+                "不能设置邦布主动技",
+            ),
+            (&bangboo, r#"{"core_max":0}"#, "不能设置核心技"),
+            (&bangboo, r#"{"mindscape_max":0}"#, "不能设置影画"),
+            (&bangboo, r#"{"potential_max":0}"#, "不能设置潜能"),
+        ] {
+            let error = validate_unlock(source, &parse(json)?).unwrap_err();
+            assert!(
+                error.to_string().contains(diagnostic),
+                "{source:?} {json}: {error}"
+            );
+        }
+        for (source, json) in [
+            (
+                &agent,
+                r#"{"mindscape_max":0,"core_max":0,"potential_max":0}"#,
+            ),
+            (&engine, r#"{"refinement_min":5,"refinement_max":5}"#),
+            (
+                &bangboo,
+                r#"{"refinement_min":5,"bangboo_skill_level_min":10}"#,
+            ),
+            (
+                &bangboo,
+                r#"{"refinement_max":1,"bangboo_skill_level_min":6}"#,
+            ),
+        ] {
+            validate_unlock(source, &parse(json)?)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn audit_rejects_scaling_with_wrong_source_or_recipient() {
+        let id = EntityId(1);
+        let linear = SkillLevelLinear {
+            group: "special".into(),
+            base: 0.0,
+            per_level: 1.0,
+        };
+        let stat = |amount| EffectPayload::StatMod {
+            stat: StatKey::CombatDirectAttack,
+            amount,
+        };
+        let mut bound = BoundEffect {
+            source: RuleSource::Bangboo { id: id.clone() },
+            text: SourceLocation {
+                path: String::new(),
+                pointer: String::new(),
+            },
+            group: "scaling".into(),
+            label: "scaling".into(),
+            defaults: BuffControl::default(),
+            unlock: RuleUnlock::default(),
+            effect: EffectSpec {
+                id: "scaling".into(),
+                source_text_hash: String::new(),
+                evidence: EvidenceLevel::Consensus,
+                ignored_clauses: Vec::new(),
+                target_scope: TargetScope::SelfOnly,
+                stacking: StackingPolicy::Independent,
+                condition: Condition::Always,
+                payload: stat(EffectAmount::BasePlusRecipientLevel {
+                    base: 0.0,
+                    per_level: 1.0,
+                }),
+            },
+        };
+        assert!(
+            validate_effect_source(&bound)
+                .unwrap_err()
+                .to_string()
+                .contains("邦布自身")
+        );
+        bound.effect.target_scope = TargetScope::Team;
+        assert!(validate_effect_source(&bound).is_ok());
+        bound.effect.payload = stat(EffectAmount::SkillLevelLinear(linear.clone()));
+        assert!(
+            validate_effect_source(&bound)
+                .unwrap_err()
+                .to_string()
+                .contains("代理人规则来源")
+        );
+        bound.source = RuleSource::WEngine { id: id.clone() };
+        bound.effect.payload = EffectPayload::StatConvert {
+            from_owner: StatOwner::Source,
+            from: StatKey::PreCombatAttack,
+            from_stage: ReadStage::PreCombat,
+            to: StatKey::CombatDirectAttack,
+            threshold: 0.0,
+            ratio: 1.0,
+            absolute_cap: None,
+            scaling: Some(StatConvertScaling {
+                offset_per_level: Some(linear),
+                ..Default::default()
+            }),
+            step_size: None,
+            subtract_pre_combat: false,
+        };
+        assert!(
+            validate_effect_source(&bound)
+                .unwrap_err()
+                .to_string()
+                .contains("代理人规则来源")
+        );
+        bound.source = RuleSource::Agent { id };
+        assert!(validate_effect_source(&bound).is_ok());
+    }
+
+    #[test]
     fn audit_requires_stack_references_to_resolve_within_the_source_and_unlocks() -> Result<()> {
         let snapshots = tempfile::tempdir()?;
         let directory = nanoka::test_support::minimal_snapshot(
@@ -508,7 +752,6 @@ mod tests {
         counter.unlock.core_max = Some(3);
         counter.unlock.mindscape_max = Some(3);
         counter.unlock.potential_max = Some(3);
-        counter.unlock.refinement_max = Some(3);
         let audit = |counter: BoundEffect, reader: BoundEffect| {
             audit_catalog(
                 RuleCatalog {
@@ -545,7 +788,6 @@ mod tests {
                 reader.unlock.core_min = Some(3);
                 reader.unlock.mindscape_min = Some(3);
                 reader.unlock.potential_min = Some(3);
-                reader.unlock.refinement_min = Some(3);
                 reader
             };
             let reader = create_reader("counter");
@@ -554,8 +796,6 @@ mod tests {
             wrong_source.source = RuleSource::Agent { id: EntityId(2) };
             let mut wrong_core = counter.clone();
             wrong_core.unlock.core_max = Some(2);
-            let mut wrong_refinement = counter.clone();
-            wrong_refinement.unlock.refinement_max = Some(2);
             let mut wrong_mindscape = counter.clone();
             wrong_mindscape.unlock.mindscape_max = Some(2);
             let mut wrong_potential = counter.clone();
@@ -564,7 +804,6 @@ mod tests {
                 (counter.clone(), create_reader("unknown")),
                 (wrong_source, reader.clone()),
                 (wrong_core, reader.clone()),
-                (wrong_refinement, reader.clone()),
                 (wrong_mindscape, reader.clone()),
                 (wrong_potential, reader.clone()),
             ] {

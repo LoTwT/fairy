@@ -231,6 +231,7 @@ pub enum Condition {
     OtherHasFaction(String),
     OtherHasSpecialty(Specialty),
     OtherHasElement(Element),
+    OtherHasParryAssist,
     TeamSpecialtyCount {
         specialty: Specialty,
         count: u8,
