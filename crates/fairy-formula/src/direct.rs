@@ -175,6 +175,7 @@ impl Zones {
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     pub skip_defense: bool,
+    pub veil_vulnerability_bonus_cap: Option<f64>,
     pub anomaly_trigger_defense_ignore: f64,
     pub anomaly_trigger_resistance_penetration: f64,
     pub allow_anomaly_crit: bool,
@@ -192,6 +193,7 @@ impl Default for Rules {
     fn default() -> Self {
         Self {
             skip_defense: false,
+            veil_vulnerability_bonus_cap: None,
             anomaly_trigger_defense_ignore: 0.0,
             anomaly_trigger_resistance_penetration: 0.0,
             allow_anomaly_crit: false,
@@ -283,7 +285,12 @@ pub(crate) fn common_with_resistance_penetration(
             enemy.direct_damage_taken,
         )
     };
-    let stun = if hit.stunned {
+    let stun = if let Some(cap) = hit.rules.veil_vulnerability_bonus_cap {
+        let enemy_stun_bonus = enemy.stunned_multiplier - 1.0
+            + target[PreCombatGlobalStunVulnerability]
+            + target[PreCombatStunnedVulnerability];
+        1.0 + enemy_stun_bonus.clamp(0.0, cap)
+    } else if hit.stunned {
         bounded(
             enemy.stunned_multiplier
                 + both(PreCombatGlobalStunVulnerability)

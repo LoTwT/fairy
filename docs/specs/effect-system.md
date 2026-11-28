@@ -15,6 +15,7 @@
 | 原语                                  | 含义                                                                   |
 | ------------------------------------- | ---------------------------------------------------------------------- |
 | `StatMod`                             | 给带阶段的属性加入固定值或按参数、层数、受益代理人等级计算的值         |
+| `EnergyGainBonus`                     | 在效果追踪中记录能量获得效率的加算值，静态组合不推进能量余额           |
 | `ElementalBuildupResistanceReduction` | 按显式元素或来源代理人的抗性属性桶降低异常积蓄抗性。敌方规则作用于所有命中该桶的代理人，自身规则只影响本人的积蓄 |
 | `StatConvert`                         | 从指定实体和阶段读取来源属性，按阈值、比例及可选上限加到目标属性       |
 | `SpecialMultiplier`                   | 改变指定独立乘区                                                       |
@@ -58,6 +59,10 @@
 目标侧的受击穿透率和无视防御在当前命中加入防御区计算。目标侧异常积蓄值或效率提升与攻击方的对应加成共同进入积蓄效率区。元素过滤由规则的命中条件声明。
 
 `CombatDirectGlobalStunVulnerability` 在失衡前后都加到对应的失衡乘数。仅在失衡时享有的加成使用 `CombatDirectStunnedVulnerability`。带实际触发状态的规则仍由该状态的快照开关控制。
+
+`ReplaceStunWithVeilVulnerability` 用 `1 + clamp(敌方失衡易伤加成, 0, bonus_cap)` 覆盖当前直伤的失衡区。静态输入使用当前敌方失衡面板作为帷幕记录，取值包括目标侧全局及失衡专属易伤。
+
+帷幕主条目控制快照是否已开幕。伴生状态默认启用，通过 `SourceEntryEnabled` 绑定主条目。决裁与冷血各自授予全队 `ether_veil.active`。
 
 异放、乱流等事件可由不同代理人提供异常强度和触发结算。常规无视防御及抗性穿透使用强度提供者的面板。对触发者单独生效的无视防御和抗性穿透使用 `AnomalyTriggerDefenseIgnore` 和 `AnomalyTriggerResistancePenetration`，在当前事件加到对应乘区。
 

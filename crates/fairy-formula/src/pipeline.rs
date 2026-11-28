@@ -894,6 +894,15 @@ fn event_rules(
                 rule: PipelineRule::SkipDefense,
             } if applies(provider) || virtual_team => rules.skip_defense = true,
             EffectOutcome::Rule {
+                rule: PipelineRule::ReplaceStunWithVeilVulnerability { bonus_cap },
+            } if direct::is_direct(kind) && applies(owner) => {
+                rules.veil_vulnerability_bonus_cap = Some(
+                    rules
+                        .veil_vulnerability_bonus_cap
+                        .map_or(bonus_cap, |cap| cap.max(bonus_cap)),
+                );
+            }
+            EffectOutcome::Rule {
                 rule: PipelineRule::SelfRadiance,
             } if applies(owner) => rules.self_radiance = true,
             EffectOutcome::Multiplier { bucket, value } => {

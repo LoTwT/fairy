@@ -71,6 +71,9 @@ pub enum EffectOutcome {
         stat: StatKey,
         value: f64,
     },
+    EnergyGainBonus {
+        value: f64,
+    },
     Multiplier {
         bucket: MultiplierBucket,
         value: f64,
@@ -274,6 +277,7 @@ pub enum ReadStage {
 #[serde(rename_all = "snake_case", tag = "kind", content = "value")]
 pub enum EffectPayload {
     Informational,
+    EnergyGainBonus(f64),
     StatMod {
         stat: StatKey,
         amount: EffectAmount,
@@ -355,6 +359,7 @@ pub enum MultiplierBucket {
 #[serde(rename_all = "snake_case")]
 pub enum PipelineRule {
     SkipDefense,
+    ReplaceStunWithVeilVulnerability { bonus_cap: f64 },
     AnomalyTriggerDefenseIgnore(f64),
     AnomalyTriggerResistancePenetration(f64),
     AllowAnomalyCrit,

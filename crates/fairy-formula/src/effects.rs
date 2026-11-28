@@ -580,6 +580,17 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
         EffectPayload::TriggeredDamage { repetitions, .. } => {
             ensure!(*repetitions > 0, "附带伤害次数必须大于 0")
         }
+        EffectPayload::EnergyGainBonus(value) => {
+            ensure!(value.is_finite(), "能量获得效率须为有限值")
+        }
+        EffectPayload::PipelineRule(PipelineRule::ReplaceStunWithVeilVulnerability {
+            bonus_cap,
+        }) => {
+            ensure!(
+                bonus_cap.is_finite() && *bonus_cap >= 0.0,
+                "帷幕易伤上限须为有限非负值"
+            );
+        }
         EffectPayload::PipelineRule(
             PipelineRule::AnomalyTriggerDefenseIgnore(value)
             | PipelineRule::AnomalyTriggerResistancePenetration(value),
@@ -1083,6 +1094,9 @@ fn compute<'a>(
         let entry = candidate.entry;
         let outcome = match &entry.effect.payload {
             EffectPayload::Informational => continue,
+            EffectPayload::EnergyGainBonus(value) => {
+                EffectOutcome::EnergyGainBonus { value: *value }
+            }
             EffectPayload::StatMod {
                 stat,
                 amount: value,
