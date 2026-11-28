@@ -68,7 +68,10 @@ pub(super) fn matched(entries: &[Reference], id: u64, name: &str) -> Vec<Referen
     let id = id.to_string();
     entries
         .iter()
-        .filter(|entry| entry.id.as_deref() == Some(&id) || entry.name.as_deref() == Some(name))
+        .filter(|entry| {
+            entry.id.as_deref() == Some(&id)
+                || entry.name.as_deref().map(str::trim) == Some(name.trim())
+        })
         .cloned()
         .collect()
 }

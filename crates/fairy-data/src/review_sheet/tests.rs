@@ -117,7 +117,7 @@ fn optional_local_reference_matches_id_or_name_without_altering_coverage() -> Re
         &reference,
         serde_json::to_vec(&json!({"driveDiscs": [
             {"id": 2, "name": "别名", "twoPieceNote": "按 ID 命中"},
-            {"id": "different", "name": "无规则", "fourPieceBuffs": {
+            {"id": "different", "name": " 无规则 ", "fourPieceBuffs": {
                 "effects": [{"stat": "example", "value": 20, "note": "按名称命中"}],
                 "unrelatedSecret": "opaque"
             }}

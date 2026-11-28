@@ -178,7 +178,7 @@ pub fn expand(
                 }
                 entry.control.parameters.extend(control.parameters.clone());
             }
-            if let StackingPolicy::Stacks { maximum } = entry.effect.stacking {
+            if let StackingPolicy::Stacks { maximum, .. } = entry.effect.stacking {
                 entry.control.stacks = entry.control.stacks.min(maximum);
             }
             ensure!(
@@ -200,7 +200,7 @@ pub fn expand(
 
 fn validate_stacks(id: &str, policy: &StackingPolicy, stacks: u16) -> Result<()> {
     match policy {
-        StackingPolicy::Stacks { maximum } => ensure!(
+        StackingPolicy::Stacks { maximum, .. } => ensure!(
             stacks <= *maximum,
             "增益 {id} 的层数 {stacks} 超过上限 {maximum}"
         ),
@@ -320,6 +320,11 @@ fn availability(
     source: &EffectSource,
     rule: &BoundEffect,
 ) -> Result<Availability> {
+    if matches!(rule.effect.payload, EffectPayload::Informational) {
+        return Ok(Availability::Unavailable {
+            reason: "只有签收记录，不参与输出计算".into(),
+        });
+    }
     if let Some(slot) = source_slot(source) {
         let agent = party.agent(slot)?;
         if matches!(source, EffectSource::WEngine { .. }) && !agent.engine_specialty_matches {
@@ -364,6 +369,10 @@ fn availability(
     Ok(evidence_availability(rule.effect.evidence))
 }
 
+fn source_agent<'a>(party: &'a Party<'_>, source: &EffectSource) -> Option<&'a AgentRecord> {
+    source_slot(source).and_then(|slot| party.agent(slot).ok().map(|agent| agent.record))
+}
+
 fn static_condition(
     party: &Party<'_>,
     source: &EffectSource,
@@ -394,6 +403,12 @@ fn static_condition(
             !is_or
         }
         Condition::Not(child) => !test(child)?,
+        Condition::SourceElementIs(value) => {
+            source_agent(party, source).is_some_and(|record| record.element == *value)
+        }
+        Condition::SourceSpecialtyIs(value) => {
+            source_agent(party, source).is_some_and(|record| record.specialty == *value)
+        }
         Condition::TeamHasSpecialty(value) => team(false, &|record| record.specialty == *value),
         Condition::TeamHasElement(value) => team(false, &|record| record.element == *value),
         Condition::TeamHasFaction(value) => team(false, &|record| record.faction == *value),
@@ -421,6 +436,14 @@ fn static_condition(
 pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Result<()> {
     ensure!(!effect.id.is_empty(), "效果 ID 不能为空");
     match &effect.payload {
+        EffectPayload::ElementalBuildupResistanceReduction { .. } => ensure!(
+            effect.target_scope == TargetScope::Enemy,
+            "按属性降低异常积蓄抗性须作用于敌人"
+        ),
+        EffectPayload::Informational => ensure!(
+            !effect.ignored_clauses.is_empty(),
+            "仅登记的规则须说明未建模的效果"
+        ),
         EffectPayload::Custom(id) => ensure!(registry.contains(id), "未知 CustomRuleId {}", id.0),
         EffectPayload::StatConvert {
             from_stage,
@@ -627,6 +650,9 @@ impl Contexts<'_> {
             Condition::SkillIs(id) => self.event.skill == id,
             Condition::DamageTypeIs(kind) => self.event.damage_type == *kind,
             Condition::ElementIs(element) => self.event.element == *element,
+            Condition::SourceElementIs(_) | Condition::SourceSpecialtyIs(_) => {
+                static_condition(self.party, &candidate.entry.source, condition) == Some(true)
+            }
             Condition::StatAtLeast {
                 owner,
                 stat,
@@ -700,7 +726,9 @@ fn inactive_reason(
     party: &Party<'_>,
 ) -> Option<InactiveReason> {
     let entry = candidate.entry;
-    if matches!(entry.availability, Availability::Unavailable { .. }) {
+    if matches!(entry.availability, Availability::Unavailable { .. })
+        || matches!(entry.effect.payload, EffectPayload::Informational)
+    {
         return Some(InactiveReason::Unavailable);
     }
     if !entry.control.enabled {
@@ -715,16 +743,51 @@ fn inactive_reason(
     .then_some(InactiveReason::IncludedInPanel)
 }
 
-fn arbitrate(candidates: &[Candidate<'_>], eligible: &[usize]) -> Vec<usize> {
+fn arbitrate(party: &Party<'_>, candidates: &[Candidate<'_>], eligible: &[usize]) -> Vec<usize> {
     let mut independent = Vec::new();
     let mut once = BTreeSet::new();
+    let mut once_per_element = BTreeSet::new();
     let mut exclusive = BTreeMap::new();
+    let mut stacked_winners = BTreeMap::new();
+    for &index in eligible {
+        let entry = candidates[index].entry;
+        if let StackingPolicy::Stacks {
+            unique_key: Some(key),
+            ..
+        } = &entry.effect.stacking
+        {
+            let winner = stacked_winners.entry(key).or_insert(entry);
+            if entry.control.stacks > winner.control.stacks {
+                *winner = entry;
+            }
+        }
+    }
     for &index in eligible {
         let candidate = candidates[index];
         match &candidate.entry.effect.stacking {
-            StackingPolicy::Independent | StackingPolicy::Stacks { .. } => independent.push(index),
+            StackingPolicy::Independent
+            | StackingPolicy::Stacks {
+                unique_key: None, ..
+            } => {
+                independent.push(index);
+            }
+            StackingPolicy::Stacks {
+                unique_key: Some(key),
+                ..
+            } => {
+                if stacked_winners[key].id == candidate.entry.id {
+                    independent.push(index);
+                }
+            }
             StackingPolicy::OncePerSource { key } => {
                 if once.insert((candidate.target, key, source_key(&candidate.entry.source))) {
+                    independent.push(index);
+                }
+            }
+            StackingPolicy::OncePerSourceElement { key } => {
+                let bucket = source_agent(party, &candidate.entry.source)
+                    .map(|agent| agent.element.damage_bonus_and_resistance_element());
+                if once_per_element.insert((candidate.target, key, bucket)) {
                     independent.push(index);
                 }
             }
@@ -838,6 +901,7 @@ fn compute<'a>(
         let candidate = candidates[index];
         let entry = candidate.entry;
         let outcome = match &entry.effect.payload {
+            EffectPayload::Informational => continue,
             EffectPayload::StatMod {
                 stat,
                 amount: value,
@@ -845,6 +909,14 @@ fn compute<'a>(
                 stat: *stat,
                 value: amount(value, entry)?,
             },
+            EffectPayload::ElementalBuildupResistanceReduction { amount: value } => {
+                let agent = source_agent(ctx.party, &entry.source)
+                    .context("按属性降低异常积蓄抗性需要代理人来源")?;
+                EffectOutcome::ElementalBuildupResistanceReduction {
+                    element: agent.element.damage_bonus_and_resistance_element(),
+                    value: amount(value, entry)?,
+                }
+            }
             EffectPayload::StatConvert {
                 from_owner,
                 from,
@@ -918,7 +990,8 @@ fn compute<'a>(
                 ensure!(value.is_finite(), "增益 {} 的数值非有限", entry.id);
                 deltas[panel::delta_index(candidate.target)][stat.panel_key()] += value;
             }
-            EffectOutcome::Multiplier { value, .. } => {
+            EffectOutcome::Multiplier { value, .. }
+            | EffectOutcome::ElementalBuildupResistanceReduction { value, .. } => {
                 ensure!(value.is_finite(), "增益 {} 的乘区非有限", entry.id)
             }
             _ => {}
@@ -960,7 +1033,7 @@ pub fn resolve<'a>(
     let empty_states = Blackboard::new();
     let mut selected = Vec::new();
     let mut signatures = BTreeSet::new();
-    let (pre_combat, combat, final_panels, active) = loop {
+    let (pre_combat, combat, final_panels, active, contenders) = loop {
         // Rebuild panels whenever a winner changes so displaced effects leave no stats or tags.
         let in_phase = |wanted| {
             let candidates = &candidates;
@@ -1025,7 +1098,7 @@ pub fn resolve<'a>(
                 contenders.push(index);
             }
         }
-        let winners = arbitrate(&candidates, &contenders);
+        let winners = arbitrate(party, &candidates, &contenders);
         if winners == selected {
             let (_, _, applied) = compute(direct.filter(is_custom), &candidates, &ctx, registry)?;
             active.extend(applied);
@@ -1038,6 +1111,7 @@ pub fn resolve<'a>(
                 combat,
                 panel::combat(&pre_combat, &combat_deltas),
                 active,
+                contenders,
             );
         }
         ensure!(
@@ -1049,7 +1123,8 @@ pub fn resolve<'a>(
     let trace = if keep_trace {
         candidates
             .iter()
-            .map(|candidate| {
+            .enumerate()
+            .map(|(index, candidate)| {
                 let outcome = active
                     .iter()
                     .find(|active| {
@@ -1058,7 +1133,15 @@ pub fn resolve<'a>(
                     .map(|active| active.outcome.clone());
                 let inactive_reason = outcome.is_none().then(|| {
                     inactive_reason(*candidate, phase(&candidate.entry.effect.payload), party)
-                        .unwrap_or(InactiveReason::ConditionOrStacking)
+                        .unwrap_or_else(|| {
+                            if contenders.binary_search(&index).is_ok()
+                                && selected.binary_search(&index).is_err()
+                            {
+                                InactiveReason::Deduplicated
+                            } else {
+                                InactiveReason::ConditionOrStacking
+                            }
+                        })
                 });
                 ResolvedEffect {
                     entry_id: candidate.entry.id.clone(),

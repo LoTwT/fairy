@@ -17,7 +17,14 @@ fn custom_initial_stacks_are_validated_even_if_overridden() -> Result<()> {
     for (policy, invalid, message) in [
         (StackingPolicy::Independent, 0, "不支持指定 0 层"),
         (StackingPolicy::Independent, 2, "不支持指定 2 层"),
-        (StackingPolicy::Stacks { maximum: 3 }, 4, "超过上限 3"),
+        (
+            StackingPolicy::Stacks {
+                maximum: 3,
+                unique_key: None,
+            },
+            4,
+            "超过上限 3",
+        ),
     ] {
         let mut entry = stat("invalid", CombatDirectAttack, 10.0, TargetScope::SelfOnly);
         entry.stacking = policy;
@@ -611,10 +618,67 @@ fn stacks_and_exclusivity_arbitrate_across_phases_and_remove_displaced_stats() -
 }
 
 #[test]
+fn unique_stacks_pick_one_source_across_panel_stages() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    for agent in std::iter::once(&mut input.team.first).chain(input.team.second.as_mut()) {
+        agent.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+            discs: Default::default(),
+        }));
+    }
+    let stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: Some("team".into()),
+    };
+    for (owner, id, key, stacks) in [
+        (First, "pre", PreCombatDamageBonus, 2),
+        (Second, "combat", CombatDirectDamageBonus, 3),
+    ] {
+        let mut effect = stat(id, key, 0.08, TargetScope::Team);
+        effect.stacking = stacking.clone();
+        input.buffs.custom_buffs.push(CustomBuff {
+            owner: Some(owner),
+            effect,
+            control: control(stacks),
+        });
+    }
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let delta = engine.evaluate_entry_toggle_delta(&input, "custom/combat")?;
+    for slot in [0, 1] {
+        let enabled = &delta.enabled.hits[0].panels;
+        close(
+            enabled.pre_combat.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.0,
+        );
+        close(
+            enabled.final_panels.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.24,
+        );
+        let disabled = &delta.disabled.hits[0].panels;
+        close(
+            disabled.pre_combat.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.16,
+        );
+        close(
+            disabled.final_panels.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.16,
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn explicit_stack_bounds_and_same_source_full_stack_condition() -> Result<()> {
     let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
     let mut producer = stat("stack", CombatDirectAttack, 10.0, TargetScope::SelfOnly);
-    producer.stacking = StackingPolicy::Stacks { maximum: 3 };
+    producer.stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: None,
+    };
     let mut consumer = stat("full", CombatDirectAttack, 50.0, TargetScope::SelfOnly);
     consumer.condition = Condition::SourceEntryStacksAtLeast {
         id: "stack".into(),

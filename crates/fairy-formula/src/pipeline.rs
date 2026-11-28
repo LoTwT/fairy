@@ -665,7 +665,22 @@ impl Prepared<'_> {
                     && (sample_element != Element::Physical
                         || matches!(owner.record.element, Element::Physical | Element::HonedEdge))
                 {
-                    direct::buildup(hit, segment.buildup) * distance
+                    let elemental_reduction = active_panels
+                        .active
+                        .iter()
+                        .filter_map(|effect| match effect.outcome {
+                            EffectOutcome::ElementalBuildupResistanceReduction {
+                                element,
+                                value,
+                            } if element == resistance_element => Some(value),
+                            _ => None,
+                        })
+                        .sum();
+                    direct::buildup_with_elemental_reduction(
+                        hit,
+                        segment.buildup,
+                        elemental_reduction,
+                    ) * distance
                 } else {
                     0.0
                 };

@@ -425,6 +425,14 @@ pub fn daze(hit: Hit<'_>, base: f64) -> f64 {
 }
 
 pub fn buildup(hit: Hit<'_>, base: f64) -> f64 {
+    buildup_with_elemental_reduction(hit, base, 0.0)
+}
+
+pub(crate) fn buildup_with_elemental_reduction(
+    hit: Hit<'_>,
+    base: f64,
+    elemental_resistance_reduction: f64,
+) -> f64 {
     use StatKey::*;
     let resistance = hit
         .enemy
@@ -433,7 +441,8 @@ pub fn buildup(hit: Hit<'_>, base: f64) -> f64 {
         .copied()
         .unwrap_or(0.0)
         + hit.enemy_stats[PreCombatAnomalyBuildupResistance]
-        - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction];
+        - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction]
+        - elemental_resistance_reduction;
     base * (hit.stats[PreCombatAnomalyMastery].floor() / 100.0).clamp(0.0, 3.0)
         * (1.0 + hit.stats[PreCombatAnomalyBuildupRate] + hit.stats[PreCombatAnomalyBuildup])
             .max(0.0)

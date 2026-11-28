@@ -57,11 +57,16 @@ pub enum InactiveReason {
     IncludedInPanel,
     NoStacks,
     ConditionOrStacking,
+    Deduplicated,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum EffectOutcome {
+    ElementalBuildupResistanceReduction {
+        element: Element,
+        value: f64,
+    },
     StatDelta {
         stat: StatKey,
         value: f64,
@@ -143,9 +148,21 @@ pub enum Availability {
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum StackingPolicy {
     Independent,
-    OncePerSource { key: String },
-    Exclusive { key: String, priority: i32 },
-    Stacks { maximum: u16 },
+    OncePerSource {
+        key: String,
+    },
+    OncePerSourceElement {
+        key: String,
+    },
+    Exclusive {
+        key: String,
+        priority: i32,
+    },
+    Stacks {
+        maximum: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unique_key: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -191,6 +208,8 @@ pub enum Condition {
     SkillIs(EntityId),
     DamageTypeIs(DamageType),
     ElementIs(Element),
+    SourceElementIs(Element),
+    SourceSpecialtyIs(Specialty),
     StatAtLeast {
         owner: StatOwner,
         stat: StatKey,
@@ -242,8 +261,12 @@ pub enum ReadStage {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", content = "value")]
 pub enum EffectPayload {
+    Informational,
     StatMod {
         stat: StatKey,
+        amount: EffectAmount,
+    },
+    ElementalBuildupResistanceReduction {
         amount: EffectAmount,
     },
     StatConvert {
