@@ -254,12 +254,12 @@ pub(crate) fn common_with_resistance_penetration(
         1.0
     } else {
         let level = defense_level_basis(hit.level)?;
-        let penetration = stats[PreCombatPenetrationRate].clamp(0.0, hit.policy.penetration_cap);
+        let penetration = both(PreCombatPenetrationRate).clamp(0.0, hit.policy.penetration_cap);
         let effective_defense = (target[PreCombatDefense]
             * (1.0 + target[PreCombatDefensePercent]
                 - both(PreCombatDefenseReduction)
-                - stats[PreCombatDefenseIgnore])
-                .max(0.0)
+                - both(PreCombatDefenseIgnore))
+            .max(0.0)
             * (1.0 - penetration)
             - stats[PreCombatPenetration])
             .max(0.0);
@@ -447,7 +447,11 @@ pub(crate) fn buildup_with_elemental_reduction(
         - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction]
         - elemental_resistance_reduction;
     base * (hit.stats[PreCombatAnomalyMastery].floor() / 100.0).clamp(0.0, 3.0)
-        * (1.0 + hit.stats[PreCombatAnomalyBuildupRate] + hit.stats[PreCombatAnomalyBuildup])
+        * (1.0
+            + hit.stats[PreCombatAnomalyBuildupRate]
+            + hit.stats[PreCombatAnomalyBuildup]
+            + hit.enemy_stats[PreCombatAnomalyBuildupRate]
+            + hit.enemy_stats[PreCombatAnomalyBuildup])
             .max(0.0)
         * (1.0 - resistance).max(0.0)
 }
