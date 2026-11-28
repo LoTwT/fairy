@@ -175,6 +175,8 @@ impl Zones {
 #[derive(Clone, Copy, Debug)]
 pub struct Rules {
     pub skip_defense: bool,
+    pub anomaly_trigger_defense_ignore: f64,
+    pub anomaly_trigger_resistance_penetration: f64,
     pub allow_anomaly_crit: bool,
     pub force_critical: bool,
     pub self_radiance: bool,
@@ -190,6 +192,8 @@ impl Default for Rules {
     fn default() -> Self {
         Self {
             skip_defense: false,
+            anomaly_trigger_defense_ignore: 0.0,
+            anomaly_trigger_resistance_penetration: 0.0,
             allow_anomaly_crit: false,
             force_critical: false,
             self_radiance: false,
@@ -258,8 +262,9 @@ pub(crate) fn common_with_resistance_penetration(
         let effective_defense = (target[PreCombatDefense]
             * (1.0 + target[PreCombatDefensePercent]
                 - both(PreCombatDefenseReduction)
-                - both(PreCombatDefenseIgnore))
-            .max(0.0)
+                - both(PreCombatDefenseIgnore)
+                - hit.rules.anomaly_trigger_defense_ignore)
+                .max(0.0)
             * (1.0 - penetration)
             - stats[PreCombatPenetration])
             .max(0.0);
@@ -319,6 +324,7 @@ pub(crate) fn common_with_resistance_penetration(
             1.0 - resistance - target[PreCombatDamageResistance]
                 + both(PreCombatResistanceReduction)
                 + stats[PreCombatResistancePenetration]
+                + hit.rules.anomaly_trigger_resistance_penetration
                 + extra_penetration,
             hit.policy.resistance_bounds,
         ),

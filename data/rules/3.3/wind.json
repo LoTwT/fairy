@@ -20,9 +20,9 @@
       "effect": {
         "id": "velina.damage_bonus",
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
-        "evidence": "consensus",
+        "evidence": "needs_verify",
         "ignored_clauses": [
-          "按核心初始档文案。精确档位覆盖待补证。"
+          "七档文本同值。沿用既有连续转模，百分之一回能的取整待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -43,10 +43,6 @@
             "absolute_cap": 0.35
           }
         }
-      },
-      "unlock": {
-        "core_min": 0,
-        "core_max": 0
       }
     },
     {
@@ -68,9 +64,9 @@
       "effect": {
         "id": "velina.anomaly_mastery",
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
-        "evidence": "consensus",
+        "evidence": "needs_verify",
         "ignored_clauses": [
-          "按核心初始档文案。精确档位覆盖待补证。"
+          "七档文本同值。沿用既有连续转模，百分之一回能的取整待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -91,10 +87,6 @@
             "absolute_cap": 84
           }
         }
-      },
-      "unlock": {
-        "core_min": 0,
-        "core_max": 0
       }
     },
     {
@@ -152,9 +144,9 @@
       "effect": {
         "id": "velina.erosion_turbulence",
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
-        "evidence": "consensus",
+        "evidence": "needs_verify",
         "ignored_clauses": [
-          "按核心初始档文案。"
+          "核心初始档沿用既有乱流倍率修正区，其他档位见 anomalies_2x3x.json。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -209,7 +201,7 @@
         "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
         "evidence": "consensus",
         "ignored_clauses": [
-          "风化和其他异放条款待录入。"
+          "风化条款见 anomalies_2x3x.json，680%风异放由显式事件输入。"
         ],
         "target_scope": "self",
         "stacking": {

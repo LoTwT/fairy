@@ -201,7 +201,7 @@ fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
     let amount = match &effect.payload {
         EffectPayload::StatMod { amount, .. }
         | EffectPayload::SpecialMultiplier { amount, .. }
-        | EffectPayload::ElementalBuildupResistanceReduction { amount } => Some(amount),
+        | EffectPayload::ElementalBuildupResistanceReduction { amount, .. } => Some(amount),
         _ => None,
     };
     ensure!(
@@ -283,7 +283,7 @@ fn check_effect_dependencies(catalog: &RuleCatalog) -> Result<()> {
         match &bound.effect.payload {
             EffectPayload::StatMod { amount, .. }
             | EffectPayload::SpecialMultiplier { amount, .. }
-            | EffectPayload::ElementalBuildupResistanceReduction { amount } => {
+            | EffectPayload::ElementalBuildupResistanceReduction { amount, .. } => {
                 if let EffectAmount::SourceStacks { id, .. } = amount {
                     check(id, true)?;
                 }

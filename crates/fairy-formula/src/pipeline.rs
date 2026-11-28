@@ -679,6 +679,7 @@ impl Prepared<'_> {
                     let elemental_reduction = active_panels
                         .active
                         .iter()
+                        .filter(active_effect)
                         .filter_map(|effect| match effect.outcome {
                             EffectOutcome::ElementalBuildupResistanceReduction {
                                 element,
@@ -876,6 +877,16 @@ fn event_rules(
             EffectOutcome::Rule {
                 rule: PipelineRule::AllowAnomalyCrit,
             } if applies(trigger) => rules.allow_anomaly_crit = true,
+            EffectOutcome::Rule {
+                rule: PipelineRule::AnomalyTriggerDefenseIgnore(value),
+            } if !direct::is_direct(kind) && applies(trigger) => {
+                rules.anomaly_trigger_defense_ignore += value;
+            }
+            EffectOutcome::Rule {
+                rule: PipelineRule::AnomalyTriggerResistancePenetration(value),
+            } if !direct::is_direct(kind) && applies(trigger) => {
+                rules.anomaly_trigger_resistance_penetration += value;
+            }
             EffectOutcome::Rule {
                 rule: PipelineRule::ForceCritical,
             } if applies(owner) => rules.force_critical = true,

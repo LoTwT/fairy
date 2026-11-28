@@ -29,7 +29,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 凯撒的荣光之盾攻击与潘引壶的通窍各选一个实际受益槽位。赛斯可分别记录自己的匪石之盾及持盾的入场队友。凯撒的战意激昂要求其他队友拥有招架支援或同阵营。
 - 战意激昂和气绝绑定当前敌人，按本地 ZZZ-HP 对照加入通用增伤区。赛斯的意气风发降低目标所有属性桶的异常积蓄抗性。
 - 本的初始防御转初始攻击属于局外面板。照的暴率在局内连续读取初始生命计算，M6 将同一转化提高至 125%。凝聚力在 15000 初始生命之上每满 400 点加 1% 增伤，连同基础 10% 上限为 40%。
-- 照、卢西娅和伊德海莉的涌泉共用 `ether_veil.wellspring.hp`，全队最大生命只增加一次。涌泉授予通用帷幕状态 `ether_veil.active` 和涌泉专属状态 `ether_veil.wellspring.active`。伊德海莉 M4 读取专属状态。千夏和南宫羽的妄想重奏共用 `ether_veil.delusion.atk`，全队攻击只加一次 50，并只授予通用状态。照的涌泉攻击可在帷幕结束后用 `zhao.spring_linger` 表示尚在持续的快照。其他已生效的帷幕可用 `zhao.other_veil` 表示。
+- 照、卢西娅和伊德海莉的涌泉共用 `ether_veil.wellspring.hp`，全队最大生命只增加一次。涌泉授予通用帷幕状态 `ether_veil.active` 和涌泉专属状态 `ether_veil.wellspring.active`。伊德海莉 M4 读取专属状态。千夏、南宫羽和爱芮的妄想重奏共用 `ether_veil.delusion.atk`，全队攻击只加一次 50，并只授予通用状态。照的涌泉攻击可在帷幕结束后用 `zhao.spring_linger` 表示尚在持续的快照。其他已生效的帷幕可用 `zhao.other_veil` 表示。
 - 凯撒 M6 的主要目标增伤默认启用，计算次要目标时可关闭 `caesar.m6.primary` 条目。招式施加后的暴率与暴伤使用独立快照开关。附带伤害和资源条款保留在原文和忽略条款中。
 
 ## 2.x–3.x 击破规则
@@ -41,6 +41,17 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 琉音 M2 的恶意投诉同时提高失衡易伤和通用增伤。南宫羽的核心与 M4 精通记入局内，掌控转冲击读取初始面板。南宫羽的可爱地雷飞天撞使用逐命中标记 `nangongyu.landmine`，精准蓄力另加 `nangongyu.perfect_charge`。
 - 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。精准制导暂读取转模前局内贯穿力。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
 - 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。用 `roxy.weathered` 标记风化，`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
+
+## 2.x–3.x 异常规则
+
+`anomalies_2x3x.json` 绑定爱丽丝、爱芮、普罗米娅、维琳娜、蕾米埃尔和菲欧妮的核心 Lv0–6、额外能力、M1–M6 及相关技能文本。M3/M5 由输入的实际技能等级体现。独立异放、资源和计时条款见对应规则的 `ignored_clauses`。
+
+- 爱丽丝的物理紊乱倍率由全队触发者读取。开启 `alice.core.disorder` 时，每层代表一个完整的剩余秒，最多 10 层。强击后的积蓄和 M1 减防由 `alice.assault` 表示。额外能力暂读取局内转模前掌控，超过 140 的部分每点加 1.6 精通。
+- 爱芮的 `aria.delusion.attack` 联动通用帷幕状态。妄想时刻用 `aria.delusion.moment` 表示，可在帷幕结束前退出或在 M6 保留。M1 的异放由触发者读取初始掌控，M2 的异放无视防御按触发者结算。强化绝对音准用命中标签 `aria.enhanced_absolute_pitch`。
+- 普罗米娅的精通和全队异放增伤读取初始掌控超过 150 的部分。开启 `promeia.additional.presumption` 后，M0 异放无视 40% 防御，M1 起为 60%。M2 的 120% 加到带 `promeia.frost_sentence` 命中标签的异放基础倍率。
+- 维琳娜沿用 `wind.json` 的回能转模和初始档风蚀乱流。广域气旋命中用 `velina.cyclone`，其敌方减益由 `velina.core.cyclone` 开关表示，赋彩属性用 `velina.cyclone_color.<元素>` 标记。M6 刷新风化的每层代表上次风化剩余的一个完整秒，最多 16 层。
+- 蕾米埃尔沿用 `radiance.json` 的七档耀变精通转模及本人耀变。额外能力先要求其他异常或同阵营队友，再按全队异常人数选择攻转攻和相变时流失衡比例。M6 为开启耀变结算的垂虹或惊鸿各追加一次独立耀变。特殊虚曜强度由输入提供。
+- 开启 `pheony.core.charred` 时，队友也能触发灼蚀异常暴击。155 初始掌控对应 30% 暴率，255 对应 100%。焚罪、烬火追魂的异放命中分别用 `pheony.incineration` 和 `pheony.chase` 标记。
 
 ## 代表快照
 

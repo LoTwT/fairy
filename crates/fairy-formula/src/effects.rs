@@ -496,7 +496,7 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
     ensure!(!effect.id.is_empty(), "效果 ID 不能为空");
     if let EffectPayload::StatMod { amount, .. }
     | EffectPayload::SpecialMultiplier { amount, .. }
-    | EffectPayload::ElementalBuildupResistanceReduction { amount } = &effect.payload
+    | EffectPayload::ElementalBuildupResistanceReduction { amount, .. } = &effect.payload
     {
         match amount {
             EffectAmount::SkillLevelLinear(scaling) => validate_skill_level_scaling(scaling)?,
@@ -515,8 +515,11 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
     }
     match &effect.payload {
         EffectPayload::ElementalBuildupResistanceReduction { .. } => ensure!(
-            effect.target_scope == TargetScope::Enemy,
-            "按属性降低异常积蓄抗性须作用于敌人"
+            matches!(
+                effect.target_scope,
+                TargetScope::Enemy | TargetScope::SelfOnly
+            ),
+            "按属性降低异常积蓄抗性须作用于敌人或自身"
         ),
         EffectPayload::Informational => ensure!(
             !effect.ignored_clauses.is_empty(),
@@ -577,6 +580,13 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
         EffectPayload::TriggeredDamage { repetitions, .. } => {
             ensure!(*repetitions > 0, "附带伤害次数必须大于 0")
         }
+        EffectPayload::PipelineRule(
+            PipelineRule::AnomalyTriggerDefenseIgnore(value)
+            | PipelineRule::AnomalyTriggerResistancePenetration(value),
+        ) => ensure!(
+            value.is_finite() && *value >= 0.0,
+            "异常触发者的无视防御或伤害抗性须为有限非负值"
+        ),
         _ => {}
     }
     Ok(())
@@ -877,7 +887,7 @@ fn inactive_reason(
     let has_base = match &entry.effect.payload {
         EffectPayload::StatMod { amount, .. }
         | EffectPayload::SpecialMultiplier { amount, .. }
-        | EffectPayload::ElementalBuildupResistanceReduction { amount } => {
+        | EffectPayload::ElementalBuildupResistanceReduction { amount, .. } => {
             matches!(amount, EffectAmount::BasePlusStacks { .. })
         }
         _ => false,
@@ -1080,11 +1090,15 @@ fn compute<'a>(
                 stat: *stat,
                 value: amount(value, candidate, ctx)?,
             },
-            EffectPayload::ElementalBuildupResistanceReduction { amount: value } => {
-                let agent = source_agent(ctx.party, &entry.source)
-                    .context("按属性降低异常积蓄抗性需要代理人来源")?;
+            EffectPayload::ElementalBuildupResistanceReduction {
+                amount: value,
+                element,
+            } => {
+                let element = element
+                    .or_else(|| source_agent(ctx.party, &entry.source).map(|agent| agent.element))
+                    .context("按属性降低异常积蓄抗性需要指定元素或代理人来源")?;
                 EffectOutcome::ElementalBuildupResistanceReduction {
-                    element: agent.element.damage_bonus_and_resistance_element(),
+                    element: element.damage_bonus_and_resistance_element(),
                     value: amount(value, candidate, ctx)?,
                 }
             }

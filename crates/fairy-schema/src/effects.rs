@@ -280,6 +280,8 @@ pub enum EffectPayload {
     },
     ElementalBuildupResistanceReduction {
         amount: EffectAmount,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        element: Option<Element>,
     },
     StatConvert {
         from_owner: StatOwner,
@@ -353,6 +355,8 @@ pub enum MultiplierBucket {
 #[serde(rename_all = "snake_case")]
 pub enum PipelineRule {
     SkipDefense,
+    AnomalyTriggerDefenseIgnore(f64),
+    AnomalyTriggerResistancePenetration(f64),
     AllowAnomalyCrit,
     ForceCritical,
     OverrideDamageType(DamageType),
