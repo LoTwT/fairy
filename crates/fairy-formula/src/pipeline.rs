@@ -360,7 +360,7 @@ impl CompiledInput<'_> {
         delta: &StatSheet,
         discs: Option<&[Option<DiscPiece>; 6]>,
     ) -> Result<FastPath> {
-        let mut replacement_team;
+        let replacement;
         let mut party = self.party.clone();
         let index = panel::slot_index(slot);
         let agent = party.agents[index]
@@ -369,23 +369,15 @@ impl CompiledInput<'_> {
         panel::adjust(agent, delta)?;
         if let Some(discs) = discs {
             panel::replace_discs(agent, discs, self.catalog)?;
-            replacement_team = self.input.team.clone();
-            let replacement = match slot {
-                AgentSlot::First => &mut replacement_team.first,
-                AgentSlot::Second => replacement_team.second.as_mut().expect("occupied slot"),
-                AgentSlot::Third => replacement_team.third.as_mut().expect("occupied slot"),
+            replacement = AgentBuildInput {
+                agent: agent.input.agent.clone(),
+                training: agent.input.training.clone(),
+                engine: agent.input.engine.clone(),
+                build: AgentBuild::Disc(Box::new(DiscBuildInput {
+                    discs: discs.clone(),
+                })),
             };
-            let AgentBuild::Disc(build) = &mut replacement.build else {
-                unreachable!("validated disc build")
-            };
-            build.discs.clone_from(discs);
-            agent.input = [
-                Some(&replacement_team.first),
-                replacement_team.second.as_ref(),
-                replacement_team.third.as_ref(),
-            ][index]
-                .expect("occupied slot");
-            party.input = &replacement_team;
+            agent.input = &replacement;
             if agent.sets != self.party.agent(slot)?.sets {
                 let groups = self.expand(&party, true)?;
                 return self.evaluator(&party, &groups).run(None);
@@ -695,7 +687,7 @@ impl Prepared<'_> {
                             self.party.agent(slot)?;
                         } else {
                             ensure!(
-                                self.party.input.bangboo.is_some(),
+                                self.party.bangboo_input.is_some(),
                                 "积蓄贡献含邦布，但队伍未编入邦布"
                             );
                         }

@@ -33,10 +33,16 @@ pub struct Agent<'a> {
 #[derive(Clone)]
 pub struct Party<'a> {
     pub agents: [Option<Agent<'a>>; 3],
-    pub input: &'a TeamInput,
+    pub bangboo_input: Option<&'a BangbooInput>,
     pub enemy: EnemyParameters,
     pub enemy_card: Option<EntityId>,
     bangboo: Option<(StatSheet, StatSheet)>,
+}
+
+impl Agent<'_> {
+    pub(crate) fn has_panel_adjustment(&self) -> bool {
+        matches!(self.input.build, AgentBuild::Panel(_)) && self.adjustment != StatSheet::default()
+    }
 }
 
 impl Party<'_> {
@@ -370,7 +376,7 @@ pub fn prepare<'a>(
     let (enemy, enemy_card) = resolve_enemy(enemy, catalog)?;
     Ok(Party {
         agents,
-        input: team,
+        bangboo_input: team.bangboo.as_ref(),
         enemy,
         enemy_card,
         bangboo,
@@ -611,15 +617,38 @@ fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
 }
 
 pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
+    pre_combat_adjusted(party, deltas, true, None)
+}
+
+pub(crate) fn pre_combat_adjusted(
+    party: &Party<'_>,
+    deltas: &Deltas,
+    include_adjustment: bool,
+    panel_conversion: Option<&Deltas>,
+) -> Panels {
     let agents = std::array::from_fn(|index| {
         let agent = party.agents[index].as_ref()?;
+        let adjustment = if include_adjustment {
+            agent.adjustment
+        } else {
+            StatSheet::default()
+        };
         Some(match &agent.input.build {
             AgentBuild::Panel(panel) => {
+                let mut modifiers = adjustment;
+                if let Some(conversion) = panel_conversion {
+                    for (value, delta) in modifiers.0.iter_mut().zip(conversion[index].0) {
+                        *value += delta;
+                    }
+                }
+                if modifiers == StatSheet::default() {
+                    return Some(panel.stats);
+                }
                 let mut stats = panel.stats;
-                apply_modifiers(&mut stats, &agent.base, &agent.adjustment, false);
+                apply_modifiers(&mut stats, &agent.base, &modifiers, false);
                 use StatKey::{PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent};
-                if agent.adjustment[PreCombatAnomalyMastery] != 0.0
-                    || agent.adjustment[PreCombatAnomalyMasteryPercent] != 0.0
+                if modifiers[PreCombatAnomalyMastery] != 0.0
+                    || modifiers[PreCombatAnomalyMasteryPercent] != 0.0
                 {
                     stats[PreCombatAnomalyMastery] = stats[PreCombatAnomalyMastery].floor();
                 }
@@ -631,7 +660,7 @@ pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
                     .0
                     .iter_mut()
                     .zip(deltas[index].0)
-                    .zip(agent.adjustment.0)
+                    .zip(adjustment.0)
                 {
                     *value += delta;
                     *value += adjustment;

@@ -334,3 +334,44 @@ fn main_stat_table_compares_alternatives_against_the_equipped_disc() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn slot_five_matches_special_elements_to_their_damage_bonus_stat() -> Result<()> {
+    let (mut catalog, rules, mut request) = fixture();
+    let registry = CustomRuleRegistry::standard();
+    let mut discs = [const { None }; 6];
+    discs[4] = Some(DiscPiece {
+        set: EntityId(1),
+        rank: 4,
+        level: 15,
+        main_stat: DiscStat {
+            stat: PreCombatAttackPercent,
+            value: 0.30,
+        },
+        sub_stats: Vec::new(),
+    });
+    request.input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput { discs }));
+    for (element, expected) in [
+        (Element::Frost, PreCombatIceDamageBonus),
+        (Element::AuricInk, PreCombatEtherDamageBonus),
+        (Element::HonedEdge, PreCombatPhysicalDamageBonus),
+        (Element::Lumen, PreCombatLumenDamageBonus),
+    ] {
+        catalog.agents[0].element = element;
+        let engine = Engine {
+            catalog: &catalog,
+            rules: &rules,
+            registry: &registry,
+        };
+        let report = analyze(&engine, &request)?;
+        assert_eq!(report.main_stat_comparisons.len(), 5);
+        let candidate = report
+            .main_stat_comparisons
+            .iter()
+            .find(|entry| entry.candidate.stat == expected)
+            .unwrap();
+        assert_eq!(candidate.disc_slot, 5);
+        close(candidate.candidate.value, 0.30);
+    }
+    Ok(())
+}

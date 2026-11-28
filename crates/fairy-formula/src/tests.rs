@@ -575,6 +575,73 @@ fn local_stat_adjustments_use_white_values_in_both_build_modes() -> Result<()> {
 }
 
 #[test]
+fn panel_adjustment_applies_only_the_change_in_arbitrated_pre_conversion() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Ice);
+    let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+        unreachable!()
+    };
+    panel.stats[PreCombatAttack] = 110.0;
+    let conversion = |id: &str, priority, cap| {
+        let mut effect = convert(
+            id,
+            PreCombatHp,
+            PreCombatAttack,
+            ReadStage::PreCombat,
+            false,
+        );
+        effect.stacking = StackingPolicy::Exclusive {
+            key: "hp_attack".into(),
+            priority,
+        };
+        if let EffectPayload::StatConvert {
+            threshold,
+            ratio,
+            step_size,
+            absolute_cap,
+            ..
+        } = &mut effect.payload
+        {
+            *threshold = 900.0;
+            *ratio = 0.10;
+            *step_size = Some(100.0);
+            *absolute_cap = Some(cap);
+        }
+        effect
+    };
+    add(&mut input, First, conversion("basic", 0, 15.0));
+    let mut upgraded = conversion("upgraded", 1, 25.0);
+    upgraded.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatHp,
+        stage: ReadStage::PreCombat,
+        minimum: 1200.0,
+    };
+    add(&mut input, First, upgraded);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let compiled = engine.compile(&input)?;
+    close(compiled.evaluate_fast()?.damage, 110.0);
+    for (hp, damage) in [
+        (-100.0, 100.0),
+        (0.0, 110.0),
+        (99.0, 110.0),
+        (100.0, 115.0),
+        (200.0, 125.0),
+    ] {
+        let delta = sheet(&[(PreCombatHp, hp)]);
+        close(
+            compiled.evaluate_fast_with(First, &delta, None)?.damage,
+            damage,
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn conversion_rejects_invalid_steps_and_scaled_cap_endpoints() {
     let registry = CustomRuleRegistry::standard();
     let template = convert(

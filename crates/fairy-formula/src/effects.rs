@@ -325,7 +325,7 @@ fn sources(
         }
     }
     let extra = match source {
-        RuleSource::Bangboo { id } if party.input.bangboo.as_ref().is_some_and(|boo| boo.bangboo == *id) =>
+        RuleSource::Bangboo { id } if party.bangboo_input.is_some_and(|boo| boo.bangboo == *id) =>
             Some(("bangboo", EffectSource::Bangboo { id: id.clone() })),
         RuleSource::Enemy { id } if party.enemy_card.as_ref() == Some(id) =>
             Some(("enemy", EffectSource::Enemy { id: id.clone() })),
@@ -409,7 +409,7 @@ fn availability(
             ),
         ])
     } else if matches!(source, EffectSource::Bangboo { .. }) {
-        let input = party.input.bangboo.as_ref().context("队伍未编入邦布")?;
+        let input = party.bangboo_input.context("队伍未编入邦布")?;
         let active_skill_level = panel::bangboo_active_skill_level(input)?;
         unavailable_unlock(&[
             (
@@ -1270,6 +1270,67 @@ pub fn resolve<'a>(
     registry: &CustomRuleRegistry,
     keep_trace: bool,
 ) -> Result<Resolution<'a>> {
+    let adjusted_panel = party
+        .agents
+        .iter()
+        .flatten()
+        .any(panel::Agent::has_panel_adjustment);
+    let has_conversion = || {
+        groups.iter().flat_map(|group| &group.entries).any(|entry| {
+            phase(&entry.effect.payload) == Phase::PreConvert
+                && targets(party, entry).into_iter().any(|target| {
+                    panel_conversion_candidate(
+                        Candidate { entry, target },
+                        Phase::PreConvert,
+                        party,
+                    )
+                })
+        })
+    };
+    let previous = if adjusted_panel && has_conversion() {
+        Some(
+            resolve_snapshot(
+                party,
+                groups,
+                event,
+                registry,
+                false,
+                PanelConversion::Measure,
+            )?
+            .1,
+        )
+    } else {
+        None
+    };
+    let mode = previous
+        .as_ref()
+        .map_or(PanelConversion::Skip, PanelConversion::Difference);
+    Ok(resolve_snapshot(party, groups, event, registry, keep_trace, mode)?.0)
+}
+
+#[derive(Clone, Copy)]
+enum PanelConversion<'a> {
+    Skip,
+    Measure,
+    Difference(&'a Deltas),
+}
+
+fn panel_conversion_candidate(candidate: Candidate<'_>, phase: Phase, party: &Party<'_>) -> bool {
+    phase == Phase::PreConvert
+        && matches!(
+            inactive_reason(candidate, phase, party),
+            Some(InactiveReason::IncludedInPanel)
+        )
+}
+
+fn resolve_snapshot<'a>(
+    party: &'a Party<'a>,
+    groups: &'a [BuffGroup],
+    event: Event<'a>,
+    registry: &CustomRuleRegistry,
+    keep_trace: bool,
+    panel_conversion: PanelConversion<'_>,
+) -> Result<(Resolution<'a>, Deltas)> {
     let mut candidates: Vec<_> = groups
         .iter()
         .flat_map(|group| &group.entries)
@@ -1289,9 +1350,12 @@ pub fn resolve<'a>(
         .collect();
     let base = panel::base(party);
     let empty_states = Blackboard::new();
+    let include_adjustment = !matches!(panel_conversion, PanelConversion::Measure);
+    let measure_conversion = !matches!(panel_conversion, PanelConversion::Skip);
     let mut selected = Vec::new();
+    let mut panel_selected = Vec::new();
     let mut signatures = BTreeSet::new();
-    let (pre_combat, combat, final_panels, active, contenders) = loop {
+    let (pre_combat, combat, final_panels, active, contenders, measured) = loop {
         // Rebuild panels whenever a winner changes so displaced effects leave no stats or tags.
         let in_phase = |wanted| {
             let candidates = &candidates;
@@ -1299,7 +1363,8 @@ pub fn resolve<'a>(
                 phase(&candidates[index].entry.effect.payload) == wanted
             })
         };
-        let baseline = panel::pre_combat(party, &Deltas::default());
+        let baseline =
+            panel::pre_combat_adjusted(party, &Deltas::default(), include_adjustment, None);
         let mut ctx = Contexts {
             party,
             event,
@@ -1310,7 +1375,8 @@ pub fn resolve<'a>(
         };
         let (mut pre_deltas, _, mut active) =
             compute(in_phase(Phase::PreDirect), &candidates, &ctx, registry)?;
-        let pre_before_conversion = panel::pre_combat(party, &pre_deltas);
+        let pre_before_conversion =
+            panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment, None);
         ctx.pre = &pre_before_conversion;
         ctx.combat = &pre_before_conversion;
         let (conversion, _, applied) =
@@ -1318,7 +1384,20 @@ pub fn resolve<'a>(
         panel::add_deltas(&mut pre_deltas, &conversion);
         active.extend(applied);
 
-        let pre_combat = panel::pre_combat(party, &pre_deltas);
+        let (mut measured, _, _) =
+            compute(panel_selected.iter().copied(), &candidates, &ctx, registry)?;
+        let panel_delta = if let PanelConversion::Difference(previous) = panel_conversion {
+            for (current, previous) in measured.iter_mut().zip(previous) {
+                for (value, previous) in current.0.iter_mut().zip(previous.0) {
+                    *value -= previous;
+                }
+            }
+            Some(&measured)
+        } else {
+            None
+        };
+        let pre_combat =
+            panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment, panel_delta);
         ctx.pre = &pre_combat;
         ctx.combat = &pre_combat;
         let direct = in_phase(Phase::CombatDirect);
@@ -1344,6 +1423,7 @@ pub fn resolve<'a>(
             ..ctx
         };
         let mut contenders = Vec::new();
+        let mut panel_contenders = Vec::new();
         for (index, &candidate) in candidates.iter().enumerate() {
             let phase = phase(&candidate.entry.effect.payload);
             let (context, states) = match phase {
@@ -1354,10 +1434,28 @@ pub fn resolve<'a>(
                 && context.condition(&candidate.entry.effect.condition, candidate, states)?
             {
                 contenders.push(index);
+            } else if measure_conversion
+                && panel_conversion_candidate(candidate, phase, party)
+                && context.condition(&candidate.entry.effect.condition, candidate, states)?
+            {
+                panel_contenders.push(index);
             }
         }
         let winners = arbitrate(party, &candidates, &contenders);
-        if winners == selected {
+        // Included rules participate in arbitration for the differential only. Their
+        // already-accounted-for base values cannot displace actual combat effects.
+        let panel_winners = if panel_contenders.is_empty() {
+            Vec::new()
+        } else {
+            let mut combined = contenders.clone();
+            combined.extend(panel_contenders.iter().copied());
+            combined.sort_unstable();
+            arbitrate(party, &candidates, &combined)
+                .into_iter()
+                .filter(|index| panel_contenders.binary_search(index).is_ok())
+                .collect()
+        };
+        if winners == selected && panel_winners == panel_selected {
             let (_, _, applied) = compute(direct.filter(is_custom), &candidates, &ctx, registry)?;
             active.extend(applied);
             let (conversion, _, applied) =
@@ -1370,13 +1468,15 @@ pub fn resolve<'a>(
                 panel::combat(&pre_combat, &combat_deltas),
                 active,
                 contenders,
+                measured,
             );
         }
         ensure!(
-            signatures.insert(selected) && signatures.len() <= 128,
+            signatures.insert((selected, panel_selected)) && signatures.len() <= 128,
             "跨阶段增益仲裁或属性条件未收敛"
         );
         selected = winners;
+        panel_selected = panel_winners;
     };
     let trace = if keep_trace {
         candidates
@@ -1415,14 +1515,17 @@ pub fn resolve<'a>(
     } else {
         Vec::new()
     };
-    Ok(Resolution {
-        base,
-        pre_combat,
-        combat_before_conversion: combat,
-        final_panels,
-        active,
-        trace,
-    })
+    Ok((
+        Resolution {
+            base,
+            pre_combat,
+            combat_before_conversion: combat,
+            final_panels,
+            active,
+            trace,
+        },
+        measured,
+    ))
 }
 
 #[cfg(test)]
