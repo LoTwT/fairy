@@ -11,7 +11,8 @@ use fairy_data::{
     rules,
 };
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{CalculationInput, GoldenCase};
+use fairy_schema::{AgentSlot, GoldenCase};
+use fairy_solver::analysis::{self, AnalysisRequest};
 
 #[derive(Parser)]
 #[command(about = "Fairy Nanoka 快照与目录工具")]
@@ -43,6 +44,16 @@ enum Command {
         toggle_diff: Option<String>,
         #[arg(long)]
         toggle_group: Option<String>,
+    },
+    Analyze {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, default_value = "3.3")]
+        version: String,
+        #[arg(long, value_enum, default_value_t = AnalyzeSlot::First)]
+        slot: AnalyzeSlot,
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
+        rolls: u16,
     },
     VerifyGolden {
         #[arg(long, default_value = "data/golden")]
@@ -90,6 +101,23 @@ enum Data {
 enum ReviewFormat {
     Markdown,
     Json,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum AnalyzeSlot {
+    First,
+    Second,
+    Third,
+}
+
+impl From<AnalyzeSlot> for AgentSlot {
+    fn from(slot: AnalyzeSlot) -> Self {
+        match slot {
+            AnalyzeSlot::First => Self::First,
+            AnalyzeSlot::Second => Self::Second,
+            AnalyzeSlot::Third => Self::Third,
+        }
+    }
 }
 
 fn main() -> Result<()> {
@@ -187,32 +215,61 @@ fn main() -> Result<()> {
             toggle_diff,
             toggle_group,
         } => {
-            let input: CalculationInput = read_json(&input)?;
-            let registry = CustomRuleRegistry::standard();
-            let audit = rules::load_and_audit(&rules_root, &cache_root, &version, &registry)?;
-            let catalog = normalizer::normalize(&cache_root, &version)?;
-            let engine = Engine {
-                catalog: &catalog,
-                rules: &audit.catalog,
-                registry: &registry,
-            };
+            let input = read_json(&input)?;
             let output = io::stdout().lock();
-            match (toggle_diff, toggle_group) {
-                (Some(id), _) => serde_json::to_writer_pretty(
-                    output,
-                    &engine.evaluate_entry_toggle_delta(&input, &id)?,
-                )?,
-                (_, Some(id)) => serde_json::to_writer_pretty(
-                    output,
-                    &engine.evaluate_group_toggle_delta(&input, &id)?,
-                )?,
-                _ => serde_json::to_writer_pretty(output, &engine.evaluate_combo(&input)?)?,
-            }
+            with_engine(&cache_root, &rules_root, &version, |engine| {
+                match (toggle_diff, toggle_group) {
+                    (Some(id), _) => serde_json::to_writer_pretty(
+                        output,
+                        &engine.evaluate_entry_toggle_delta(&input, &id)?,
+                    ),
+                    (_, Some(id)) => serde_json::to_writer_pretty(
+                        output,
+                        &engine.evaluate_group_toggle_delta(&input, &id)?,
+                    ),
+                    _ => serde_json::to_writer_pretty(output, &engine.evaluate_combo(&input)?),
+                }?;
+                Ok(())
+            })?;
+            println!();
+        }
+        Command::Analyze {
+            input,
+            version,
+            slot,
+            rolls,
+        } => {
+            let request = AnalysisRequest {
+                input: read_json(&input)?,
+                target_slot: slot.into(),
+                substat_rolls: rolls,
+            };
+            with_engine(&cache_root, &rules_root, &version, |engine| {
+                let report = analysis::analyze(engine, &request)?;
+                serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+                Ok(())
+            })?;
             println!();
         }
         Command::VerifyGolden { cases } => verify_golden(&cases, &cache_root, &rules_root)?,
     }
     Ok(())
+}
+
+fn with_engine<T>(
+    cache_root: &Path,
+    rules_root: &Path,
+    version: &str,
+    run: impl FnOnce(&Engine<'_>) -> Result<T>,
+) -> Result<T> {
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(rules_root, cache_root, version, &registry)?;
+    let catalog = normalizer::normalize(cache_root, version)?;
+    run(&Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    })
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T> {

@@ -1,11 +1,12 @@
 # Fairy
 
-《绝区零》3.3 静态伤害计算项目。支持手填面板或驱动盘配装、队伍增益、逐段伤害、附带结算与开关差值。
+《绝区零》3.3 静态伤害计算项目。支持手填面板或驱动盘配装、队伍增益、逐段伤害、附带结算、开关差值、词条边际收益与主词条对比。
 
 | Crate | 职责 |
 | --- | --- |
 | `fairy-schema` | 可序列化的输入、效果和目录类型，支持 WebAssembly |
 | `fairy-formula` | 四阶段面板、增益求值、十类伤害路径和静态招式组合 |
+| `fairy-solver` | 伤害拆解、副词条收益及驱动盘主词条对比，支持 WebAssembly |
 | `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
 | `fairy-cli` | 本地命令行入口 |
 
@@ -29,13 +30,16 @@ cargo run -p fairy-cli -- verify-golden
 ```sh
 jq '.[] | select(.name == "朱鸢丽娜妮可三人快照") | .input' data/golden/static-3.3.json > data/raw/zhuyuan.json
 cargo run -p fairy-cli -- calc --input data/raw/zhuyuan.json --toggle-diff third/nicole.defense.c6
+cargo run -p fairy-cli -- analyze --input data/raw/zhuyuan.json --slot second --rolls 1
 ```
+
+分析命令输出格式化 JSON。比较口径与候选主词条见[伤害分析](docs/specs/analysis-and-optimizer.md)。
 
 ```sh
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check -p fairy-schema -p fairy-formula --target wasm32-unknown-unknown
+cargo check -p fairy-schema -p fairy-formula -p fairy-solver --target wasm32-unknown-unknown
 ```
 
 项目规范从[文档索引](docs/index.md)进入。

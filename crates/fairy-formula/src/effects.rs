@@ -85,6 +85,34 @@ pub fn expand(
     overrides: &BuffControlOverride,
     registry: &CustomRuleRegistry,
 ) -> Result<Vec<BuffGroup>> {
+    expand_rules(
+        party,
+        field,
+        catalog,
+        rules.effects.iter(),
+        overrides,
+        registry,
+        false,
+    )
+}
+
+pub(crate) fn rule_applies(
+    party: &Party<'_>,
+    field: Option<&FieldSpec>,
+    rule: &BoundEffect,
+) -> bool {
+    !sources(party, field, &rule.source).is_empty()
+}
+
+pub(crate) fn expand_rules<'a>(
+    party: &Party<'_>,
+    field: Option<&FieldSpec>,
+    catalog: &NormalizedCatalog,
+    rules: impl IntoIterator<Item = &'a BoundEffect>,
+    overrides: &BuffControlOverride,
+    registry: &CustomRuleRegistry,
+    replacing_discs: bool,
+) -> Result<Vec<BuffGroup>> {
     let mut groups: BTreeMap<String, BuffGroup> = BTreeMap::new();
     let field_effects = match field {
         Some(FieldSpec::Custom(parameters)) => Some(parameters.effects.as_slice()),
@@ -104,7 +132,7 @@ pub fn expand(
         }
         None => None,
     };
-    for rule in &rules.effects {
+    for rule in rules {
         for (prefix, source) in sources(
             party,
             field.filter(|_| field_effects.is_none()),
@@ -160,7 +188,10 @@ pub fn expand(
         );
     }
     for key in overrides.groups.keys() {
-        ensure!(groups.contains_key(key), "未知增益组 {key}");
+        ensure!(
+            replacing_discs || groups.contains_key(key),
+            "未知增益组 {key}"
+        );
     }
     let mut ids = BTreeSet::new();
     for group in groups.values_mut() {
@@ -195,7 +226,7 @@ pub fn expand(
         }
     }
     for key in overrides.entries.keys() {
-        ensure!(ids.contains(key), "未知增益条目 {key}");
+        ensure!(replacing_discs || ids.contains(key), "未知增益条目 {key}");
     }
     Ok(groups.into_values().collect())
 }

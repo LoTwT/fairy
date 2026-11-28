@@ -2,7 +2,7 @@ use anyhow::{Result, ensure};
 use fairy_schema::{
     DamageSegment, DamageType, Element, EnemyParameters, FormulaPolicy, StatKey, StatSheet,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const LEVEL_DEFENSE: [u16; 60] = [
     50, 54, 58, 62, 66, 71, 76, 82, 88, 94, 100, 107, 114, 121, 129, 137, 145, 153, 162, 172, 181,
@@ -46,13 +46,13 @@ pub fn validate_policy(policy: &FormulaPolicy) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct CritBranch {
     pub probability: f64,
     pub multiplier: f64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Crit([CritBranch; 3]);
 
 impl Crit {
@@ -102,7 +102,7 @@ fn display_hit(value: f64) -> f64 {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Zones {
     pub base: f64,
     pub multiplier: f64,
@@ -227,9 +227,9 @@ fn bounded(value: f64, [low, high]: [f64; 2]) -> f64 {
     value.clamp(low, high)
 }
 
-fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
+pub fn damage_bonus_stat(element: Element) -> StatKey {
     use StatKey::*;
-    let key = match element.damage_bonus_and_resistance_element() {
+    match element.damage_bonus_and_resistance_element() {
         Element::Physical => PreCombatPhysicalDamageBonus,
         Element::Fire => PreCombatFireDamageBonus,
         Element::Ice => PreCombatIceDamageBonus,
@@ -238,8 +238,11 @@ fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
         Element::Wind => PreCombatWindDamageBonus,
         Element::Lumen => PreCombatLumenDamageBonus,
         _ => unreachable!("canonical element"),
-    };
-    stats[key]
+    }
+}
+
+fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
+    stats[damage_bonus_stat(element)]
 }
 
 pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {

@@ -184,7 +184,7 @@ fn verify_raw_coverage(
     ] {
         assert!(real_ids.contains(&EntityId(id)), "缺少指定技能引用 {id}");
     }
-    assert_eq!(real_ids.len() + synthetic_ids.len(), 184);
+    assert_eq!(real_ids.len() + synthetic_ids.len(), 188);
     eprintln!(
         "62 名代理人覆盖 {all_rows} 条来源伤害行。S1B 覆盖 {table_count} 张表的 {row_count} 条伤害行。全库 {} 个真实 ID 和 {} 个合成 ID（{occurrences} 次 SkillIs 引用）全部解析",
         real_ids.len(),

@@ -382,6 +382,199 @@ fn close(actual: f64, expected: f64) {
 }
 
 #[test]
+fn compiled_variants_match_fresh_inputs_and_refresh_disc_rules() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Ice);
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    for id in [11, 12] {
+        catalog.drive_discs.push(DriveDiscRecord {
+            id: EntityId(id),
+            name: id.to_string(),
+            two_piece: text(),
+            four_piece: text(),
+        });
+    }
+    rules.effects.push(bound(
+        RuleSource::DriveDisc {
+            id: EntityId(11),
+            pieces: 2,
+        },
+        stat(
+            "two_piece",
+            PreCombatAttackPercent,
+            0.20,
+            TargetScope::SelfOnly,
+        ),
+    ));
+    rules.effects.push(bound(
+        RuleSource::DriveDisc {
+            id: EntityId(12),
+            pieces: 2,
+        },
+        stat(
+            "replacement",
+            CombatDirectAttack,
+            50.0,
+            TargetScope::SelfOnly,
+        ),
+    ));
+    rules.effects.push(bound(
+        RuleSource::Agent { id: EntityId(2) },
+        stat("team", CombatDirectDamageBonus, 0.25, TargetScope::Team),
+    ));
+    let make_discs = |set, attack| {
+        std::array::from_fn(|index| {
+            (index < 2).then(|| DiscPiece {
+                set: EntityId(set),
+                level: 15,
+                rank: 4,
+                main_stat: DiscStat {
+                    stat: PreCombatAttack,
+                    value: attack,
+                },
+                sub_stats: Vec::new(),
+            })
+        })
+    };
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: make_discs(11, 10.0),
+    }));
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for buff_on in [true, false] {
+        input.buffs.groups.insert("first/test".into(), buff_on);
+        input.buffs.groups.insert("second/test".into(), buff_on);
+        let prepared = engine.compile(&input)?;
+        let baseline = engine.evaluate_fast(&input)?;
+        assert_eq!(prepared.evaluate_fast()?, baseline);
+        assert_eq!(prepared.evaluate_combo()?.totals, baseline);
+        let delta = sheet(&[(PreCombatAttack, 19.0)]);
+        for set in [11, 12] {
+            let discs = make_discs(set, 20.0);
+            let evaluated = prepared.evaluate_fast_with(First, &delta, Some(&discs))?;
+            let mut fresh = input.clone();
+            let mut discs = discs;
+            discs[0].as_mut().unwrap().sub_stats.push(DiscStat {
+                stat: PreCombatAttack,
+                value: 19.0,
+            });
+            fresh.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput { discs }));
+            let expected = engine.evaluate_fast(&fresh)?;
+            assert!((evaluated.damage - expected.damage).abs() < 1e-12);
+            assert_eq!(evaluated, expected);
+        }
+        let removed = prepared.evaluate_fast_with(
+            First,
+            &StatSheet::default(),
+            Some(&[const { None }; 6]),
+        )?;
+        let mut fresh = input.clone();
+        fresh.buffs.groups.remove("first/test");
+        fresh.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+            discs: [const { None }; 6],
+        }));
+        assert_eq!(removed, engine.evaluate_fast(&fresh)?);
+        assert_eq!(prepared.evaluate_fast()?, baseline);
+    }
+    input.team.second = None;
+    input.combo.hits[0].attribution.anomaly_trigger = None;
+    input.buffs.groups.clear();
+    assert_eq!(
+        engine.compile(&input)?.evaluate_fast()?,
+        engine.evaluate_fast(&input)?
+    );
+    Ok(())
+}
+
+#[test]
+fn local_stat_adjustments_use_white_values_in_both_build_modes() -> Result<()> {
+    let (mut catalog, mut input, _) = fixture(Element::Fire, Element::Ice);
+    let base = catalog.agents[0].base_stats;
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(11),
+        name: "test".into(),
+        two_piece: text(),
+        four_piece: text(),
+    });
+    let gear = [
+        DiscStat {
+            stat: PreCombatAttack,
+            value: 47.0,
+        },
+        DiscStat {
+            stat: PreCombatHp,
+            value: 120.0,
+        },
+        DiscStat {
+            stat: PreCombatDefense,
+            value: 36.0,
+        },
+    ];
+    let mut equipped_panel = base;
+    for modifier in &gear {
+        equipped_panel[modifier.stat] += modifier.value;
+    }
+    let mut discs = [const { None }; 6];
+    discs[0] = Some(DiscPiece {
+        set: EntityId(11),
+        rank: 4,
+        level: 15,
+        main_stat: gear[0],
+        sub_stats: gear[1..].to_vec(),
+    });
+    let delta = sheet(&[
+        (PreCombatAttackPercent, 0.03),
+        (PreCombatHpPercent, 0.03),
+        (PreCombatDefensePercent, 0.048),
+        (PreCombatCritRate, 0.024),
+        (PreCombatCritDamage, 0.048),
+        (PreCombatAnomalyProficiency, 9.0),
+        (PreCombatPenetration, 9.0),
+    ]);
+    let mut panel_output = None;
+    for build in [
+        AgentBuild::Panel(Box::new(PanelInput {
+            stats: equipped_panel,
+            equipped_set_counts: BTreeMap::new(),
+        })),
+        AgentBuild::Disc(Box::new(DiscBuildInput { discs })),
+    ] {
+        input.team.first.build = build;
+        let mut party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+        let no_effects = panel::Deltas::default();
+        let before = panel::pre_combat(&party, &no_effects).agents[0].unwrap();
+        panel::adjust(party.agents[0].as_mut().unwrap(), &delta)?;
+        let after = panel::pre_combat(&party, &no_effects).agents[0].unwrap();
+        for (key, expected) in [
+            (PreCombatAttack, 3.0),
+            (PreCombatHp, 30.0),
+            (PreCombatDefense, 3.84),
+            (PreCombatCritRate, 0.024),
+            (PreCombatCritDamage, 0.048),
+            (PreCombatAnomalyProficiency, 9.0),
+            (PreCombatPenetration, 9.0),
+        ] {
+            assert!((after[key] - before[key] - expected).abs() < 1e-12);
+        }
+        match panel_output {
+            Some(expected) => assert_eq!(after, expected),
+            None => panel_output = Some(after),
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn conversion_rejects_invalid_steps_and_scaled_cap_endpoints() {
     let registry = CustomRuleRegistry::standard();
     let template = convert(

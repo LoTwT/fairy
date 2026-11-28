@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail, ensure};
 use fairy_schema::{
-    AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AttributeValue, BangbooInput,
+    AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AttributeValue, BangbooInput, DiscPiece,
     EffectRecipient, Element, EnemyParameters, EnemySpec, EntityId, GrowthRate, MonsterVariant,
     NormalizedCatalog, StatKey, StatSheet, StatStage, TeamInput,
 };
@@ -18,15 +18,19 @@ pub const fn slot_index(slot: AgentSlot) -> usize {
     }
 }
 
+#[derive(Clone)]
 pub struct Agent<'a> {
     pub input: &'a AgentBuildInput,
     pub record: &'a AgentRecord,
     pub sets: BTreeMap<EntityId, u8>,
     pub base: StatSheet,
     pub gear: StatSheet,
+    gear_without_discs: StatSheet,
+    adjustment: StatSheet,
     pub engine_specialty_matches: bool,
 }
 
+#[derive(Clone)]
 pub struct Party<'a> {
     pub agents: [Option<Agent<'a>>; 3],
     pub input: &'a TeamInput,
@@ -192,7 +196,7 @@ fn build_agent<'a>(
                 * (1.0 + promotion.advanced_attribute_growth);
         }
     }
-    let sets = match &input.build {
+    let (sets, equipped_gear) = match &input.build {
         AgentBuild::Panel(panel) => {
             validate_sheet(&panel.stats, "局外面板")?;
             ensure!(
@@ -214,23 +218,42 @@ fn build_agent<'a>(
                     .all(|&key| key.stage() == StatStage::PreCombat || panel.stats[key] == 0.0),
                 "局外面板不能提供局内属性"
             );
-            panel.equipped_set_counts.clone()
+            (panel.equipped_set_counts.clone(), gear)
         }
-        AgentBuild::Disc(build) => {
-            let mut sets = BTreeMap::new();
-            for disc in build.discs.iter().flatten() {
-                *sets.entry(disc.set.clone()).or_insert(0) += 1;
-                for stat in std::iter::once(&disc.main_stat).chain(&disc.sub_stats) {
-                    ensure!(
-                        stat.value.is_finite() && stat.stat.stage() == StatStage::PreCombat,
-                        "驱动盘词条无效"
-                    );
-                    gear[stat.stat] += stat.value;
-                }
-            }
-            sets
-        }
+        AgentBuild::Disc(build) => disc_stats(&build.discs, gear)?,
     };
+    validate_sets(&sets, catalog)?;
+    Ok(Agent {
+        input,
+        record,
+        sets,
+        base,
+        gear: equipped_gear,
+        gear_without_discs: gear,
+        adjustment: StatSheet::default(),
+        engine_specialty_matches,
+    })
+}
+
+fn disc_stats(
+    discs: &[Option<DiscPiece>; 6],
+    mut stats: StatSheet,
+) -> Result<(BTreeMap<EntityId, u8>, StatSheet)> {
+    let mut sets = BTreeMap::new();
+    for disc in discs.iter().flatten() {
+        *sets.entry(disc.set.clone()).or_insert(0) += 1;
+        for stat in std::iter::once(&disc.main_stat).chain(&disc.sub_stats) {
+            ensure!(
+                stat.value.is_finite() && stat.stat.stage() == StatStage::PreCombat,
+                "驱动盘词条无效"
+            );
+            stats[stat.stat] += stat.value;
+        }
+    }
+    Ok((sets, stats))
+}
+
+fn validate_sets(sets: &BTreeMap<EntityId, u8>, catalog: &NormalizedCatalog) -> Result<()> {
     for set in sets.keys() {
         ensure!(
             catalog.drive_discs.iter().any(|record| record.id == *set),
@@ -238,14 +261,35 @@ fn build_agent<'a>(
             set.0
         );
     }
-    Ok(Agent {
-        input,
-        record,
-        sets,
-        base,
-        gear,
-        engine_specialty_matches,
-    })
+    Ok(())
+}
+
+pub(crate) fn replace_discs(
+    agent: &mut Agent<'_>,
+    discs: &[Option<DiscPiece>; 6],
+    catalog: &NormalizedCatalog,
+) -> Result<()> {
+    ensure!(
+        matches!(agent.input.build, AgentBuild::Disc(_)),
+        "仅配装模式支持替换驱动盘"
+    );
+    let (sets, stats) = disc_stats(discs, agent.gear_without_discs)?;
+    validate_sets(&sets, catalog)?;
+    agent.sets = sets;
+    agent.gear = stats;
+    Ok(())
+}
+
+pub(crate) fn adjust(agent: &mut Agent<'_>, delta: &StatSheet) -> Result<()> {
+    validate_sheet(delta, "局外属性增量")?;
+    ensure!(
+        StatKey::ALL
+            .iter()
+            .all(|&key| key.stage() == StatStage::PreCombat || delta[key] == 0.0),
+        "局外属性增量不能提供局内属性"
+    );
+    agent.adjustment = *delta;
+    Ok(())
 }
 
 pub(crate) fn bangboo_active_skill_level(input: &BangbooInput) -> Result<u8> {
@@ -528,9 +572,8 @@ pub fn add_deltas(left: &mut Deltas, right: &Deltas) {
     }
 }
 
-fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
+fn apply_modifiers(out: &mut StatSheet, base: &StatSheet, deltas: &StatSheet, enemy: bool) {
     use StatKey::*;
-    let mut out = base;
     for key in StatKey::ALL
         .iter()
         .copied()
@@ -555,8 +598,14 @@ fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
             out[attribute] += base[attribute] * deltas[percent];
         }
     }
+}
+
+fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
+    let mut out = base;
+    apply_modifiers(&mut out, &base, deltas, enemy);
     if !enemy {
-        out[PreCombatAnomalyMastery] = out[PreCombatAnomalyMastery].floor();
+        let key = StatKey::PreCombatAnomalyMastery;
+        out[key] = out[key].floor();
     }
     out
 }
@@ -565,11 +614,27 @@ pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
     let agents = std::array::from_fn(|index| {
         let agent = party.agents[index].as_ref()?;
         Some(match &agent.input.build {
-            AgentBuild::Panel(panel) => panel.stats,
+            AgentBuild::Panel(panel) => {
+                let mut stats = panel.stats;
+                apply_modifiers(&mut stats, &agent.base, &agent.adjustment, false);
+                use StatKey::{PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent};
+                if agent.adjustment[PreCombatAnomalyMastery] != 0.0
+                    || agent.adjustment[PreCombatAnomalyMasteryPercent] != 0.0
+                {
+                    stats[PreCombatAnomalyMastery] = stats[PreCombatAnomalyMastery].floor();
+                }
+                stats
+            }
             AgentBuild::Disc(_) => {
                 let mut modifiers = agent.gear;
-                for (value, delta) in modifiers.0.iter_mut().zip(deltas[index].0) {
+                for ((value, delta), adjustment) in modifiers
+                    .0
+                    .iter_mut()
+                    .zip(deltas[index].0)
+                    .zip(agent.adjustment.0)
+                {
                     *value += delta;
+                    *value += adjustment;
                 }
                 calculate(agent.base, &modifiers, false)
             }

@@ -8,10 +8,14 @@ license.workspace = true
 fairy-data.workspace = true
 fairy-formula.workspace = true
 fairy-schema.workspace = true
+fairy-solver.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

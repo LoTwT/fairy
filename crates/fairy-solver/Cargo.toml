@@ -1,0 +1,14 @@
+[package]
+name = "fairy-solver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+fairy-formula.workspace = true
+fairy-schema.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -327,7 +327,7 @@ fn check_yuzu(engine: &Engine<'_>) -> Result<()> {
 fn check_lucia(engine: &Engine<'_>) -> Result<()> {
     let mut input = calc(1451, 1371);
     input.team.first.training.mindscape = 6;
-    input.custom_skills[0].id = EntityId(1451003);
+    input.custom_skills.clear();
     input.combo.hits[0].skill = EntityId(1451003);
     group(&mut input, "lucia.dark_break");
     group(&mut input, "lucia.spring");
@@ -356,6 +356,28 @@ fn check_lucia(engine: &Engine<'_>) -> Result<()> {
         close(owner(&trace, PreCombatCritDamage), 0.60);
         close(owner(&trace, PreCombatDamageBonus), 0.35);
         close(owner(&trace, PreCombatAttack), 100.0 + hp * 0.02);
+    }
+    for training_group in ["basic", "dodge", "assist"] {
+        input
+            .team
+            .first
+            .training
+            .skill_levels
+            .insert(training_group.into(), 12);
+    }
+    for skill in [21451110, 21451118, 21451122, 21451136] {
+        input.combo.hits[0].skill = EntityId(skill);
+        for (mindscape, bonus, crit) in [(1, 0.20, 1.0), (2, 0.35, 1.0), (6, 0.35, 1.60)] {
+            input.team.first.training.mindscape = mindscape;
+            let trace = engine.evaluate_combo(&input)?;
+            close(owner(&trace, PreCombatDamageBonus), bonus);
+            close(
+                owner(&trace, PreCombatCritDamage),
+                if mindscape == 6 { 0.60 } else { 0.30 },
+            );
+            assert!(trace.hits[0].totals.damage > 0.0);
+            close(trace.hits[0].segments[0].zones.crit.expected(), crit);
+        }
     }
     Ok(())
 }
@@ -423,12 +445,7 @@ fn signed_supports_bind_text_and_apply_snapshot_buffs() -> Result<()> {
 
     let catalog = normalizer::normalize(&snapshots, "3.3")?;
     let registry = CustomRuleRegistry::standard();
-    let mut audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
-    // Analytical fixtures choose their own coefficients and contexts for these rule IDs.
-    audit
-        .catalog
-        .skills
-        .retain(|entry| ![1451003].contains(&entry.skill.id.0));
+    let audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
     let engine = Engine {
         catalog: &catalog,
         rules: &audit.catalog,

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
 use fairy_schema::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     anomaly,
@@ -11,7 +11,7 @@ use crate::{
     panel::{self, Panels, Party},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct FastPath {
     pub damage: f64,
     pub displayed_damage: f64,
@@ -126,31 +126,11 @@ pub struct Engine<'a> {
 
 impl Engine<'_> {
     pub fn evaluate_combo(&self, input: &CalculationInput) -> Result<TracePath> {
-        let prepared = self.prepare(input)?;
-        let mut trace = TracePath {
-            totals: FastPath::default(),
-            policy: input.policy,
-            buff_groups: Vec::new(),
-            hits: Vec::new(),
-            needs_verify: BTreeSet::new(),
-        };
-        if prepared.party.slots().any(|slot| {
-            prepared
-                .party
-                .agent(slot)
-                .is_ok_and(|agent| agent.input.engine.is_some())
-        }) {
-            trace
-                .needs_verify
-                .insert("policy/weapon_growth_and_white_stat_rounding".into());
-        }
-        trace.totals = prepared.run(Some(&mut trace))?;
-        trace.buff_groups = prepared.groups;
-        Ok(trace)
+        self.compile(input)?.evaluate_combo()
     }
 
     pub fn evaluate_fast(&self, input: &CalculationInput) -> Result<FastPath> {
-        self.prepare(input)?.run(None)
+        self.compile(input)?.evaluate_fast()
     }
 
     pub fn evaluate_entry_toggle_delta(
@@ -175,7 +155,7 @@ impl Engine<'_> {
         id: &str,
         is_group: bool,
     ) -> Result<ToggleDelta> {
-        let prepared = self.prepare(input)?;
+        let prepared = self.compile(input)?;
         let matched: Vec<_> = prepared
             .groups
             .iter()
@@ -239,40 +219,179 @@ impl Engine<'_> {
         })
     }
 
-    fn prepare<'a>(&'a self, input: &'a CalculationInput) -> Result<Prepared<'a>> {
+    pub fn compile<'a>(&'a self, input: &'a CalculationInput) -> Result<CompiledInput<'a>> {
         direct::validate_policy(&input.policy)?;
         ensure!(
             self.catalog.version == self.rules.version,
             "规则与数据版本不匹配"
         );
         ensure!(!input.combo.hits.is_empty(), "招式组合不能为空");
-        let mut ids = BTreeSet::new();
-        for skill in self
+        let mut skills = BTreeMap::new();
+        for (skill, evidence) in self
             .rules
             .skills
             .iter()
-            .map(|bound| &bound.skill)
-            .chain(&input.custom_skills)
+            .map(|bound| (&bound.skill, bound.evidence))
+            .chain(
+                input
+                    .custom_skills
+                    .iter()
+                    .map(|skill| (skill, EvidenceLevel::Provisional)),
+            )
         {
             validate_skill(skill)?;
-            ensure!(ids.insert(&skill.id), "重复技能 ID {}", skill.id.0);
+            ensure!(
+                skills.insert(skill.id.clone(), (skill, evidence)).is_none(),
+                "重复技能 ID {}",
+                skill.id.0
+            );
         }
         let party = panel::prepare(&input.team, &input.enemy, self.catalog)?;
-        let groups = effects::expand(
-            &party,
-            input.field.as_ref(),
-            self.catalog,
-            self.rules,
-            &input.buffs,
-            self.registry,
-        )?;
-        Ok(Prepared {
+        let mut fixed_rules = Vec::new();
+        let mut disc_rules = BTreeMap::<_, Vec<_>>::new();
+        for rule in &self.rules.effects {
+            if let RuleSource::DriveDisc { id, .. } = &rule.source {
+                disc_rules.entry(id.clone()).or_default().push(rule);
+            } else if effects::rule_applies(&party, input.field.as_ref(), rule) {
+                fixed_rules.push(rule);
+            }
+        }
+        let mut compiled = CompiledInput {
             input,
             party,
-            rules: self.rules,
+            catalog: self.catalog,
             registry: self.registry,
+            skills,
+            fixed_rules,
+            disc_rules,
+            groups: Vec::new(),
+        };
+        compiled.groups = compiled.expand(&compiled.party, false)?;
+        Ok(compiled)
+    }
+}
+
+type SkillIndex<'a> = BTreeMap<EntityId, (&'a SkillSpec, EvidenceLevel)>;
+
+/// Reusable snapshot for a fixed team, target, field, combo and buff configuration.
+pub struct CompiledInput<'a> {
+    input: &'a CalculationInput,
+    party: Party<'a>,
+    catalog: &'a NormalizedCatalog,
+    registry: &'a CustomRuleRegistry,
+    skills: SkillIndex<'a>,
+    fixed_rules: Vec<&'a BoundEffect>,
+    disc_rules: BTreeMap<EntityId, Vec<&'a BoundEffect>>,
+    groups: Vec<BuffGroup>,
+}
+
+impl CompiledInput<'_> {
+    fn evaluator<'a>(&'a self, party: &'a Party<'a>, groups: &'a [BuffGroup]) -> Prepared<'a> {
+        Prepared {
+            input: self.input,
+            party,
+            registry: self.registry,
+            skills: &self.skills,
             groups,
-        })
+        }
+    }
+
+    fn expand(&self, party: &Party<'_>, replacing_discs: bool) -> Result<Vec<BuffGroup>> {
+        let sets: BTreeSet<_> = party
+            .agents
+            .iter()
+            .flatten()
+            .flat_map(|agent| agent.sets.keys())
+            .collect();
+        let disc_rules = sets
+            .into_iter()
+            .filter_map(|set| self.disc_rules.get(set))
+            .flatten()
+            .copied();
+        effects::expand_rules(
+            party,
+            self.input.field.as_ref(),
+            self.catalog,
+            self.fixed_rules.iter().copied().chain(disc_rules),
+            &self.input.buffs,
+            self.registry,
+            replacing_discs,
+        )
+    }
+
+    pub fn element(&self, slot: AgentSlot) -> Result<Element> {
+        Ok(self.party.agent(slot)?.record.element)
+    }
+
+    pub fn evaluate_combo(&self) -> Result<TracePath> {
+        let mut trace = TracePath {
+            totals: FastPath::default(),
+            policy: self.input.policy,
+            buff_groups: Vec::new(),
+            hits: Vec::new(),
+            needs_verify: BTreeSet::new(),
+        };
+        if self
+            .party
+            .agents
+            .iter()
+            .flatten()
+            .any(|agent| agent.input.engine.is_some())
+        {
+            trace
+                .needs_verify
+                .insert("policy/weapon_growth_and_white_stat_rounding".into());
+        }
+        trace.totals = self
+            .evaluator(&self.party, &self.groups)
+            .run(Some(&mut trace))?;
+        trace.buff_groups = self.groups.clone();
+        Ok(trace)
+    }
+
+    pub fn evaluate_fast(&self) -> Result<FastPath> {
+        self.evaluator(&self.party, &self.groups).run(None)
+    }
+
+    /// Evaluate one slot's alternative equipment and local stat modifiers.
+    pub fn evaluate_fast_with(
+        &self,
+        slot: AgentSlot,
+        delta: &StatSheet,
+        discs: Option<&[Option<DiscPiece>; 6]>,
+    ) -> Result<FastPath> {
+        let mut replacement_team;
+        let mut party = self.party.clone();
+        let index = panel::slot_index(slot);
+        let agent = party.agents[index]
+            .as_mut()
+            .with_context(|| format!("队伍槽位 {slot:?} 为空"))?;
+        panel::adjust(agent, delta)?;
+        if let Some(discs) = discs {
+            panel::replace_discs(agent, discs, self.catalog)?;
+            replacement_team = self.input.team.clone();
+            let replacement = match slot {
+                AgentSlot::First => &mut replacement_team.first,
+                AgentSlot::Second => replacement_team.second.as_mut().expect("occupied slot"),
+                AgentSlot::Third => replacement_team.third.as_mut().expect("occupied slot"),
+            };
+            let AgentBuild::Disc(build) = &mut replacement.build else {
+                unreachable!("validated disc build")
+            };
+            build.discs.clone_from(discs);
+            agent.input = [
+                Some(&replacement_team.first),
+                replacement_team.second.as_ref(),
+                replacement_team.third.as_ref(),
+            ][index]
+                .expect("occupied slot");
+            party.input = &replacement_team;
+            if agent.sets != self.party.agent(slot)?.sets {
+                let groups = self.expand(&party, true)?;
+                return self.evaluator(&party, &groups).run(None);
+            }
+        }
+        self.evaluator(&party, &self.groups).run(None)
     }
 }
 
@@ -322,10 +441,10 @@ pub fn validate_skill(skill: &SkillSpec) -> Result<()> {
 
 struct Prepared<'a> {
     input: &'a CalculationInput,
-    party: Party<'a>,
-    rules: &'a RuleCatalog,
+    party: &'a Party<'a>,
+    skills: &'a SkillIndex<'a>,
     registry: &'a CustomRuleRegistry,
-    groups: Vec<BuffGroup>,
+    groups: &'a [BuffGroup],
 }
 
 struct Attack<'a> {
@@ -340,14 +459,9 @@ struct Attack<'a> {
 
 impl Prepared<'_> {
     fn skill(&self, id: &EntityId) -> Result<(&SkillSpec, EvidenceLevel)> {
-        if let Some(rule) = self.rules.skills.iter().find(|rule| rule.skill.id == *id) {
-            return Ok((&rule.skill, rule.evidence));
-        }
-        self.input
-            .custom_skills
-            .iter()
-            .find(|skill| skill.id == *id)
-            .map(|skill| (skill, EvidenceLevel::Provisional))
+        self.skills
+            .get(id)
+            .copied()
             .with_context(|| format!("没有技能 {} 的伤害定义", id.0))
     }
 
@@ -448,8 +562,8 @@ impl Prepared<'_> {
             target_hp_ratio,
         };
         let mut resolution = effects::resolve(
-            &self.party,
-            &self.groups,
+            self.party,
+            self.groups,
             event,
             self.registry,
             trace.is_some(),
@@ -495,8 +609,8 @@ impl Prepared<'_> {
             });
             let mut sample_resolution = if let Some(event) = sample_event {
                 Some(effects::resolve(
-                    &self.party,
-                    &self.groups,
+                    self.party,
+                    self.groups,
                     event,
                     self.registry,
                     trace.is_some(),
@@ -541,7 +655,7 @@ impl Prepared<'_> {
                 sample_element
             } else {
                 panel::matching_element(
-                    &self.party,
+                    self.party,
                     resistance_slot,
                     sample_element,
                     attack.combo.context.resistance_element,

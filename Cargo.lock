@@ -283,8 +283,10 @@ dependencies = [
  "fairy-data",
  "fairy-formula",
  "fairy-schema",
+ "fairy-solver",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -321,6 +323,16 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde-big-array",
+]
+
+[[package]]
+name = "fairy-solver"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fairy-formula",
+ "fairy-schema",
+ "serde",
 ]
 
 [[package]]
