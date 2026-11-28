@@ -1,0 +1,36 @@
+[
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、0 影画青衣，无音擎，空盘与仅穿 6 号位冲击力盘。",
+    "agent": 1251,
+    "mindscape": 0,
+    "stat": "pre_combat_impact",
+    "disc_stat": { "stat": "pre_combat_impact_percent", "value": 0.18 },
+    "observed": [136, 160],
+    "compare_floor": true,
+    "tolerance": 0
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、2 影画仪玄，无音擎，空盘与仅穿 6 号位生命值盘（无固定生命）。保留浮点复算，容许至 1.1 点精度差。",
+    "agent": 1371,
+    "mindscape": 2,
+    "stat": "pre_combat_hp",
+    "disc_stat": { "stat": "pre_combat_hp_percent", "value": 0.30 },
+    "observed": [8373, 10885],
+    "tolerance": 1.1
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、1 影画薇薇安，无音擎，空盘与仅穿 6 号位异常掌控盘。",
+    "agent": 1331,
+    "mindscape": 1,
+    "stat": "pre_combat_anomaly_mastery",
+    "disc_stat": { "stat": "pre_combat_anomaly_mastery_percent", "value": 0.30 },
+    "observed": [144, 187],
+    "tolerance": 0
+  }
+]

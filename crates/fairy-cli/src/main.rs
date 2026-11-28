@@ -283,6 +283,15 @@ fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<(
                     );
                 }
             }
+            if let Some(expected) = case.expected.noncritical_displayed_damage {
+                let actual = trace.displayed_uncritical_damage();
+                ensure!(
+                    actual == expected,
+                    "{} 的未暴击跳字预期 {expected}，实际 {actual}",
+                    case.name
+                );
+                println!("  未暴击跳字 {actual}（对照差值 0）");
+            }
             println!(
                 "PASS {:?} {} (未确认项 {})",
                 case.evidence,

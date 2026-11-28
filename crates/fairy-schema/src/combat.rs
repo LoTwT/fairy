@@ -225,6 +225,7 @@ pub struct GoldenCase {
 pub struct GoldenExpected {
     pub damage: f64,
     pub displayed_damage: f64,
+    pub noncritical_displayed_damage: Option<f64>,
     pub tolerance: f64,
     pub daze: Option<f64>,
     pub buildup: Option<f64>,

@@ -2,7 +2,9 @@
 
 ## 来源优先级
 
-机制与常数优先使用 P0 游戏实测，其次为 [NGA 机制导论](../references/zzz-data-introduction.txt)、可追溯的 NGA 3.x 机制考据，以及用于只读对照的 [ZZZ-HP](https://github.com/Nie7bai/ZZZ-HP/tree/d22699a7e1b8d25fab5ad1531055e9d58523a03c)。全局常数统一维护在[公式规范](formulas-3.3.md)。游戏数据从 Nanoka 读取，缺失时可引用同版本、同实体范围的 ZZZ-HP 资料。每个补充项应保留来源和证据；机制分歧与三方缺失统一维护在[待确认项](open-questions.md)。
+机制与常数以 P0 游戏实测为准。P1 使用 [NGA 机制导论](../references/zzz-data-introduction.txt)和可追溯的 NGA 3.x 考据解释底层机制。社区计算器对照也属 P1，优先核查 [ZZZ-HP](https://github.com/Nie7bai/ZZZ-HP/tree/d22699a7e1b8d25fab5ad1531055e9d58523a03c)，其次为 [zzz_calculator](https://github.com/ZztIsolation/zzz_calculator)。
+
+社区计算器仅作事实核对，禁止移植其数据结构或站点兼容特例。游戏数据以 Nanoka 为源，缺失时可按上述顺序引用同版本、同实体范围的资料，保留来源和证据。机制分歧升级为 P0 实测，和缺失项一并登记于[待确认项](open-questions.md)。全局常数统一维护在[公式规范](formulas-3.3.md)。
 
 ## 抓取
 

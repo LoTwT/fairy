@@ -37,6 +37,21 @@ pub struct TracePath {
     pub needs_verify: BTreeSet<String>,
 }
 
+impl TracePath {
+    pub fn displayed_uncritical_damage(&self) -> f64 {
+        self.hits
+            .iter()
+            .map(|hit| {
+                hit.segments
+                    .iter()
+                    .map(|segment| segment.zones.displayed_uncritical_damage())
+                    .sum::<f64>()
+                    * hit.repetitions as f64
+            })
+            .sum()
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct HitTrace {
     #[serde(skip)]

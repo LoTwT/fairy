@@ -148,6 +148,10 @@ impl Default for Zones {
 }
 
 impl Zones {
+    pub(crate) fn displayed_uncritical_damage(self) -> f64 {
+        display_hit(self.uncritical_damage().max(0.0))
+    }
+
     pub fn uncritical_damage(self) -> f64 {
         self.base
             * self.multiplier

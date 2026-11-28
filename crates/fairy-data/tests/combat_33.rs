@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use fairy_data::{normalizer, rules};
-use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
+use fairy_formula::{effects::CustomRuleRegistry, panel, pipeline::Engine};
 use fairy_schema::*;
 
 fn workspace() -> PathBuf {
@@ -13,9 +13,13 @@ fn workspace() -> PathBuf {
 }
 
 fn actual_cases(root: &Path) -> Result<Vec<GoldenCase>> {
-    Ok(serde_json::from_slice(&fs::read(
-        root.join("data/golden/static-3.3.json"),
-    )?)?)
+    let mut cases = Vec::new();
+    for name in ["static-3.3.json", "p0-direct-3.3.json"] {
+        let entries: Vec<GoldenCase> =
+            serde_json::from_slice(&fs::read(root.join("data/golden").join(name))?)?;
+        cases.extend(entries);
+    }
+    Ok(cases)
 }
 
 fn attack(stage: &fairy_formula::panel::Panels, slot: usize) -> f64 {
@@ -63,6 +67,77 @@ fn check_weapon_base(
     weapon.level = 1;
     weapon.promotion = 0;
     check_close(base(&team)? - unarmed, 53.2128);
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct GoldenCoreBase {
+    version: String,
+    evidence: EvidenceLevel,
+    reference: String,
+    agent: EntityId,
+    mindscape: u8,
+    stat: StatKey,
+    disc_stat: DiscStat,
+    observed: [f64; 2],
+    #[serde(default)]
+    compare_floor: bool,
+    tolerance: f64,
+}
+
+fn check_core_base(root: &Path, catalog: &NormalizedCatalog, enemy: &EnemySpec) -> Result<()> {
+    let cases: Vec<GoldenCoreBase> = serde_json::from_slice(&fs::read(
+        root.join("data/golden/panel/core-base-3.3.json"),
+    )?)?;
+    for case in cases {
+        assert_eq!(case.version, catalog.version);
+        assert_eq!(case.evidence, EvidenceLevel::VerifiedInGame);
+        assert!(!case.reference.is_empty());
+        let disc = DiscPiece {
+            // One piece supplies its main stat without activating any set bonus.
+            set: EntityId(31000),
+            level: 15,
+            rank: 5,
+            main_stat: case.disc_stat,
+            sub_stats: Vec::new(),
+        };
+        let mut team = TeamInput {
+            first: AgentBuildInput {
+                agent: case.agent,
+                training: AgentTraining {
+                    level: 60,
+                    promotion: 5,
+                    core_level: 6,
+                    mindscape: case.mindscape,
+                    potential: 0,
+                    skill_levels: Default::default(),
+                },
+                engine: None,
+                build: AgentBuild::Disc(Box::new(DiscBuildInput {
+                    discs: Default::default(),
+                })),
+            },
+            second: None,
+            third: None,
+            bangboo: None,
+        };
+        for (disc, observed) in [None, Some(disc)].into_iter().zip(case.observed) {
+            let AgentBuild::Disc(build) = &mut team.first.build else {
+                unreachable!()
+            };
+            build.discs[5] = disc;
+            let party = panel::prepare(&team, enemy, catalog)?;
+            let panels = panel::pre_combat(&party, &[StatSheet::default(); 5]);
+            let raw = panels.get(EffectRecipient::Agent(AgentSlot::First))?[case.stat];
+            let reproduced = if case.compare_floor { raw.floor() } else { raw };
+            let error = (reproduced - observed).abs();
+            eprintln!(
+                "P0 {} {:?}: 复算 {raw:.6}，对照值 {reproduced:.6}，游戏 {observed}，差 {error:.6}",
+                team.first.agent.0, case.stat
+            );
+            assert!(error <= case.tolerance, "超过 {0} 点容差", case.tolerance);
+        }
+    }
     Ok(())
 }
 
@@ -135,6 +210,7 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     };
     let cases = actual_cases(&root)?;
     check_weapon_base(&root, &catalog, &cases[0].input)?;
+    check_core_base(&root, &catalog, &cases[0].input.enemy)?;
     for case in &cases {
         let trace = engine
             .evaluate_combo(&case.input)
@@ -151,6 +227,14 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
             "{} display",
             case.name
         );
+        if let Some(expected) = case.expected.noncritical_displayed_damage {
+            assert_eq!(
+                trace.displayed_uncritical_damage(),
+                expected,
+                "{}",
+                case.name
+            );
+        }
     }
     let multiplayer = &cases
         .iter()

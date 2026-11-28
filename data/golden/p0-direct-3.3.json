@@ -1,0 +1,140 @@
+[
+  {
+    "name": "安比·德玛拉普攻第一段对 70 级杜拉罕（手填）",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家实测。60 级安比·德玛拉核心技 F、6 影画、16 级普攻、无音擎和驱动盘。训练场 70 级杜拉罕（30000:11154）未失衡，首段未暴击跳字 228。期望伤害为解析对照。",
+    "version": "3.3",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1011,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16,
+              "dodge": 16,
+              "assist": 16,
+              "special": 16,
+              "chain": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_attack": 658,
+                "pre_combat_crit_rate": 0.05,
+                "pre_combat_crit_damage": 0.5
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1011001,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 233.24729166666668,
+      "displayed_damage": 233.7,
+      "noncritical_displayed_damage": 228,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "安比·德玛拉普攻第一段对 70 级杜拉罕（装备）",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家实测。60 级安比·德玛拉核心技 F、6 影画、16 级普攻、无音擎和驱动盘。训练场 70 级杜拉罕（30000:11154）未失衡，首段未暴击跳字 228。期望伤害为解析对照。",
+    "version": "3.3",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1011,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16,
+              "dodge": 16,
+              "assist": 16,
+              "special": 16,
+              "chain": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1011001,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 233.58652822916665,
+      "displayed_damage": 233.7,
+      "noncritical_displayed_damage": 228,
+      "tolerance": 1e-8
+    }
+  }
+]

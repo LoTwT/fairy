@@ -1,6 +1,6 @@
 # 3.3 静态伤害规范
 
-常规乘区、等级表与异常快照沿用 [NGA 机制导论 §1 至 3](../references/zzz-data-introduction.txt)。3.x 增量对照 3.3 快照原文、[ZZZ-HP 计算说明](https://github.com/Nie7bai/ZZZ-HP/blob/d22699a7e1b8d25fab5ad1531055e9d58523a03c/CALCULATOR_FORMULAS.md)及对应实现。待实测常数和分歧见[待确认项](open-questions.md)。
+常规乘区、等级表与异常快照沿用 [NGA 机制导论 §1 至 3](../references/zzz-data-introduction.txt)。3.x 增量按[来源优先级](data-sources.md#来源优先级)核对 P0、3.3 快照原文与 P1 依据。P1 社区计算器依次参考 [ZZZ-HP](https://github.com/Nie7bai/ZZZ-HP/tree/d22699a7e1b8d25fab5ad1531055e9d58523a03c)和 [zzz_calculator](https://github.com/ZztIsolation/zzz_calculator)。待实测常数和分歧见[待确认项](open-questions.md)。
 
 ## 数值与结算单位
 
@@ -9,6 +9,8 @@
 显示层在取整前吸收紧邻正整数的浮点运算误差。数学期望保持原精度。快速与追踪路径共享同一个伤害函数。
 
 局外初始属性为 `基础值 × (1 + 局外比例加成) + 局外固定值`。局内最终属性通常为 `初始值 × (1 + 局内比例加成) + 局内固定值`。异常掌控在局外面板生成及局内计算积蓄前分别向下取整。局内百分比以角色初始基础值为底的处理见待确认项。两阶段转模的来源读取规则见[增益规范](effect-system.md)。
+
+P0 确认核心技 `11101`（生命值）、`12201`（冲击力）和 `31401`（异常掌控）计入对应局外百分比加成的基础值。未确认的中间精度继续保留浮点。黄金样本可为已知面板精度差指定逐项绝对容差，例如仪玄生命值允许 1.1 点。已观测的未暴击跳字要求整数精确匹配。中间取整精度留待统一实测收口。
 
 ## 防御等级基数
 
