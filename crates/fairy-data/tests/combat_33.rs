@@ -244,12 +244,15 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     let trace = engine.evaluate_combo(multiplayer)?;
     let hit = &trace.hits[0];
     let first_panel = hit.panels.pre_combat.agents[0].context("朱鸢局外面板")?;
-    check_close(first_panel[PreCombatCritRate], 0.25);
+    check_close(first_panel[PreCombatCritRate], 0.10);
+    check_close(
+        hit.panels.final_panels.agents[0].unwrap()[PreCombatCritRate],
+        0.10 + 0.15 + 0.30,
+    );
     assert!(
         hit.effects
             .iter()
-            .any(|effect| effect.entry_id == "first/riot_suppressor.crit.r1"
-                && effect.inactive_reason == Some(InactiveReason::IncludedInPanel))
+            .any(|effect| effect.entry_id == "first/riot_suppressor.crit.r1" && effect.active)
     );
     check_close(
         hit.panels.final_panels.agents[0].unwrap()[PreCombatDamageBonus],
@@ -296,7 +299,11 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     disc.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput { discs }));
     let actual = engine.evaluate_combo(&disc)?;
     let pre = actual.hits[0].panels.pre_combat.agents[0].unwrap();
-    check_close(pre[PreCombatCritRate], 0.20);
+    check_close(pre[PreCombatCritRate], 0.05);
+    check_close(
+        actual.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatCritRate],
+        0.05 + 0.15 + 0.30,
+    );
     check_close(pre[PreCombatAnomalyMastery], (master + 0.9).floor());
     check_close(pre[PreCombatEnergyRegen], 1.2 * 1.2);
 

@@ -322,9 +322,7 @@
         "id": "qingming.crit.r1",
         "source_text_hash": "e4ae01caba27daaa65c8f8035da87c92d5b74bd91944aa1d794330a0414236d5",
         "evidence": "consensus",
-        "ignored_clauses": [
-          "只录制精炼一阶和常驻暴击。"
-        ],
+        "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
           "kind": "independent"
@@ -335,7 +333,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.2
             }

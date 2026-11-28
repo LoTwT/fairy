@@ -892,7 +892,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.15
             }
@@ -1001,7 +1001,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.188
             }
@@ -1110,7 +1110,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.226
             }
@@ -1219,7 +1219,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.264
             }
@@ -1328,7 +1328,7 @@
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "pre_combat_crit_rate",
+            "stat": "combat_direct_crit_rate",
             "amount": {
               "fixed": 0.3
             }

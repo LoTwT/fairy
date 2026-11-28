@@ -1264,7 +1264,7 @@
             "input": {
               "stats": {
                 "pre_combat_attack": 2200,
-                "pre_combat_crit_rate": 0.25,
+                "pre_combat_crit_rate": 0.10,
                 "pre_combat_crit_damage": 0.5,
                 "pre_combat_ether_damage_bonus": 0.35
               },

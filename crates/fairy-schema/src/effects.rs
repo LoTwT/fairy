@@ -209,6 +209,7 @@ pub enum Condition {
     DamageTypeIs(DamageType),
     ElementIs(Element),
     SourceElementIs(Element),
+    SourceAgentIs(EntityId),
     SourceSpecialtyIs(Specialty),
     StatAtLeast {
         owner: StatOwner,
@@ -300,6 +301,8 @@ pub enum EffectPayload {
 pub enum EffectAmount {
     Fixed(f64),
     Parameter { name: String, per_unit: f64 },
+    BasePlusStacks { base: f64, per_stack: f64 },
+    SourceStacks { id: String, per_stack: f64 },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

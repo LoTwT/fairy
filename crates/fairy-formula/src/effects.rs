@@ -373,6 +373,10 @@ fn source_agent<'a>(party: &'a Party<'_>, source: &EffectSource) -> Option<&'a A
     source_slot(source).and_then(|slot| party.agent(slot).ok().map(|agent| agent.record))
 }
 
+fn element_matches(element: Element, expected: Element) -> bool {
+    element == expected || element.damage_bonus_and_resistance_element() == expected
+}
+
 fn static_condition(
     party: &Party<'_>,
     source: &EffectSource,
@@ -403,10 +407,11 @@ fn static_condition(
             !is_or
         }
         Condition::Not(child) => !test(child)?,
-        Condition::SourceElementIs(value) => source_agent(party, source).is_some_and(|record| {
-            record.element == *value
-                || record.element.damage_bonus_and_resistance_element() == *value
-        }),
+        Condition::SourceElementIs(value) => source_agent(party, source)
+            .is_some_and(|record| element_matches(record.element, *value)),
+        Condition::SourceAgentIs(id) => {
+            source_agent(party, source).is_some_and(|record| record.id == *id)
+        }
         Condition::SourceSpecialtyIs(value) => {
             source_agent(party, source).is_some_and(|record| record.specialty == *value)
         }
@@ -589,6 +594,16 @@ fn owner_target(owner: StatOwner, candidate: Candidate<'_>) -> Result<EffectReci
 }
 
 impl Contexts<'_> {
+    fn source_entry(&self, entry: &BuffEntry, id: &str) -> Option<&BuffEntry> {
+        let (prefix, _) = entry.id.rsplit_once('/')?;
+        self.toggles.iter().find_map(|(key, entry)| {
+            (key.rsplit_once('/') == Some((prefix, id))
+                && entry.control.enabled
+                && !matches!(entry.availability, Availability::Unavailable { .. }))
+            .then_some(*entry)
+        })
+    }
+
     fn read(
         &self,
         stage: ReadStage,
@@ -650,8 +665,10 @@ impl Contexts<'_> {
             Condition::SkillHasTag(tag) => self.event.tags.contains(tag),
             Condition::SkillIs(id) => self.event.skill == id,
             Condition::DamageTypeIs(kind) => self.event.damage_type == *kind,
-            Condition::ElementIs(element) => self.event.element == *element,
-            Condition::SourceElementIs(_) | Condition::SourceSpecialtyIs(_) => {
+            Condition::ElementIs(element) => element_matches(self.event.element, *element),
+            Condition::SourceElementIs(_)
+            | Condition::SourceAgentIs(_)
+            | Condition::SourceSpecialtyIs(_) => {
                 static_condition(self.party, &candidate.entry.source, condition) == Some(true)
             }
             Condition::StatAtLeast {
@@ -697,22 +714,9 @@ impl Contexts<'_> {
                 entry.control.enabled
                     && !matches!(entry.availability, Availability::Unavailable { .. })
             }),
-            Condition::SourceEntryStacksAtLeast { id, minimum } => {
-                let prefix = candidate
-                    .entry
-                    .id
-                    .rsplit_once('/')
-                    .map(|(prefix, _)| prefix);
-                self.toggles.iter().any(|(key, entry)| {
-                    key.rsplit_once('/').is_some_and(|(owner, key)| {
-                        Some(owner) == prefix
-                            && key == id
-                            && entry.control.enabled
-                            && entry.control.stacks >= *minimum
-                            && !matches!(entry.availability, Availability::Unavailable { .. })
-                    })
-                })
-            }
+            Condition::SourceEntryStacksAtLeast { id, minimum } => self
+                .source_entry(candidate.entry, id)
+                .is_some_and(|entry| entry.control.stacks >= *minimum),
         })
     }
 }
@@ -735,7 +739,18 @@ fn inactive_reason(
     if !entry.control.enabled {
         return Some(InactiveReason::Disabled);
     }
-    if matches!(entry.effect.stacking, StackingPolicy::Stacks { .. }) && entry.control.stacks == 0 {
+    let has_base = match &entry.effect.payload {
+        EffectPayload::StatMod { amount, .. }
+        | EffectPayload::SpecialMultiplier { amount, .. }
+        | EffectPayload::ElementalBuildupResistanceReduction { amount } => {
+            matches!(amount, EffectAmount::BasePlusStacks { .. })
+        }
+        _ => false,
+    };
+    if matches!(entry.effect.stacking, StackingPolicy::Stacks { .. })
+        && entry.control.stacks == 0
+        && !has_base
+    {
         return Some(InactiveReason::NoStacks);
     }
     (matches!(phase, Phase::PreDirect | Phase::PreConvert)
@@ -870,7 +885,7 @@ fn validate_state_graph(candidates: &[Candidate<'_>], party: &Party<'_>) -> Resu
     Ok(())
 }
 
-fn amount(value: &EffectAmount, entry: &BuffEntry) -> Result<f64> {
+fn amount(value: &EffectAmount, entry: &BuffEntry, ctx: &Contexts<'_>) -> Result<f64> {
     let base = match value {
         EffectAmount::Fixed(value) => *value,
         EffectAmount::Parameter { name, per_unit } => {
@@ -880,6 +895,15 @@ fn amount(value: &EffectAmount, entry: &BuffEntry) -> Result<f64> {
                 .get(name)
                 .with_context(|| format!("{} 缺少参数 {name}", entry.id))?
                 * per_unit
+        }
+        EffectAmount::BasePlusStacks { base, per_stack } => {
+            return Ok(base + per_stack * f64::from(entry.control.stacks));
+        }
+        EffectAmount::SourceStacks { id, per_stack } => {
+            let stacks = ctx
+                .source_entry(entry, id)
+                .map_or(0, |source| source.control.stacks);
+            return Ok(per_stack * f64::from(stacks));
         }
     };
     let stacks = match entry.effect.stacking {
@@ -908,14 +932,14 @@ fn compute<'a>(
                 amount: value,
             } => EffectOutcome::StatDelta {
                 stat: *stat,
-                value: amount(value, entry)?,
+                value: amount(value, entry, ctx)?,
             },
             EffectPayload::ElementalBuildupResistanceReduction { amount: value } => {
                 let agent = source_agent(ctx.party, &entry.source)
                     .context("按属性降低异常积蓄抗性需要代理人来源")?;
                 EffectOutcome::ElementalBuildupResistanceReduction {
                     element: agent.element.damage_bonus_and_resistance_element(),
-                    value: amount(value, entry)?,
+                    value: amount(value, entry, ctx)?,
                 }
             }
             EffectPayload::StatConvert {
@@ -948,7 +972,7 @@ fn compute<'a>(
                 amount: value,
             } => EffectOutcome::Multiplier {
                 bucket: *bucket,
-                value: amount(value, entry)?,
+                value: amount(value, entry, ctx)?,
             },
             EffectPayload::StateGrant(tag) => {
                 tags.insert((candidate.target, tag));
@@ -1166,4 +1190,21 @@ pub fn resolve<'a>(
         active,
         trace,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Element::*, element_matches};
+
+    #[test]
+    fn element_conditions_match_base_buckets_in_one_direction() {
+        for (special, base) in [(Frost, Ice), (AuricInk, Ether), (HonedEdge, Physical)] {
+            assert!(element_matches(special, base));
+            assert!(element_matches(special, special));
+            assert!(element_matches(base, base));
+            assert!(!element_matches(base, special));
+        }
+        assert!(element_matches(Lumen, Lumen));
+        assert!(!element_matches(Lumen, Ether));
+    }
 }
