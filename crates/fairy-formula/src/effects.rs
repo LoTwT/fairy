@@ -403,9 +403,10 @@ fn static_condition(
             !is_or
         }
         Condition::Not(child) => !test(child)?,
-        Condition::SourceElementIs(value) => {
-            source_agent(party, source).is_some_and(|record| record.element == *value)
-        }
+        Condition::SourceElementIs(value) => source_agent(party, source).is_some_and(|record| {
+            record.element == *value
+                || record.element.damage_bonus_and_resistance_element() == *value
+        }),
         Condition::SourceSpecialtyIs(value) => {
             source_agent(party, source).is_some_and(|record| record.specialty == *value)
         }

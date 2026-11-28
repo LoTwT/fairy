@@ -293,6 +293,23 @@ fn check_elemental_buildup(engine: &Engine<'_>) -> Result<()> {
     Ok(())
 }
 
+fn check_ether_wearer(engine: &Engine<'_>) -> Result<()> {
+    for (id, skill_element, bonus) in [
+        (1371, Element::Fire, 0.30),
+        (1331, Element::Fire, 0.30),
+        (1011, Element::Ether, 0.0),
+    ] {
+        let mut calc = input(wearer(id, 34000, 4), None);
+        calc.custom_skills[0].element = skill_element;
+        let trace = engine.evaluate_combo(&calc)?;
+        close(final_stat(&trace, 0, PreCombatCritDamage), bonus);
+        assert!(trace.hits[0].effects.iter().any(|entry| {
+            entry.entry_id == "first/disc.34000.crit_damage" && entry.active == (bonus > 0.0)
+        }));
+    }
+    Ok(())
+}
+
 #[test]
 fn signed_drive_discs_follow_snapshot_conditions_and_stacking() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -313,5 +330,6 @@ fn signed_drive_discs_follow_snapshot_conditions_and_stacking() -> Result<()> {
     check_panel_thresholds(&engine)?;
     check_skill_tags(&engine)?;
     check_radiance(&engine)?;
+    check_ether_wearer(&engine)?;
     check_elemental_buildup(&engine)
 }
