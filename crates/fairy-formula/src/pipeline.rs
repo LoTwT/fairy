@@ -439,6 +439,11 @@ impl Prepared<'_> {
             damage_type: attack.damage_type,
             element,
             tags: &attack.skill.tags,
+            state_tags: if attack.source.is_none() {
+                &attack.combo.context.state_tags
+            } else {
+                &[]
+            },
             target_stunned: attack.combo.target_stunned,
             target_hp_ratio,
         };

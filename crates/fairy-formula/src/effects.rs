@@ -72,6 +72,7 @@ pub struct Event<'a> {
     pub damage_type: DamageType,
     pub element: Element,
     pub tags: &'a [SkillTag],
+    pub state_tags: &'a [StateTag],
     pub target_stunned: bool,
     pub target_hp_ratio: Option<f64>,
 }
@@ -783,6 +784,7 @@ impl Contexts<'_> {
                     || source_target(&candidate.entry.source)
                         .is_some_and(|owner| states.contains(&(owner, tag)))
             }
+            Condition::HitHasTag(tag) => self.event.state_tags.contains(tag),
             Condition::TargetStunned => self.event.target_stunned,
             Condition::TargetHpAtLeast(minimum) => {
                 self.event.target_hp_ratio.is_some_and(|hp| hp >= *minimum)

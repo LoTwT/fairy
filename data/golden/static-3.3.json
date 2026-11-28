@@ -376,8 +376,13 @@
     "name": "仪玄贯穿绕过防御",
     "version": "3.3",
     "evidence": "consensus",
-    "reference": "docs/specs/formulas-3.3.md 贯穿不乘防御区，技能 1371010 的公开倍率为 5.331。",
+    "reference": "docs/specs/formulas-3.3.md 贯穿不乘防御区，技能 1371010 的公开倍率为 5.331。关闭术法宗师指定招式增伤以隔离贯穿公式。",
     "input": {
+      "buffs": {
+        "groups": {
+          "first/yixuan.core.damage": false
+        }
+      },
       "team": {
         "first": {
           "agent": 1371,

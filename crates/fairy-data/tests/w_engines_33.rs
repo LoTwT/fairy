@@ -379,6 +379,9 @@ fn check_ab_team_bonuses(engine: &Engine<'_>) -> Result<()> {
 fn check_rupture_stacks_and_hp_thresholds(engine: &Engine<'_>) -> Result<()> {
     let mut calc = input(wearer(1371, 13019, 5), None, Element::AuricInk);
     calc.custom_skills[0].damage_type = DamageType::Sheer;
+    calc.buffs
+        .groups
+        .insert("first/yixuan.core.damage".into(), false);
     for (stacks, crit) in [(2, 0.0), (3, 0.104)] {
         enable(&mut calc, "first/engine.13019.damage.r5", Some(stacks));
         let trace = engine.evaluate_combo(&calc)?;

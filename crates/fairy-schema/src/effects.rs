@@ -203,6 +203,7 @@ pub enum Condition {
     Or(Vec<Condition>),
     Not(Box<Condition>),
     HasTag(StateTag),
+    HitHasTag(StateTag),
     TargetStunned,
     TargetHpAtLeast(f64),
     TargetHpBelow(f64),

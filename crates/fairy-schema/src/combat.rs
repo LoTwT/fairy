@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AgentSlot, BuffControl, BuffControlOverride, DamageType, EffectSpec, Element, EnemySpec,
-    EntityId, EvidenceLevel, FieldSpec, SkillComboSpec, SkillTag, StatSheet, TeamInput,
+    EntityId, EvidenceLevel, FieldSpec, SkillComboSpec, SkillTag, StatSheet, StateTag, TeamInput,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -50,6 +50,9 @@ impl Default for FormulaPolicy {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct HitContext {
+    /// Observed state or move variant for this combo entry.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub state_tags: Vec<StateTag>,
     pub anomaly_element: Option<Element>,
     pub resistance_element: Option<Element>,
     pub remaining_seconds: Option<f64>,

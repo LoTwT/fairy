@@ -495,6 +495,7 @@ fn recipient_level_requires_an_agent_target() -> Result<()> {
         damage_type: DamageType::RegularDirect,
         element: Element::Fire,
         tags: &[],
+        state_tags: &[],
         target_stunned: false,
         target_hp_ratio: None,
     };
