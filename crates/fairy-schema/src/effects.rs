@@ -224,6 +224,10 @@ pub enum Condition {
     TeamHasSpecialty(Specialty),
     TeamHasElement(Element),
     TeamHasFaction(String),
+    TeamFactionAtLeast {
+        faction: String,
+        minimum: u8,
+    },
     OtherHasFaction(String),
     OtherHasSpecialty(Specialty),
     OtherHasElement(Element),
@@ -311,6 +315,7 @@ pub enum EffectAmount {
     Fixed(f64),
     Parameter { name: String, per_unit: f64 },
     BasePlusStacks { base: f64, per_stack: f64 },
+    BasePlusRecipientLevel { base: f64, per_level: f64 },
     SourceStacks { id: String, per_stack: f64 },
     SkillLevelLinear(SkillLevelLinear),
 }

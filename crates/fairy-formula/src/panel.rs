@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail, ensure};
 use fairy_schema::{
-    AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AttributeValue, EffectRecipient, Element,
-    EnemyParameters, EnemySpec, EntityId, GrowthRate, MonsterVariant, NormalizedCatalog, StatKey,
-    StatSheet, StatStage, TeamInput,
+    AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AttributeValue, BangbooInput,
+    EffectRecipient, Element, EnemyParameters, EnemySpec, EntityId, GrowthRate, MonsterVariant,
+    NormalizedCatalog, StatKey, StatSheet, StatStage, TeamInput,
 };
 use serde::Serialize;
 
@@ -248,6 +248,15 @@ fn build_agent<'a>(
     })
 }
 
+pub(crate) fn bangboo_active_skill_level(input: &BangbooInput) -> Result<u8> {
+    ensure!(input.promotion <= 5, "邦布突破须在 0..=5 范围内");
+    ensure!(
+        (1..=5).contains(&input.refinement),
+        "邦布精炼须在 1..=5 范围内"
+    );
+    Ok(input.promotion + input.refinement)
+}
+
 pub fn prepare<'a>(
     team: &'a TeamInput,
     enemy: &EnemySpec,
@@ -279,19 +288,18 @@ pub fn prepare<'a>(
         );
     }
     let bangboo = if let Some(config) = &team.bangboo {
+        bangboo_active_skill_level(config)?;
         let record = catalog
             .bangboos
             .iter()
             .find(|record| record.id == config.bangboo)
             .context("目录缺少邦布")?;
-        let promotion = config
-            .promotion
-            .checked_add(1)
-            .and_then(|level| record.promotions.get(&level))
+        let promotion = record
+            .promotions
+            .get(&(config.promotion + 1))
             .context("邦布突破档位不存在")?;
         ensure!(
             (1..=60).contains(&config.level)
-                && (1..=5).contains(&config.refinement)
                 && (promotion.level_min..=promotion.level_max).contains(&config.level),
             "邦布养成档位无效"
         );

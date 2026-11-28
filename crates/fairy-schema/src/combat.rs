@@ -169,6 +169,10 @@ pub struct RuleUnlock {
     pub potential_max: Option<u8>,
     pub refinement_min: Option<u8>,
     pub refinement_max: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bangboo_skill_level_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bangboo_skill_level_max: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

@@ -326,7 +326,18 @@ fn availability(
             reason: "只有签收记录，不参与输出计算".into(),
         });
     }
-    if let Some(slot) = source_slot(source) {
+    let unlock = &rule.unlock;
+    let unavailable_unlock = |bounds: &[(Option<u8>, Option<u8>, u8, &str)]| {
+        bounds
+            .iter()
+            .find(|&&(min, max, actual, _)| {
+                min.is_some_and(|level| actual < level) || max.is_some_and(|level| actual > level)
+            })
+            .map(|&(_, _, _, label)| Availability::Unavailable {
+                reason: format!("{label}档位不匹配"),
+            })
+    };
+    let unavailable = if let Some(slot) = source_slot(source) {
         let agent = party.agent(slot)?;
         if matches!(source, EffectSource::WEngine { .. }) && !agent.engine_specialty_matches {
             return Ok(Availability::Unavailable {
@@ -334,13 +345,12 @@ fn availability(
             });
         }
         let training = &agent.input.training;
-        let unlock = &rule.unlock;
         let refinement = agent
             .input
             .engine
             .as_ref()
             .map_or(0, |engine| engine.refinement);
-        for (min, max, actual, label) in [
+        unavailable_unlock(&[
             (
                 unlock.core_min,
                 unlock.core_max,
@@ -365,13 +375,29 @@ fn availability(
                 refinement,
                 "精炼",
             ),
-        ] {
-            if min.is_some_and(|level| actual < level) || max.is_some_and(|level| actual > level) {
-                return Ok(Availability::Unavailable {
-                    reason: format!("{label}档位不匹配"),
-                });
-            }
-        }
+        ])
+    } else if matches!(source, EffectSource::Bangboo { .. }) {
+        let input = party.input.bangboo.as_ref().context("队伍未编入邦布")?;
+        let active_skill_level = panel::bangboo_active_skill_level(input)?;
+        unavailable_unlock(&[
+            (
+                unlock.refinement_min,
+                unlock.refinement_max,
+                input.refinement,
+                "邦布精炼",
+            ),
+            (
+                unlock.bangboo_skill_level_min,
+                unlock.bangboo_skill_level_max,
+                active_skill_level,
+                "邦布主动技",
+            ),
+        ])
+    } else {
+        None
+    };
+    if let Some(unavailable) = unavailable {
+        return Ok(unavailable);
     }
     if static_condition(party, source, &rule.effect.condition) == Some(false) {
         return Ok(Availability::Unavailable {
@@ -432,6 +458,15 @@ fn static_condition(
             team(false, &|record| element_matches(record.element, *value))
         }
         Condition::TeamHasFaction(value) => team(false, &|record| record.faction == *value),
+        Condition::TeamFactionAtLeast { faction, minimum } => {
+            party
+                .agents
+                .iter()
+                .flatten()
+                .filter(|agent| agent.record.faction == *faction)
+                .count()
+                >= usize::from(*minimum)
+        }
         Condition::OtherHasSpecialty(value) => team(true, &|record| record.specialty == *value),
         Condition::OtherHasElement(value) => {
             team(true, &|record| element_matches(record.element, *value))
@@ -460,9 +495,21 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
     if let EffectPayload::StatMod { amount, .. }
     | EffectPayload::SpecialMultiplier { amount, .. }
     | EffectPayload::ElementalBuildupResistanceReduction { amount } = &effect.payload
-        && let EffectAmount::SkillLevelLinear(scaling) = amount
     {
-        validate_skill_level_scaling(scaling)?;
+        match amount {
+            EffectAmount::SkillLevelLinear(scaling) => validate_skill_level_scaling(scaling)?,
+            EffectAmount::BasePlusRecipientLevel { base, per_level } => {
+                ensure!(
+                    base.is_finite() && per_level.is_finite(),
+                    "按受益代理人等级结算的数值须为有限值"
+                );
+                ensure!(
+                    effect.target_scope != TargetScope::Enemy,
+                    "按受益代理人等级结算的效果须作用于代理人"
+                );
+            }
+            _ => {}
+        }
     }
     match &effect.payload {
         EffectPayload::ElementalBuildupResistanceReduction { .. } => ensure!(
@@ -748,7 +795,8 @@ impl Contexts<'_> {
             Condition::ElementIs(element) => element_matches(self.event.element, *element),
             Condition::SourceElementIs(_)
             | Condition::SourceAgentIs(_)
-            | Condition::SourceSpecialtyIs(_) => {
+            | Condition::SourceSpecialtyIs(_)
+            | Condition::TeamFactionAtLeast { .. } => {
                 static_condition(self.party, &candidate.entry.source, condition) == Some(true)
             }
             Condition::StatAtLeast {
@@ -968,7 +1016,8 @@ fn validate_state_graph(candidates: &[Candidate<'_>], party: &Party<'_>) -> Resu
     Ok(())
 }
 
-fn amount(value: &EffectAmount, entry: &BuffEntry, ctx: &Contexts<'_>) -> Result<f64> {
+fn amount(value: &EffectAmount, candidate: Candidate<'_>, ctx: &Contexts<'_>) -> Result<f64> {
+    let entry = candidate.entry;
     let base = match value {
         EffectAmount::Fixed(value) => *value,
         EffectAmount::Parameter { name, per_unit } => {
@@ -981,6 +1030,12 @@ fn amount(value: &EffectAmount, entry: &BuffEntry, ctx: &Contexts<'_>) -> Result
         }
         EffectAmount::BasePlusStacks { base, per_stack } => {
             return Ok(base + per_stack * f64::from(entry.control.stacks));
+        }
+        EffectAmount::BasePlusRecipientLevel { base, per_level } => {
+            let EffectRecipient::Agent(slot) = candidate.target else {
+                anyhow::bail!("按受益代理人等级结算的效果须作用于代理人");
+            };
+            base + f64::from(ctx.party.agent(slot)?.input.training.level) * per_level
         }
         EffectAmount::SourceStacks { id, per_stack } => {
             let stacks = ctx
@@ -1016,14 +1071,14 @@ fn compute<'a>(
                 amount: value,
             } => EffectOutcome::StatDelta {
                 stat: *stat,
-                value: amount(value, entry, ctx)?,
+                value: amount(value, candidate, ctx)?,
             },
             EffectPayload::ElementalBuildupResistanceReduction { amount: value } => {
                 let agent = source_agent(ctx.party, &entry.source)
                     .context("按属性降低异常积蓄抗性需要代理人来源")?;
                 EffectOutcome::ElementalBuildupResistanceReduction {
                     element: agent.element.damage_bonus_and_resistance_element(),
-                    value: amount(value, entry, ctx)?,
+                    value: amount(value, candidate, ctx)?,
                 }
             }
             EffectPayload::StatConvert {
@@ -1075,7 +1130,7 @@ fn compute<'a>(
                 amount: value,
             } => EffectOutcome::Multiplier {
                 bucket: *bucket,
-                value: amount(value, entry, ctx)?,
+                value: amount(value, candidate, ctx)?,
             },
             EffectPayload::StateGrant(tag) => {
                 tags.insert((candidate.target, tag));

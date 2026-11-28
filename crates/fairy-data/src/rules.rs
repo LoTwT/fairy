@@ -11,7 +11,7 @@ use fairy_formula::{
 };
 use fairy_schema::{
     BoundEffect, BoundSkill, Condition, EffectAmount, EffectPayload, EvidenceLevel, RuleCatalog,
-    RuleSource, SourceLocation, StackingPolicy,
+    RuleSource, RuleUnlock, SourceLocation, StackingPolicy,
 };
 use serde_json::Value;
 
@@ -240,6 +240,7 @@ fn same_stack_source(left: &RuleSource, right: &RuleSource) -> bool {
 }
 
 fn overlapping_unlocks(left: &BoundEffect, right: &BoundEffect) -> bool {
+    let bangboo = matches!(left.source, RuleSource::Bangboo { .. });
     let left = &left.unlock;
     let right = &right.unlock;
     let overlaps = |a_min: Option<u8>, a_max: Option<u8>, b_min: Option<u8>, b_max: Option<u8>| {
@@ -265,6 +266,33 @@ fn overlapping_unlocks(left: &BoundEffect, right: &BoundEffect) -> bool {
             right.refinement_min,
             right.refinement_max,
         )
+        && (!bangboo || overlapping_bangboo_skill_levels(left, right))
+}
+
+fn overlapping_bangboo_skill_levels(left: &RuleUnlock, right: &RuleUnlock) -> bool {
+    let refinement_min = left
+        .refinement_min
+        .unwrap_or(1)
+        .max(right.refinement_min.unwrap_or(1))
+        .max(1);
+    let refinement_max = left
+        .refinement_max
+        .unwrap_or(5)
+        .min(right.refinement_max.unwrap_or(5))
+        .min(5);
+    let skill_min = left
+        .bangboo_skill_level_min
+        .unwrap_or(1)
+        .max(right.bangboo_skill_level_min.unwrap_or(1));
+    let skill_max = left
+        .bangboo_skill_level_max
+        .unwrap_or(10)
+        .min(right.bangboo_skill_level_max.unwrap_or(10));
+    // The shared refinement range reaches skill levels from its minimum to its maximum + 5.
+    refinement_min <= refinement_max
+        && skill_min <= skill_max
+        && refinement_min <= skill_max
+        && skill_min <= refinement_max + 5
 }
 
 fn needs_evidence(level: EvidenceLevel) -> bool {
