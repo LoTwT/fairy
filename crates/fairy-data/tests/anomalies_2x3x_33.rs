@@ -460,6 +460,7 @@ fn check_remiel(engine: &Engine<'_>) -> Result<()> {
             multiplier,
         );
     }
+    input.custom_skills.clear();
     let entry = &mut input.combo.hits[0];
     entry.skill = EntityId(1581003);
     entry.include_secondary_damage = true;
@@ -473,8 +474,6 @@ fn check_remiel(engine: &Engine<'_>) -> Result<()> {
     close(trace.hits[1].totals.damage, trace.hits[2].totals.damage);
     control(&mut input, "first/remiel.radiance.trigger", false, None);
     assert_eq!(engine.evaluate_combo(&input)?.hits.len(), 1);
-    damage(&mut input, RegularDirect, Lumen);
-    input.custom_skills[0].id = EntityId(1581004);
     input.combo.hits[0].skill = EntityId(1581004);
     control(&mut input, "first/remiel.jinghong.trigger", true, None);
     let trace = engine.evaluate_combo(&input)?;

@@ -23,7 +23,10 @@ fn agent(id: u64) -> AgentBuildInput {
             core_level: 6,
             mindscape: 0,
             potential: 0,
-            skill_levels: Default::default(),
+            skill_levels: ["basic", "dodge", "assist", "special", "chain"]
+                .into_iter()
+                .map(|group| (group.into(), 1))
+                .collect(),
         },
         engine: None,
         build: AgentBuild::Panel(Box::new(PanelInput {
@@ -33,8 +36,8 @@ fn agent(id: u64) -> AgentBuildInput {
     }
 }
 
-fn input(source: u64, ally: u64, id: u64, element: Element) -> CalculationInput {
-    let mut input = CalculationInput {
+fn input(source: u64, ally: u64, id: u64) -> CalculationInput {
+    CalculationInput {
         team: TeamInput {
             first: agent(source),
             second: Some(agent(ally)),
@@ -67,36 +70,13 @@ fn input(source: u64, ally: u64, id: u64, element: Element) -> CalculationInput 
             }],
         },
         custom_skills: Vec::new(),
-    };
-    movement(&mut input, id, element, &[], &[]);
-    input
+    }
 }
 
-fn movement(
-    input: &mut CalculationInput,
-    id: u64,
-    element: Element,
-    tags: &[SkillTag],
-    state: &[&str],
-) {
+fn movement(input: &mut CalculationInput, id: u64, state: &[&str]) {
     input.combo.hits[0].skill = EntityId(id);
     input.combo.hits[0].context.state_tags =
         state.iter().map(|tag| StateTag((*tag).into())).collect();
-    input.custom_skills = vec![SkillSpec {
-        id: EntityId(id),
-        owner: input.team.first.agent.clone(),
-        name: "强攻解析对照".into(),
-        damage_type: DamageType::RegularDirect,
-        element,
-        tags: tags.to_vec(),
-        training_group: None,
-        required_anomaly_element: None,
-        segments: vec![DamageSegment {
-            multiplier: 1.0,
-            daze: 1.0,
-            ..Default::default()
-        }],
-    }];
 }
 
 fn group(input: &mut CalculationInput, prefix: &str, name: &str, on: bool) {
@@ -135,7 +115,7 @@ fn enemy_stat(trace: &TracePath, key: StatKey) -> f64 {
 }
 
 fn nekomata(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1021, 1211, 1021006, Element::Physical);
+    let mut input = input(1021, 1211, 1021006);
     input.team.first.training.mindscape = 1;
     group(&mut input, "first", "nekomata.core", true);
     stacks(&mut input, "nekomata.extra.base", 2);
@@ -156,7 +136,7 @@ fn nekomata(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn soldier11(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1041, 1011, 1041002, Element::Fire);
+    let mut input = input(1041, 1011, 1041002);
     input.team.first.training.mindscape = 6;
     input.team.first.training.potential = 5;
     input.combo.hits[0].target_stunned = true;
@@ -165,13 +145,7 @@ fn soldier11(engine: &Engine<'_>) -> Result<()> {
     close(agent_stat(&trace, 0, PreCombatCritDamage), 0.0);
     close(agent_stat(&trace, 0, PreCombatFireDamageBonus), 0.0);
     input.team.second = Some(agent(1161));
-    movement(
-        &mut input,
-        1041002,
-        Element::Fire,
-        &[SkillTag::Basic],
-        &["soldier11.charge_spent"],
-    );
+    movement(&mut input, 1041002, &["soldier11.charge_spent"]);
     stacks(&mut input, "soldier11.m2.damage", 12);
     for (potential, crit) in [(1, 0.16), (2, 0.24), (3, 0.32), (4, 0.40), (5, 0.48)] {
         input.team.first.training.potential = potential;
@@ -185,10 +159,10 @@ fn soldier11(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn corin(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1061, 1081, 1061003, Element::Physical);
+    let mut input = input(1061, 1081, 1061003);
     input.team.first.training.mindscape = 2;
     input.combo.hits[0].target_stunned = true;
-    movement(&mut input, 1061003, Element::Physical, &[], &["corin.saw"]);
+    movement(&mut input, 1061003, &["corin.saw"]);
     let base = engine.evaluate_combo(&input)?;
     group(&mut input, "first", "corin.m1.damage", true);
     stacks(&mut input, "corin.m2.resistance", 20);
@@ -207,7 +181,7 @@ fn corin(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn billy(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1081, 1021, 1081003, Element::Physical);
+    let mut input = input(1081, 1021, 1081003);
     input.team.first.training.mindscape = 6;
     group(&mut input, "first", "billy.crouch", true);
     stacks(&mut input, "billy.m6.damage", 5);
@@ -221,13 +195,7 @@ fn billy(engine: &Engine<'_>) -> Result<()> {
             f64::from(layers) / 100.0,
         );
     }
-    movement(
-        &mut input,
-        1081008,
-        Element::Physical,
-        &[SkillTag::Ultimate],
-        &[],
-    );
+    movement(&mut input, 1081008, &[]);
     stacks(&mut input, "billy.extra.ultimate", 2);
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatDamageBonus), 1.80);
@@ -236,12 +204,12 @@ fn billy(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn anton(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1111, 1181, 1111002, Element::Electric);
+    let mut input = input(1111, 1181, 1111002);
     input.team.first.training.mindscape = 6;
     group(&mut input, "first", "anton.m4.crit", true);
     stacks(&mut input, "anton.m6.burst", 6);
     for (state, expected) in [("anton.pile", 0.48), ("anton.drill", 0.64)] {
-        movement(&mut input, 1111002, Element::Electric, &[], &[state]);
+        movement(&mut input, 1111002, &[state]);
         let trace = engine.evaluate_combo(&input)?;
         close(agent_stat(&trace, 0, PreCombatCritRate), 0.10);
         close(agent_stat(&trace, 1, PreCombatCritRate), 0.10);
@@ -251,7 +219,7 @@ fn anton(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn ellen(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1191, 1251, 1191019, Element::Ice);
+    let mut input = input(1191, 1251, 1191019);
     input.team.first.training.mindscape = 6;
     stacks(&mut input, "ellen.storm.base", 10);
     close(
@@ -283,7 +251,7 @@ fn ellen(engine: &Engine<'_>) -> Result<()> {
             );
         }
     }
-    movement(&mut input, 1191011, Element::Ice, &[SkillTag::Dash], &[]);
+    movement(&mut input, 1191011, &[]);
     group(&mut input, "first", "ellen.m6.penetration", true);
     for (layers, bonus) in [(2, 0.0), (3, 2.50)] {
         stacks(&mut input, "ellen.m6.feast", layers);
@@ -295,7 +263,7 @@ fn ellen(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn harumasa(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1201, 1251, 1201008, Element::Electric);
+    let mut input = input(1201, 1251, 1201008);
     stacks(&mut input, "harumasa.edge.base.c6", 6);
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatCritRate), 0.25);
@@ -303,8 +271,6 @@ fn harumasa(engine: &Engine<'_>) -> Result<()> {
     movement(
         &mut input,
         1201008,
-        Element::Electric,
-        &[],
         &["harumasa.bolt", "target.anomaly_active"],
     );
     let trace = engine.evaluate_combo(&input)?;
@@ -333,7 +299,7 @@ fn harumasa(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn zhu_yuan(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1241, 1211, 1241002, Element::Ether);
+    let mut input = input(1241, 1211, 1241002);
     input.team.first.training.mindscape = 4;
     input.combo.hits[0].target_stunned = true;
     stacks(&mut input, "zhu_yuan.m2.shells", 5);
@@ -343,18 +309,11 @@ fn zhu_yuan(engine: &Engine<'_>) -> Result<()> {
     close(agent_stat(&trace, 0, PreCombatEtherDamageBonus), 0.50);
     close(agent_stat(&trace, 0, PreCombatResistancePenetration), 0.25);
     close(agent_stat(&trace, 0, PreCombatCritRate), 0.30);
-    movement(
-        &mut input,
-        1241002,
-        Element::Physical,
-        &[SkillTag::Basic],
-        &[],
-    );
+    movement(&mut input, 1241001, &[]);
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.0);
     close(agent_stat(&trace, 0, PreCombatResistancePenetration), 0.0);
 
-    input.custom_skills.clear();
     input.combo.hits[0].skill = EntityId(1241008);
     input
         .team
@@ -369,7 +328,7 @@ fn zhu_yuan(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn hugo(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1291, 1011, 1291005, Element::Ice);
+    let mut input = input(1291, 1011, 1291005);
     close(
         agent_stat(&engine.evaluate_combo(&input)?, 0, PreCombatAttack),
         400.0,
@@ -379,17 +338,14 @@ fn hugo(engine: &Engine<'_>) -> Result<()> {
     close(agent_stat(&trace, 0, PreCombatAttack), 1000.0);
     close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.20);
 
-    movement(
-        &mut input,
-        1291005,
-        Element::Ice,
-        &[SkillTag::EnhancedSpecial],
-        &["hugo.finalization"],
-    );
+    movement(&mut input, 1291005, &["hugo.finalization"]);
     input.combo.hits[0].include_secondary_damage = true;
     input.combo.hits[0].target_stunned = true;
-    input.custom_skills[0].segments[0].finalization = true;
-    input.custom_skills[0].segments[0].multiplier = 2.80;
+    let mut no_finalization = input.clone();
+    no_finalization.combo.hits[0].context.state_tags.clear();
+    let raw = engine.evaluate_combo(&no_finalization)?.hits[0].segments[1]
+        .zones
+        .multiplier;
     group(&mut input, "first", "hugo.echo", true);
     group(&mut input, "first", "hugo.m4.resistance", true);
     for (mindscape, crit, crit_damage, ignore, resist, bonus) in [
@@ -410,12 +366,11 @@ fn hugo(engine: &Engine<'_>) -> Result<()> {
         ] {
             close(agent_stat(&trace, 0, stat), expected);
         }
-        close(hit(&trace).segments[0].zones.multiplier, 12.80);
+        close(hit(&trace).segments[1].zones.multiplier, raw + 10.0);
     }
     input.combo.hits[0].target_stunned = false;
-    input.custom_skills[0].segments[0].multiplier = 0.0;
     let trace = engine.evaluate_combo(&input)?;
-    close(hit(&trace).segments[0].zones.multiplier, 10.0);
+    close(hit(&trace).segments[1].zones.multiplier, raw + 10.0);
     close(agent_stat(&trace, 0, PreCombatDamageBonus), 1.00);
     input.team.first.training.mindscape = 0;
     let trace = engine.evaluate_combo(&input)?;

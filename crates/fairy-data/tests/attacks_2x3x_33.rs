@@ -22,7 +22,10 @@ fn agent(id: u64) -> AgentBuildInput {
             core_level: 6,
             mindscape: 0,
             potential: 0,
-            skill_levels: Default::default(),
+            skill_levels: ["basic", "dodge", "assist", "special", "chain"]
+                .into_iter()
+                .map(|group| (group.into(), 1))
+                .collect(),
         },
         engine: None,
         build: AgentBuild::Panel(Box::new(PanelInput {
@@ -32,7 +35,7 @@ fn agent(id: u64) -> AgentBuildInput {
     }
 }
 
-fn calculation(source: u64, ally: u64, skill: u64, element: Element) -> CalculationInput {
+fn calculation(source: u64, ally: u64, skill: u64) -> CalculationInput {
     CalculationInput {
         team: TeamInput {
             first: agent(source),
@@ -55,21 +58,7 @@ fn calculation(source: u64, ally: u64, skill: u64, element: Element) -> Calculat
                 context: HitContext::default(),
             }],
         },
-        custom_skills: vec![SkillSpec {
-            id: EntityId(skill),
-            owner: EntityId(source),
-            name: "强攻解析对照".into(),
-            damage_type: DamageType::RegularDirect,
-            element,
-            tags: Vec::new(),
-            training_group: None,
-            required_anomaly_element: None,
-            segments: vec![DamageSegment {
-                multiplier: 1.0,
-                daze: 1.0,
-                ..Default::default()
-            }],
-        }],
+        custom_skills: Vec::new(),
         enemy: EnemySpec::Custom(EnemyParameters {
             level: 70,
             hp: 10000.0,
@@ -110,7 +99,6 @@ fn hit_tags(input: &mut CalculationInput, tags: &[&str]) {
 }
 
 fn change_skill(input: &mut CalculationInput, id: u64) {
-    input.custom_skills[0].id = EntityId(id);
     input.combo.hits[0].skill = EntityId(id);
 }
 
@@ -157,7 +145,7 @@ fn assert_team_veil(trace: &HitTrace, active: bool) {
 }
 
 fn check_orphie(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1301, 1571, 1301004, Element::Fire);
+    let mut input = calculation(1301, 1571, 1301004);
     group(&mut input, "orphie.focus", true);
     for (core, regen, bonus, crit, damage) in [
         (0, 1.55, 130.0, 0.125, 0.425),
@@ -195,16 +183,32 @@ fn check_orphie(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_evelyn(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1321, 1571, 1321011, Element::Fire);
+    let mut input = calculation(1321, 1571, 1321011);
     group(&mut input, "evelyn.binding", true);
     for (rate, correction) in [(0.5499, 1.0), (0.55, 1.25), (0.56, 1.25)] {
         set_first_stat(&mut input, PreCombatCritRate, rate);
         let trace = evaluate(engine, &input)?;
-        close(trace.segments[0].zones.multiplier, correction);
+        close(trace.segments[0].zones.multiplier, 8.293 * correction);
         close(trace.segments[0].zones.damage_bonus, 1.30);
     }
-    change_skill(&mut input, 1321001);
-    input.custom_skills[0].tags = vec![SkillTag::Ultimate];
+
+    // Ultimate classification alone must not activate the skill-ID gated correction.
+    let skill = 42_000_022;
+    change_skill(&mut input, skill);
+    input.custom_skills.push(SkillSpec {
+        id: EntityId(skill),
+        owner: input.team.first.agent.clone(),
+        name: "终结技解析对照".into(),
+        damage_type: DamageType::RegularDirect,
+        element: Element::Fire,
+        tags: vec![SkillTag::Ultimate],
+        training_group: None,
+        required_anomaly_element: None,
+        segments: vec![DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        }],
+    });
     let trace = evaluate(engine, &input)?;
     close(trace.segments[0].zones.multiplier, 1.0);
     close(trace.segments[0].zones.damage_bonus, 1.30);
@@ -223,7 +227,7 @@ fn check_evelyn(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_silver_anby(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1381, 1571, 1381004, Element::Electric);
+    let mut input = calculation(1381, 1571, 1381004);
     input.team.first.training.mindscape = 4;
     set_first_stat(&mut input, PreCombatCritDamage, 1.0);
     hit_tags(
@@ -261,7 +265,7 @@ fn check_silver_anby(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_ye_shunguang(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1431, 1571, 1431011, Element::Physical);
+    let mut input = calculation(1431, 1571, 1431011);
     let EnemySpec::Custom(enemy) = &mut input.enemy else {
         unreachable!()
     };
@@ -290,8 +294,7 @@ fn check_ye_shunguang(engine: &Engine<'_>) -> Result<()> {
             close(panel(&trace, 0, PreCombatDefenseIgnore), ignore);
         }
     }
-    input.custom_skills[0].owner = EntityId(1571);
-    input.custom_skills[0].element = Element::Fire;
+    change_skill(&mut input, 1571001);
     input.combo.hits[0].attribution.owner = Second;
     let trace = evaluate(engine, &input)?;
     assert_eq!(trace.damage_type, DamageType::RegularDirect);
@@ -301,7 +304,7 @@ fn check_ye_shunguang(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_seed(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1461, 1111, 1416003, Element::Electric);
+    let mut input = calculation(1461, 1111, 1416003);
     input.team.third = Some(agent(1571));
     for name in ["seed.assault", "seed.onslaught", "seed.soldier.second"] {
         group(&mut input, name, true);
@@ -345,7 +348,7 @@ fn check_seed(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_cissia(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1521, 1571, 1521002, Element::Electric);
+    let mut input = calculation(1521, 1571, 1521002);
     group(&mut input, "cissia.poison", true);
     input.buffs.entries.insert(
         "first/cissia.corrosion.crit".into(),
@@ -389,7 +392,22 @@ fn check_cissia(engine: &Engine<'_>) -> Result<()> {
     close(panel(&trace, 0, PreCombatResistancePenetration), 0.15);
     close(panel(&trace, 0, PreCombatDefenseIgnore), 0.0);
     group(&mut input, "cissia.poison", true);
-    input.custom_skills[0].element = Element::Fire;
+    let skill = 42_000_023;
+    change_skill(&mut input, skill);
+    input.custom_skills.push(SkillSpec {
+        id: EntityId(skill),
+        owner: input.team.first.agent.clone(),
+        name: "非电伤解析对照".into(),
+        damage_type: DamageType::RegularDirect,
+        element: Element::Fire,
+        tags: Vec::new(),
+        training_group: None,
+        required_anomaly_element: None,
+        segments: vec![DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        }],
+    });
     close(
         panel(&evaluate(engine, &input)?, 0, PreCombatDefenseIgnore),
         0.0,
@@ -398,7 +416,7 @@ fn check_cissia(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_pyrois(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1551, 1571, 1551008, Element::Ether);
+    let mut input = calculation(1551, 1571, 1551008);
     input.team.first.training.mindscape = 6;
     input.combo.hits[0].target_stunned = true;
     for name in ["pyrois.sunfire", "pyrois.flare", "pyrois.m4.shield"] {
@@ -435,7 +453,7 @@ fn check_pyrois(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_sigrid(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1591, 1571, 1591002, Element::Ice);
+    let mut input = calculation(1591, 1571, 1591002);
     input.team.first.training.mindscape = 4;
     input.combo.hits[0].target_stunned = true;
     group(&mut input, "sigrid.skyborne", true);
@@ -462,7 +480,7 @@ fn check_sigrid(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn check_severian(engine: &Engine<'_>) -> Result<()> {
-    let mut input = calculation(1631, 1571, 1631001, Element::Wind);
+    let mut input = calculation(1631, 1571, 1631001);
     input.team.first.training.mindscape = 4;
     group(&mut input, "severian.m2.penetration", true);
     group(&mut input, "severian.m4.attack", true);

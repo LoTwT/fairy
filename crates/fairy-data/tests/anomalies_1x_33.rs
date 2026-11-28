@@ -24,7 +24,10 @@ fn agent(id: u64) -> AgentBuildInput {
             core_level: 6,
             mindscape: 0,
             potential: 0,
-            skill_levels: Default::default(),
+            skill_levels: ["basic", "dodge", "assist", "special", "chain"]
+                .into_iter()
+                .map(|group| (group.into(), 1))
+                .collect(),
         },
         engine: None,
         build: AgentBuild::Panel(Box::new(PanelInput {
@@ -41,8 +44,8 @@ fn set_stat(input: &mut CalculationInput, key: StatKey, value: f64) {
     panel.stats[key] = value;
 }
 
-fn input(source: u64, ally: u64, id: u64, element: Element) -> CalculationInput {
-    let mut input = CalculationInput {
+fn input(source: u64, ally: u64, id: u64) -> CalculationInput {
+    CalculationInput {
         team: TeamInput {
             first: agent(source),
             second: Some(agent(ally)),
@@ -75,18 +78,10 @@ fn input(source: u64, ally: u64, id: u64, element: Element) -> CalculationInput 
             }],
         },
         custom_skills: Vec::new(),
-    };
-    movement(&mut input, id, element, &[], &[]);
-    input
+    }
 }
 
-fn movement(
-    input: &mut CalculationInput,
-    id: u64,
-    element: Element,
-    tags: &[SkillTag],
-    state: &[&str],
-) {
+fn analytical_movement(input: &mut CalculationInput, id: u64, element: Element, state: &[&str]) {
     input.combo.hits[0].skill = EntityId(id);
     input.combo.hits[0].context.state_tags =
         state.iter().map(|tag| StateTag((*tag).into())).collect();
@@ -96,7 +91,7 @@ fn movement(
         name: "异常解析对照".into(),
         damage_type: DamageType::RegularDirect,
         element,
-        tags: tags.to_vec(),
+        tags: Vec::new(),
         training_group: None,
         required_anomaly_element: None,
         segments: vec![DamageSegment {
@@ -122,6 +117,7 @@ fn stacks(input: &mut CalculationInput, name: &str, count: u16) {
     );
 }
 
+#[track_caller]
 fn close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -149,8 +145,7 @@ fn anomaly(input: &mut CalculationInput, kind: DamageType) {
 }
 
 fn miyabi(engine: &Engine<'_>) -> Result<()> {
-    use Element::{Frost, Ice};
-    let mut input = input(1091, 1211, 1091003, Frost);
+    let mut input = input(1091, 1211, 1091003);
     input.team.first.training.mindscape = 2;
     set_stat(&mut input, PreCombatCritRate, 0.60);
     group(&mut input, "first", "miyabi.frostfire", true);
@@ -169,7 +164,7 @@ fn miyabi(engine: &Engine<'_>) -> Result<()> {
         ),
         0.80,
     );
-    movement(&mut input, 1091003, Ice, &[], &[]);
+    analytical_movement(&mut input, 42_000_019, Element::Ice, &[]);
     close(
         agent_stat(
             &engine.evaluate_combo(&input)?,
@@ -191,15 +186,14 @@ fn miyabi(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn burnice(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1171, 1181, 1171004, Element::Fire);
+    let mut input = input(1171, 1181, 1171004);
     input.team.first.training.mindscape = 2;
     let base = engine.evaluate_combo(&input)?;
     stacks(&mut input, "burnice.m2.penetration", 5);
     let trace = engine.evaluate_combo(&input)?;
     close(enemy_stat(&trace, PreCombatPenetrationRate), 0.20);
     close(agent_stat(&trace, 1, PreCombatPenetrationRate), 0.0);
-    let ally = input.team.second.as_ref().unwrap().agent.clone();
-    input.custom_skills[0].owner = ally;
+    input.combo.hits[0].skill = EntityId(1181003);
     input.combo.hits[0].attribution.owner = AgentSlot::Second;
     let team_trace = engine.evaluate_combo(&input)?;
     close(
@@ -209,7 +203,7 @@ fn burnice(engine: &Engine<'_>) -> Result<()> {
     assert!(hit(&team_trace).segments[0].zones.defense > hit(&base).segments[0].zones.defense);
 
     input.combo.hits[0].attribution.owner = First;
-    movement(&mut input, 1171004, Element::Fire, &[], &[]);
+    input.combo.hits[0].skill = EntityId(1171004);
     set_stat(&mut input, PreCombatEnergyRegen, 2.8);
     for (level, mastery, bonus) in [
         (1, 110.0, 0.10),
@@ -227,13 +221,7 @@ fn burnice(engine: &Engine<'_>) -> Result<()> {
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatAnomalyMastery), 125.0);
     close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.20);
-    movement(
-        &mut input,
-        42_000_015,
-        Element::Fire,
-        &[],
-        &["burnice.ember"],
-    );
+    analytical_movement(&mut input, 42_000_015, Element::Fire, &["burnice.ember"]);
     set_stat(&mut input, PreCombatAnomalyProficiency, 350.0);
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.50);
@@ -242,11 +230,11 @@ fn burnice(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn grace(engine: &Engine<'_>) -> Result<()> {
-    use Element::{Electric, Fire};
-    let mut input = input(1181, 1171, 1181003, Electric);
+    use Element::Electric;
+    let mut input = input(1181, 1171, 1181003);
     let mut check = |potential, effect, expected| -> Result<()> {
         input.team.first.training.potential = potential;
-        movement(&mut input, 1181003, Electric, &[], &[]);
+        analytical_movement(&mut input, 42_000_020, Electric, &[]);
         anomaly(&mut input, DamageType::Anomaly);
         input.buffs.entries.clear();
         stacks(&mut input, effect, 2);
@@ -258,13 +246,11 @@ fn grace(engine: &Engine<'_>) -> Result<()> {
     check(1, "grace.extra.shock.potential", 1.36)?;
     input.team.first.training.mindscape = 6;
     group(&mut input, "first", "grace.m2.grenade", true);
-    movement(
-        &mut input,
-        1181003,
-        Electric,
-        &[],
-        &["grace.full_charge", "grace.grenade"],
-    );
+    input.custom_skills.clear();
+    input.combo.hits[0].skill = EntityId(1181003);
+    input.combo.hits[0].context.state_tags = ["grace.full_charge", "grace.grenade"]
+        .map(|tag| StateTag(tag.into()))
+        .to_vec();
     let trace = engine.evaluate_combo(&input)?;
     close(agent_stat(&trace, 0, PreCombatAnomalyBuildup), 1.30);
     close(enemy_stat(&trace, PreCombatResistanceReduction), 0.085);
@@ -272,8 +258,9 @@ fn grace(engine: &Engine<'_>) -> Result<()> {
         enemy_stat(&trace, PreCombatAnomalyBuildupResistanceReduction),
         0.085,
     );
-    close(hit(&trace).segments[0].zones.multiplier, 2.0);
-    movement(&mut input, 1181003, Fire, &[], &[]);
+    close(hit(&trace).segments[0].zones.multiplier, 2.0 * 1.669);
+    input.combo.hits[0].skill = EntityId(1181001);
+    input.combo.hits[0].context.state_tags.clear();
     let trace = engine.evaluate_combo(&input)?;
     close(enemy_stat(&trace, PreCombatResistanceReduction), 0.0);
     close(
@@ -284,7 +271,7 @@ fn grace(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn yanagi(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1221, 1261, 1221001, Element::Electric);
+    let mut input = input(1221, 1261, 1221002);
     input.team.first.training.mindscape = 4;
     for id in [
         "yanagi.core",
@@ -303,11 +290,15 @@ fn yanagi(engine: &Engine<'_>) -> Result<()> {
     close(agent_stat(&trace, 1, PreCombatDisorderMultiplier), 2.50);
     close(agent_stat(&trace, 0, PreCombatAnomalyProficiency), 180.0);
     close(agent_stat(&trace, 0, PreCombatAnomalyBuildup), 0.45);
+    input.combo.hits[0].skill = EntityId(1221001);
+    let physical = engine.evaluate_combo(&input)?;
+    close(agent_stat(&physical, 0, PreCombatAnomalyBuildup), 0.0);
     Ok(())
 }
 
 fn jane(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1261, 1281, 42_000_016, Element::Physical);
+    let mut input = input(1261, 1281, 42_000_016);
+    analytical_movement(&mut input, 42_000_016, Element::Physical, &[]);
     input.team.first.training.mindscape = 2;
     set_stat(&mut input, PreCombatAnomalyProficiency, 200.0);
     group(&mut input, "first", "jane.frenzy", true);
@@ -339,7 +330,7 @@ fn jane(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn piper(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1281, 1261, 1281007, Element::Physical);
+    let mut input = input(1281, 1261, 1281007);
     for (mindscape, id, layers, buildup, owner_bonus, team_bonus) in [
         (0, "piper.power.base.c6", 20, 0.80, 0.18, 0.18),
         (1, "piper.power.m1.c6", 30, 1.20, 0.18, 0.18),
@@ -363,7 +354,7 @@ fn piper(engine: &Engine<'_>) -> Result<()> {
 }
 
 fn vivian(engine: &Engine<'_>) -> Result<()> {
-    let mut input = input(1331, 1181, 1331004, Element::Ether);
+    let mut input = input(1331, 1181, 1331004);
     input.team.first.training.mindscape = 6;
     set_stat(&mut input, PreCombatCritDamage, 0.50);
     group(&mut input, "first", "vivian.m4.attack", true);
@@ -374,6 +365,7 @@ fn vivian(engine: &Engine<'_>) -> Result<()> {
     close(agent_stat(&trace, 0, PreCombatEtherDamageBonus), 0.40);
     close(hit(&trace).segments[0].zones.crit.expected(), 1.50);
 
+    analytical_movement(&mut input, 42_000_021, Element::Ether, &[]);
     for kind in [DamageType::Anomaly, DamageType::Disorder] {
         anomaly(&mut input, kind);
         let trace = engine.evaluate_combo(&input)?;

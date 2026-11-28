@@ -263,32 +263,9 @@ fn active(trace: &HitTrace, id: &str) -> bool {
         .any(|effect| effect.entry_id == id && effect.active)
 }
 
-// Until S1B is imported these two attacks only need analytical skill bodies.
-fn supply_analytical_skill(engine: &Engine<'_>, input: &mut CalculationInput, element: Element) {
-    let id = input.combo.hits[0].skill.clone();
-    if engine.rules.skills.iter().any(|entry| entry.skill.id == id) {
-        return;
-    }
-    input.custom_skills.push(SkillSpec {
-        id,
-        owner: input.team.first.agent.clone(),
-        name: "跨源规则对照".into(),
-        damage_type: DamageType::RegularDirect,
-        element,
-        tags: Vec::new(),
-        training_group: None,
-        required_anomaly_element: None,
-        segments: vec![DamageSegment {
-            multiplier: 1.0,
-            ..Default::default()
-        }],
-    });
-}
-
 fn check_cross_source_links(engine: &Engine<'_>) -> Result<()> {
     let mut sigrid = input(1591, 1561, vec![hit(1591002, First)]);
     sigrid.team.third = Some(agent(1011));
-    supply_analytical_skill(engine, &mut sigrid, Element::Ice);
     let toggle = engine.evaluate_group_toggle_delta(&sigrid, "second/velina.imbue")?;
     assert!(active(
         &toggle.enabled.hits[0],
@@ -306,8 +283,11 @@ fn check_cross_source_links(engine: &Engine<'_>) -> Result<()> {
             < 1e-12
     );
 
-    let mut orphie = input(1301, 1351, vec![hit(1301004, First)]);
-    supply_analytical_skill(engine, &mut orphie, Element::Fire);
+    // Select the fireblade branch of the base attack, which has no native Aftershock tag.
+    let mut orphie = input(1301, 1351, vec![hit(1301001, First)]);
+    assert!(!engine.rules.skills.iter().any(|bound| {
+        bound.skill.id.0 == 1301001 && bound.skill.tags.contains(&SkillTag::Aftershock)
+    }));
     let AgentBuild::Panel(panel) = &mut orphie.team.first.build else {
         unreachable!()
     };
@@ -316,14 +296,13 @@ fn check_cross_source_links(engine: &Engine<'_>) -> Result<()> {
         .buffs
         .groups
         .insert("second/pulchra.trail".into(), true);
+    orphie.combo.hits[0].context.state_tags = vec![StateTag("orphie.fireblade".into())];
     let trace = engine.evaluate_combo(&orphie)?;
     let aftershock = &trace.hits[0];
     assert!(active(aftershock, "first/orphie.core.aftershock_tag.c6"));
     assert!(active(aftershock, "first/disc.32900.two_piece"));
     assert!(active(aftershock, "second/pulchra.trail.base"));
-    orphie.combo.hits[0].skill = EntityId(1301001);
-    orphie.custom_skills.clear();
-    supply_analytical_skill(engine, &mut orphie, Element::Physical);
+    orphie.combo.hits[0].context.state_tags.clear();
     let trace = engine.evaluate_combo(&orphie)?;
     assert!(!active(&trace.hits[0], "first/disc.32900.two_piece"));
     assert!(!active(&trace.hits[0], "second/pulchra.trail.base"));
