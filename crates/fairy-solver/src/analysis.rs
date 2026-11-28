@@ -273,4 +273,4 @@ fn compare_main_stats(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

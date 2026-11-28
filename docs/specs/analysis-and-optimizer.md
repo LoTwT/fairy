@@ -37,3 +37,27 @@ cargo run -p fairy-cli -- analyze --input <path> --version 3.3 --slot first --ro
 ## 配装接口
 
 `Engine::compile` 为固定输入建立技能索引、队伍适用的规则索引和已展开的规则。分析只追踪一次基线。后续调用 `CompiledInput::evaluate_fast_with` 可对同一基线替换指定槽位的六件驱动盘、注入局外增量或同时执行两者。套装件数变化时根据候选装备刷新条目，已卸下套装的开关在该候选中失效。每次求值仍按当前面板重新判定增益条件。
+
+## 背包配装求解
+
+`fairy-solver::optimizer::optimize` 搜索目标槽位的完整六件盘，按期望伤害、显示伤害、失衡或积蓄返回 Top-K。目标值相同时，按 1 至 6 号位盘 ID 的字典序排列。配装模式报告原配装的基线，手填模式按背包装备重建面板并返回空基线。优化辅助槽位时，目标值仍取整队招式组合。
+
+```sh
+cargo run -p fairy-cli -- optimize --input <calc.json> --inventory <inventory.json> --constraints <constraints.json> --version 3.3 --slot second --top 10 --objective expected_damage
+```
+
+背包 JSON 为数组。每条含唯一非空 `id`、`slot`（1 至 6）、与 `calc` 相同结构的 `piece`、可选 `equipped_by` 及 `locked`。锁定状态作为元数据保留。限制特定盘时使用 `excluded_disc_ids`。约束 JSON 字段可省略。
+
+| 字段 | 含义 |
+| --- | --- |
+| `required_sets` | `{"set": 32800, "pieces": 4}` 等最少件数要求，套装各异且合计不超过六件 |
+| `require_four_piece`、`allowed_four_piece_sets` | 要求四件套或限制四件套候选 |
+| `main_stat_filters` | 逐号位允许的局外主词条列表 |
+| `stat_minimums` | `{"stat":"pre_combat_crit_rate","stage":"pre_combat","minimum":0.5}`。门槛需在组合的各结算快照成立，报告面板取首个命中 |
+| `excluded_disc_ids`、`respect_equipped_by_other_teammates` | 排除指定盘或其他在队代理人正在使用的盘 |
+
+分桶保留六槽位的确切套装分配。相同套装件数组合共享同一次效果展开。两件同套散件仍会激活对应两件套。每次精确求值复用公式引擎，只在有 `final` 门槛时采集最终局内面板。
+
+同槽位同套装的 K-支配剪枝要求至少 K 个替代盘在可证明的条件下均可保住可行性和排序。替代盘用字典序靠前的 ID 处理目标值持平。等价剪枝比较各属性的有序加数，保留浮点累加顺序；无效果的常规直伤组合还可证明固定攻击的单调性。带条件效果的普通数值大小关系不足以保证单调。可读取单盘数据的自定义规则存在时保留盘候选。
+
+局外门槛用剩余各槽位的逐项上界，百分比词条使用对应白值。遇到可能改写门槛属性或其百分比的局外效果时，将该约束留给精确求值。只有上界严格低于门槛才丢弃分支。`--no-pruning` 关闭两类剪枝，用于对照全枚举；`--max-evaluations` 限制精确求值次数，触及上限时标记 `truncated`，结果只代表已评估范围。

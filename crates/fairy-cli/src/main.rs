@@ -13,6 +13,7 @@ use fairy_data::{
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{AgentSlot, GoldenCase};
 use fairy_solver::analysis::{self, AnalysisRequest};
+use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
 
 #[derive(Parser)]
 #[command(about = "Fairy Nanoka 快照与目录工具")]
@@ -54,6 +55,26 @@ enum Command {
         slot: AnalyzeSlot,
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
         rolls: u16,
+    },
+    Optimize {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        inventory: PathBuf,
+        #[arg(long)]
+        constraints: Option<PathBuf>,
+        #[arg(long, default_value = "3.3")]
+        version: String,
+        #[arg(long, value_enum, default_value_t = AnalyzeSlot::First)]
+        slot: AnalyzeSlot,
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        #[arg(long, value_enum, default_value_t = CliObjective::ExpectedDamage)]
+        objective: CliObjective,
+        #[arg(long)]
+        max_evaluations: Option<usize>,
+        #[arg(long)]
+        no_pruning: bool,
     },
     VerifyGolden {
         #[arg(long, default_value = "data/golden")]
@@ -108,6 +129,15 @@ enum AnalyzeSlot {
     First,
     Second,
     Third,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum CliObjective {
+    ExpectedDamage,
+    DisplayedDamage,
+    Daze,
+    Buildup,
 }
 
 impl From<AnalyzeSlot> for AgentSlot {
@@ -246,6 +276,43 @@ fn main() -> Result<()> {
             };
             with_engine(&cache_root, &rules_root, &version, |engine| {
                 let report = analysis::analyze(engine, &request)?;
+                serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+                Ok(())
+            })?;
+            println!();
+        }
+        Command::Optimize {
+            input,
+            inventory,
+            constraints,
+            version,
+            slot,
+            top,
+            objective,
+            max_evaluations,
+            no_pruning,
+        } => {
+            let request = OptimizeRequest {
+                input: read_json(&input)?,
+                inventory: read_json(&inventory)?,
+                constraints: constraints
+                    .as_deref()
+                    .map(read_json)
+                    .transpose()?
+                    .unwrap_or_default(),
+                target_slot: slot.into(),
+                top_k: top,
+                max_evaluations,
+                enable_pruning: !no_pruning,
+                objective: match objective {
+                    CliObjective::ExpectedDamage => OptimizeObjective::ExpectedDamage,
+                    CliObjective::DisplayedDamage => OptimizeObjective::DisplayedDamage,
+                    CliObjective::Daze => OptimizeObjective::Daze,
+                    CliObjective::Buildup => OptimizeObjective::Buildup,
+                },
+            };
+            with_engine(&cache_root, &rules_root, &version, |engine| {
+                let report = optimizer::optimize(engine, &request)?;
                 serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
                 Ok(())
             })?;

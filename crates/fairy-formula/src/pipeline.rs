@@ -353,6 +353,70 @@ impl CompiledInput<'_> {
         self.evaluator(&self.party, &self.groups).run(None)
     }
 
+    pub fn prepare_disc_set_counts(
+        &self,
+        slot: AgentSlot,
+        counts: &BTreeMap<EntityId, u8>,
+    ) -> Result<CompiledSetContext<'_>> {
+        let mut party = self.party.clone();
+        let agent = party.agents[panel::slot_index(slot)]
+            .as_mut()
+            .with_context(|| format!("队伍槽位 {slot:?} 为空"))?;
+        ensure!(
+            matches!(agent.input.build, AgentBuild::Disc(_)),
+            "套装分桶需要配装模式"
+        );
+        ensure!(
+            counts.values().all(|count| (1..=6).contains(count))
+                && counts
+                    .values()
+                    .map(|&count| usize::from(count))
+                    .sum::<usize>()
+                    == 6,
+            "套装件数必须合计为六件"
+        );
+        panel::validate_sets(counts, self.catalog)?;
+        agent.sets.clone_from(counts);
+        let groups = self.expand(&party, true)?;
+        let exposes_disc_metadata = groups
+            .iter()
+            .flat_map(|group| &group.entries)
+            .any(|entry| matches!(entry.effect.payload, EffectPayload::Custom(_)));
+        Ok(CompiledSetContext {
+            compiled: self,
+            counts: counts.clone(),
+            slot,
+            groups,
+            exposes_disc_metadata,
+        })
+    }
+
+    /// Only registered custom code can inspect individual disc metadata.
+    pub fn disc_metadata_affects_evaluation(&self) -> bool {
+        self.fixed_rules
+            .iter()
+            .copied()
+            .chain(self.disc_rules.values().flatten().copied())
+            .any(|rule| matches!(rule.effect.payload, EffectPayload::Custom(_)))
+            || self
+                .groups
+                .iter()
+                .flat_map(|group| &group.entries)
+                .any(|entry| matches!(entry.effect.payload, EffectPayload::Custom(_)))
+    }
+
+    /// A sufficient certificate for monotonic flat attack across the whole combo.
+    pub fn flat_attack_is_monotone_without_effects(&self) -> bool {
+        self.fixed_rules.is_empty()
+            && self.disc_rules.is_empty()
+            && self.groups.is_empty()
+            && self.input.combo.hits.iter().all(|hit| {
+                self.skills
+                    .get(&hit.skill)
+                    .is_some_and(|(skill, _)| skill.damage_type == DamageType::RegularDirect)
+            })
+    }
+
     /// Evaluate one slot's alternative equipment and local stat modifiers.
     pub fn evaluate_fast_with(
         &self,
@@ -384,6 +448,133 @@ impl CompiledInput<'_> {
             }
         }
         self.evaluator(&party, &self.groups).run(None)
+    }
+}
+
+/// One expansion for an exact six-piece set count. Gear changes retain the expansion.
+pub struct CompiledSetContext<'a> {
+    compiled: &'a CompiledInput<'a>,
+    counts: BTreeMap<EntityId, u8>,
+    slot: AgentSlot,
+    groups: Vec<BuffGroup>,
+    exposes_disc_metadata: bool,
+}
+
+/// Initial terms of a pre-combat attribute unaffected by expanded pre-combat rules.
+pub struct PreCombatBoundBasis {
+    pub white: f64,
+    pub flat: f64,
+    pub percent: Option<(StatKey, f64)>,
+}
+
+pub struct DiscEvaluation {
+    pub totals: FastPath,
+    pub pre_combat: StatSheet,
+    pub minimum_pre_combat: StatSheet,
+    pub minimum_final: Option<StatSheet>,
+}
+
+impl CompiledSetContext<'_> {
+    pub fn pre_combat_bound_basis(&self, stat: StatKey) -> Option<PreCombatBoundBasis> {
+        let stat = stat.panel_key();
+        let percent = panel::percent_attribute(stat);
+        let writes_stat = |key| key == stat || Some(key) == percent;
+        if self
+            .groups
+            .iter()
+            .flat_map(|group| &group.entries)
+            .any(|entry| match &entry.effect.payload {
+                EffectPayload::StatMod { stat, .. }
+                | EffectPayload::StatConvert { to: stat, .. } => {
+                    stat.stage() == StatStage::PreCombat && writes_stat(*stat)
+                }
+                _ => false,
+            })
+        {
+            return None;
+        }
+        let agent = self.compiled.party.agent(self.slot).ok()?;
+        let initial = agent.gear_without_discs();
+        (agent.base[stat].is_finite() && agent.base[stat] >= 0.0).then_some(PreCombatBoundBasis {
+            white: agent.base[stat],
+            flat: initial[stat],
+            percent: percent.map(|key| (key, initial[key])),
+        })
+    }
+
+    pub fn evaluate(&self, discs: [&DiscPiece; 6], capture_final: bool) -> Result<DiscEvaluation> {
+        let replacement;
+        let mut party = self.compiled.party.clone();
+        let agent = party.agents[panel::slot_index(self.slot)]
+            .as_mut()
+            .expect("occupied slot");
+        let (counts, gear) = panel::disc_stats(discs, agent.gear_without_discs())?;
+        ensure!(self.counts == counts, "驱动盘与已编译套装件数不匹配");
+        agent.sets = counts;
+        agent.gear = gear;
+        if self.exposes_disc_metadata {
+            replacement = AgentBuildInput {
+                agent: agent.input.agent.clone(),
+                training: agent.input.training.clone(),
+                engine: agent.input.engine.clone(),
+                build: AgentBuild::Disc(Box::new(DiscBuildInput {
+                    discs: discs.map(|disc| Some(disc.clone())),
+                })),
+            };
+            agent.input = &replacement;
+        }
+        let mut samples = PanelSamples {
+            slot: self.slot,
+            first: None,
+            minimum_pre: None,
+            minimum_final: None,
+            capture_final,
+        };
+        let totals = self
+            .compiled
+            .evaluator(&party, &self.groups)
+            .run_sampled(None, Some(&mut samples))?;
+        Ok(DiscEvaluation {
+            totals,
+            pre_combat: samples.first.context("没有目标槽位的局外面板")?,
+            minimum_pre_combat: samples.minimum_pre.context("没有可比较的局外面板")?,
+            minimum_final: samples.minimum_final,
+        })
+    }
+}
+
+struct PanelSamples {
+    slot: AgentSlot,
+    first: Option<StatSheet>,
+    minimum_pre: Option<StatSheet>,
+    minimum_final: Option<StatSheet>,
+    capture_final: bool,
+}
+
+impl PanelSamples {
+    fn record(&mut self, resolution: &Resolution<'_>) -> Result<()> {
+        let target = EffectRecipient::Agent(self.slot);
+        let pre = *resolution.pre_combat.get(target)?;
+        self.first.get_or_insert(pre);
+        Self::record_minimum(&mut self.minimum_pre, pre);
+        if self.capture_final {
+            Self::record_minimum(
+                &mut self.minimum_final,
+                *resolution.final_panels.get(target)?,
+            );
+        }
+        Ok(())
+    }
+
+    fn record_minimum(minimum: &mut Option<StatSheet>, stats: StatSheet) {
+        match minimum {
+            Some(minimum) => {
+                for (value, current) in minimum.0.iter_mut().zip(stats.0) {
+                    *value = value.min(current);
+                }
+            }
+            None => *minimum = Some(stats),
+        }
     }
 }
 
@@ -457,7 +648,15 @@ impl Prepared<'_> {
             .with_context(|| format!("没有技能 {} 的伤害定义", id.0))
     }
 
-    fn run(&self, mut trace: Option<&mut TracePath>) -> Result<FastPath> {
+    fn run(&self, trace: Option<&mut TracePath>) -> Result<FastPath> {
+        self.run_sampled(trace, None)
+    }
+
+    fn run_sampled(
+        &self,
+        mut trace: Option<&mut TracePath>,
+        mut panels: Option<&mut PanelSamples>,
+    ) -> Result<FastPath> {
         let mut totals = FastPath::default();
         for (combo_index, combo) in self.input.combo.hits.iter().enumerate() {
             let (skill, evidence) = self.skill(&combo.skill)?;
@@ -475,6 +674,7 @@ impl Prepared<'_> {
                 evidence,
                 &mut Vec::new(),
                 trace.as_deref_mut(),
+                panels.as_deref_mut(),
             )?);
         }
         Ok(totals)
@@ -493,6 +693,7 @@ impl Prepared<'_> {
         evidence: EvidenceLevel,
         lineage: &mut Vec<&'a str>,
         mut trace: Option<&mut TracePath>,
+        mut panels: Option<&mut PanelSamples>,
     ) -> Result<FastPath> {
         let owner = self.party.agent(attack.attribution.owner)?;
         ensure!(
@@ -560,6 +761,9 @@ impl Prepared<'_> {
             self.registry,
             trace.is_some(),
         )?;
+        if let Some(panels) = panels.as_deref_mut() {
+            panels.record(&resolution)?;
+        }
         let active_effect =
             |entry: &&effects::Applied<'_>| applies_to_event(entry.target, attack.attribution);
         let (kind, element, rules) = event_rules(
@@ -611,6 +815,9 @@ impl Prepared<'_> {
                 None
             };
             let active_panels = sample_resolution.as_ref().unwrap_or(&resolution);
+            if let (Some(sample), Some(panels)) = (&sample_resolution, panels.as_deref_mut()) {
+                panels.record(sample)?;
+            }
             let (sample_element, sample_rules) = if let Some(event) = sample_event {
                 let (sample_kind, sample_element, sample_rules) =
                     event_rules(event, &active_panels.active, false)?;
@@ -906,7 +1113,13 @@ impl Prepared<'_> {
             };
             // The ID is owned by the prepared groups, so recursive branches share it without cloning.
             lineage.push(&effect.entry.id);
-            totals.accumulate(self.evaluate(child, evidence, lineage, trace.as_deref_mut())?);
+            totals.accumulate(self.evaluate(
+                child,
+                evidence,
+                lineage,
+                trace.as_deref_mut(),
+                panels.as_deref_mut(),
+            )?);
             lineage.pop();
         }
         Ok(totals)

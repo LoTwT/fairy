@@ -54,7 +54,7 @@ fn agent(id: u64) -> AgentRecord {
     }
 }
 
-fn fixture() -> (NormalizedCatalog, RuleCatalog, AnalysisRequest) {
+pub(crate) fn fixture() -> (NormalizedCatalog, RuleCatalog, AnalysisRequest) {
     let catalog = NormalizedCatalog {
         version: "3.3".into(),
         snapshot_id: "test".into(),

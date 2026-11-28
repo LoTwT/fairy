@@ -6,7 +6,7 @@
 | --- | --- |
 | `fairy-schema` | 可序列化的输入、效果和目录类型，支持 WebAssembly |
 | `fairy-formula` | 四阶段面板、增益求值、十类伤害路径和静态招式组合 |
-| `fairy-solver` | 伤害拆解、副词条收益及驱动盘主词条对比，支持 WebAssembly |
+| `fairy-solver` | 伤害分析、词条对比与背包配装求解，支持 WebAssembly |
 | `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
 | `fairy-cli` | 本地命令行入口 |
 
@@ -34,6 +34,14 @@ cargo run -p fairy-cli -- analyze --input data/raw/zhuyuan.json --slot second --
 ```
 
 分析命令输出格式化 JSON。比较口径与候选主词条见[伤害分析](docs/specs/analysis-and-optimizer.md)。
+
+用背包 JSON 为指定槽位选出六件盘。可以附加套装、主词条和面板门槛。
+
+```sh
+cargo run -p fairy-cli -- optimize --input data/raw/zhuyuan.json --inventory <inventory.json> --slot first --top 10
+```
+
+背包格式、目标与精确搜索见[配装求解](docs/specs/analysis-and-optimizer.md#背包配装求解)。
 
 ```sh
 cargo fmt --check

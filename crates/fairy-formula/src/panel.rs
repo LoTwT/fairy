@@ -226,7 +226,7 @@ fn build_agent<'a>(
             );
             (panel.equipped_set_counts.clone(), gear)
         }
-        AgentBuild::Disc(build) => disc_stats(&build.discs, gear)?,
+        AgentBuild::Disc(build) => disc_stats(build.discs.iter().flatten(), gear)?,
     };
     validate_sets(&sets, catalog)?;
     Ok(Agent {
@@ -241,12 +241,13 @@ fn build_agent<'a>(
     })
 }
 
-fn disc_stats(
-    discs: &[Option<DiscPiece>; 6],
+pub(crate) fn disc_stats(
+    discs: impl IntoIterator<Item = impl std::borrow::Borrow<DiscPiece>>,
     mut stats: StatSheet,
 ) -> Result<(BTreeMap<EntityId, u8>, StatSheet)> {
     let mut sets = BTreeMap::new();
-    for disc in discs.iter().flatten() {
+    for disc in discs {
+        let disc = disc.borrow();
         *sets.entry(disc.set.clone()).or_insert(0) += 1;
         for stat in std::iter::once(&disc.main_stat).chain(&disc.sub_stats) {
             ensure!(
@@ -259,7 +260,10 @@ fn disc_stats(
     Ok((sets, stats))
 }
 
-fn validate_sets(sets: &BTreeMap<EntityId, u8>, catalog: &NormalizedCatalog) -> Result<()> {
+pub(crate) fn validate_sets(
+    sets: &BTreeMap<EntityId, u8>,
+    catalog: &NormalizedCatalog,
+) -> Result<()> {
     for set in sets.keys() {
         ensure!(
             catalog.drive_discs.iter().any(|record| record.id == *set),
@@ -268,6 +272,12 @@ fn validate_sets(sets: &BTreeMap<EntityId, u8>, catalog: &NormalizedCatalog) -> 
         );
     }
     Ok(())
+}
+
+impl Agent<'_> {
+    pub(crate) fn gear_without_discs(&self) -> StatSheet {
+        self.gear_without_discs
+    }
 }
 
 pub(crate) fn replace_discs(
@@ -279,7 +289,7 @@ pub(crate) fn replace_discs(
         matches!(agent.input.build, AgentBuild::Disc(_)),
         "仅配装模式支持替换驱动盘"
     );
-    let (sets, stats) = disc_stats(discs, agent.gear_without_discs)?;
+    let (sets, stats) = disc_stats(discs.iter().flatten(), agent.gear_without_discs)?;
     validate_sets(&sets, catalog)?;
     agent.sets = sets;
     agent.gear = stats;
@@ -578,16 +588,9 @@ pub fn add_deltas(left: &mut Deltas, right: &Deltas) {
     }
 }
 
-fn apply_modifiers(out: &mut StatSheet, base: &StatSheet, deltas: &StatSheet, enemy: bool) {
+const PERCENT_ATTRIBUTES: [(StatKey, StatKey); 8] = {
     use StatKey::*;
-    for key in StatKey::ALL
-        .iter()
-        .copied()
-        .filter(|key| key.stage() == StatStage::PreCombat)
-    {
-        out[key] += deltas[key];
-    }
-    for (attribute, percent) in [
+    [
         (PreCombatHp, PreCombatHpPercent),
         (PreCombatAttack, PreCombatAttackPercent),
         (PreCombatDefense, PreCombatDefensePercent),
@@ -599,8 +602,25 @@ fn apply_modifiers(out: &mut StatSheet, base: &StatSheet, deltas: &StatSheet, en
         ),
         (PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent),
         (PreCombatEnergyRegen, PreCombatEnergyRegenPercent),
-    ] {
-        if !(enemy && attribute == PreCombatDefense) {
+    ]
+};
+
+pub(crate) fn percent_attribute(stat: StatKey) -> Option<StatKey> {
+    PERCENT_ATTRIBUTES
+        .iter()
+        .find_map(|&(key, percent)| (stat == key).then_some(percent))
+}
+
+fn apply_modifiers(out: &mut StatSheet, base: &StatSheet, deltas: &StatSheet, enemy: bool) {
+    for key in StatKey::ALL
+        .iter()
+        .copied()
+        .filter(|key| key.stage() == StatStage::PreCombat)
+    {
+        out[key] += deltas[key];
+    }
+    for (attribute, percent) in PERCENT_ATTRIBUTES {
+        if !(enemy && attribute == StatKey::PreCombatDefense) {
             out[attribute] += base[attribute] * deltas[percent];
         }
     }
