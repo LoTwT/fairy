@@ -1049,11 +1049,14 @@ fn amount(value: &EffectAmount, candidate: Candidate<'_>, ctx: &Contexts<'_>) ->
         }
         EffectAmount::SkillLevelLinear(scaling) => ctx.skill_level_amount(scaling, entry)?,
     };
-    let stacks = match entry.effect.stacking {
+    Ok(base * stack_multiplier(entry))
+}
+
+fn stack_multiplier(entry: &BuffEntry) -> f64 {
+    f64::from(match entry.effect.stacking {
         StackingPolicy::Stacks { .. } => entry.control.stacks,
         _ => 1,
-    };
-    Ok(base * f64::from(stacks))
+    })
 }
 
 fn compute<'a>(
@@ -1115,7 +1118,7 @@ fn compute<'a>(
                 let convert = |source: f64| {
                     let excess = (source - threshold).max(0.0);
                     let points = step_size.map_or(excess, |step| (excess / step).floor() * step);
-                    let value = points * ratio + offset;
+                    let value = (points * ratio + offset) * stack_multiplier(entry);
                     cap.map_or(value, |cap| value.clamp(-cap, cap))
                 };
                 let value = convert(ctx.read(*from_stage, *from_owner, *from, candidate)?);

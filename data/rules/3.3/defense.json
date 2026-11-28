@@ -7845,6 +7845,72 @@
       },
       "text": {
         "path": "zh/character/1341.json",
+        "pointer": "/skill/assist/description/0/desc"
+      },
+      "group": "zhao.spring.state",
+      "label": "照·涌泉专属状态",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "zhao.spring.wellspring_state",
+        "source_text_hash": "c51e8995305ccee35447c77b8aadce59f704ab8dd3f015f90e176bdb0d672e0e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "霜寒、快速支援及换人蓄力属于触发流程。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c0"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c1"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c2"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c3"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c4"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c5"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "zhao.spring.c6"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "ether_veil.wellspring.active"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1341
+      },
+      "text": {
+        "path": "zh/character/1341.json",
         "pointer": "/passive/level/1341501/desc/1"
       },
       "group": "zhao.other_veil",

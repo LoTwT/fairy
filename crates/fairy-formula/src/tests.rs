@@ -416,6 +416,65 @@ fn conversion_rejects_invalid_steps_and_scaled_cap_endpoints() {
 }
 
 #[test]
+fn stacked_conversion_caps_the_total_after_applying_each_step() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let mut rule = convert(
+        "stacked",
+        PreCombatAttack,
+        CombatDirectDamageBonus,
+        ReadStage::CombatBeforeConversion,
+        false,
+    );
+    let EffectPayload::StatConvert {
+        threshold,
+        ratio,
+        step_size,
+        absolute_cap,
+        scaling,
+        ..
+    } = &mut rule.payload
+    else {
+        unreachable!()
+    };
+    *threshold = 50.0;
+    *ratio = 0.01;
+    *step_size = Some(10.0);
+    *absolute_cap = Some(1.0);
+    *scaling = Some(StatConvertScaling {
+        offset: 0.1,
+        ..Default::default()
+    });
+    rule.stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: None,
+    };
+    input.buffs.custom_buffs.push(CustomBuff {
+        owner: Some(First),
+        effect: rule,
+        control: control(1),
+    });
+    let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+        unreachable!()
+    };
+    panel.stats[PreCombatAttack] = 89.9;
+    for (count, expected) in [(0, 0.0), (2, 0.8), (3, 1.0)] {
+        input.buffs.custom_buffs[0].control.stacks = count;
+        let trace = engine.evaluate_combo(&input)?;
+        close(
+            trace.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatDamageBonus],
+            expected,
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn skill_scaling_rejects_levels_outside_one_through_sixteen() {
     let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
     let registry = CustomRuleRegistry::standard();

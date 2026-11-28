@@ -205,10 +205,10 @@ fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
         _ => None,
     };
     ensure!(
-        !(matches!(bound.source, RuleSource::Bangboo { .. })
+        !(!matches!(bound.source, RuleSource::Agent { .. })
             && effect.target_scope == TargetScope::SelfOnly
             && matches!(amount, Some(EffectAmount::BasePlusRecipientLevel { .. }))),
-        "按受益代理人等级结算的效果不能以邦布自身为目标"
+        "按受益代理人等级结算的自身效果须使用代理人规则来源"
     );
     let uses_skill_level = matches!(amount, Some(EffectAmount::SkillLevelLinear(_)))
         || matches!(&effect.payload, EffectPayload::StatConvert { scaling: Some(scaling), .. }
@@ -665,12 +665,29 @@ mod tests {
                 }),
             },
         };
-        assert!(
-            validate_effect_source(&bound)
-                .unwrap_err()
-                .to_string()
-                .contains("邦布自身")
-        );
+        for source in [
+            RuleSource::Bangboo { id: id.clone() },
+            RuleSource::WEngine { id: id.clone() },
+            RuleSource::DriveDisc {
+                id: id.clone(),
+                pieces: 2,
+            },
+            RuleSource::Field {
+                preset: "test".into(),
+                stage: None,
+            },
+        ] {
+            bound.source = source;
+            assert!(
+                validate_effect_source(&bound)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("自身效果须使用代理人规则来源")
+            );
+        }
+        bound.source = RuleSource::Agent { id: id.clone() };
+        assert!(validate_effect_source(&bound).is_ok());
+        bound.source = RuleSource::Bangboo { id: id.clone() };
         bound.effect.target_scope = TargetScope::Team;
         assert!(validate_effect_source(&bound).is_ok());
         bound.effect.payload = stat(EffectAmount::SkillLevelLinear(linear.clone()));

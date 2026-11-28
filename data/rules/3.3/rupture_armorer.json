@@ -1441,6 +1441,41 @@
       },
       "text": {
         "path": "zh/character/1051.json",
+        "pointer": "/skill/chain/description/1/desc"
+      },
+      "group": "yidhari.spring",
+      "label": "伊德海莉·以太帷幕·涌泉专属状态",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yidhari.spring.wellspring_state",
+        "source_text_hash": "7274a3233e671a58c94d826c556c194edacbd758df27feee0df88dc2dc4580d7",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_enabled",
+          "value": "yidhari.spring"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "ether_veil.wellspring.active"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1051
+      },
+      "text": {
+        "path": "zh/character/1051.json",
         "pointer": "/skill/basic/description/1/desc"
       },
       "group": "yidhari.charged_follow_up",
@@ -1645,7 +1680,7 @@
         },
         "condition": {
           "kind": "has_tag",
-          "value": "ether_veil.active"
+          "value": "ether_veil.wellspring.active"
         },
         "payload": {
           "kind": "stat_mod",

@@ -15734,7 +15734,9 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "exclusive",
+          "key": "ether_veil.delusion.atk",
+          "priority": 0
         },
         "condition": {
           "kind": "always"
@@ -15747,6 +15749,42 @@
               "fixed": 50
             }
           }
+        }
+      },
+      "unlock": {}
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1491
+      },
+      "text": {
+        "path": "zh/character/1491.json",
+        "pointer": "/skill/special/description/2/desc"
+      },
+      "group": "chinatsu.veil.attack",
+      "label": "千夏·妄想重奏帷幕状态",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "chinatsu.veil.state",
+        "source_text_hash": "b6ad697c85e7333344cec1c020360119a44fd34a8d315f1da970a930f22cac11",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_enabled",
+          "value": "chinatsu.veil.attack"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "ether_veil.active"
         }
       },
       "unlock": {}
@@ -16223,6 +16261,70 @@
         "payload": {
           "kind": "state_grant",
           "value": "ether_veil.active"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1451
+      },
+      "text": {
+        "path": "zh/character/1451.json",
+        "pointer": "/passive/level/1451501/desc/0"
+      },
+      "group": "lucia.spring.state",
+      "label": "卢西娅·涌泉专属状态",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "lucia.spring.wellspring_state",
+        "source_text_hash": "856cf81ba1db18aa8f1c82fdbe90875f10307c8fb697e4645052cc8ef12cdf78",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c0"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c1"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c2"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c3"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c4"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c5"
+            },
+            {
+              "kind": "source_entry_enabled",
+              "value": "lucia.spring.c6"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "ether_veil.wellspring.active"
         }
       }
     }
