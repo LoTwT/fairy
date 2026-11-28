@@ -10871,8 +10871,17 @@
               ]
             },
             {
-              "kind": "skill_has_tag",
-              "value": "aftershock"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "aftershock"
+                },
+                {
+                  "kind": "has_tag",
+                  "value": "attack.aftershock"
+                }
+              ]
             },
             {
               "kind": "source_entry_enabled",

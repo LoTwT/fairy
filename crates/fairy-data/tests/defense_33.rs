@@ -328,7 +328,14 @@ fn signed_defense_rules_bind_text_and_apply_snapshot_buffs() -> Result<()> {
 
     let catalog = normalizer::normalize(&snapshots, "3.3")?;
     let registry = CustomRuleRegistry::standard();
-    let audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    let mut audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    // Analytical fixtures choose their own coefficients and contexts for these rule IDs.
+    audit.catalog.skills.retain(|entry| {
+        ![
+            1071006, 1071007, 1071014, 1071011, 1271002, 1271010, 1341002,
+        ]
+        .contains(&entry.skill.id.0)
+    });
     let engine = Engine {
         catalog: &catalog,
         rules: &audit.catalog,

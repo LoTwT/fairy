@@ -623,7 +623,15 @@ fn rupture_armorer_rules_bind_nanoka_and_resolve_snapshot_effects() -> Result<()
         .unwrap();
     ally.specialty = Specialty::Vanguard;
     let registry = CustomRuleRegistry::standard();
-    let audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    let mut audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    // Analytical fixtures choose their own coefficients and contexts for these rule IDs.
+    audit.catalog.skills.retain(|entry| {
+        ![
+            1051009, 1371006, 1371001, 1441013, 1441001, 1441003, 1441007, 1471017, 1471006,
+            1471001, 1531007, 1531012, 1531001, 1531003, 1611002, 1611011,
+        ]
+        .contains(&entry.skill.id.0)
+    });
     let engine = Engine {
         catalog: &catalog,
         rules: &audit.catalog,

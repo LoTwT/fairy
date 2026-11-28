@@ -427,7 +427,14 @@ fn stuns_1x_bind_nanoka_and_resolve_snapshot_effects() -> Result<()> {
     }
     let catalog = normalizer::normalize(&snapshots, "3.3")?;
     let registry = CustomRuleRegistry::standard();
-    let audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    let mut audit = rules::load_and_audit(&rules_root, &snapshots, "3.3", &registry)?;
+    // Analytical fixtures choose their own coefficients and contexts for these rule IDs.
+    audit.catalog.skills.retain(|entry| {
+        ![
+            1011002, 1011006, 1101001, 1101008, 1141005, 1161001, 1251008, 1351003,
+        ]
+        .contains(&entry.skill.id.0)
+    });
     let engine = Engine {
         catalog: &catalog,
         rules: &audit.catalog,

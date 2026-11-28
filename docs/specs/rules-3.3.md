@@ -136,3 +136,11 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 `verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整期望伤害、期望显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。`expected.noncritical_displayed_damage` 独立核对未暴击跳字，要求整数精确匹配。安比首段普攻的手填和装备两组样本记录同一笔 P0 跳字，期望伤害来自解析复算。
 
 音擎白值与核心技乘算基数的 P0 样本位于 `data/golden/panel/`，由真实快照集成测试核对。面板精度容差见[公式规范](formulas-3.3.md#数值与结算单位)。
+
+## 支援、防护、命破、锋御与击破招式库
+
+`skills_support_defense_rupture_stun.json` 覆盖 31 名代理人的 Nanoka 伤害倍率表。招式索引 ID 用于对应的动作和条件匹配，参数行 ID 用于定位倍率。两套编号分别核对。子招式、召唤物和可选倍率行使用 `21_xxx_xxx`。不同元素或互斥的倍率变体可在静态组合中分别选择。安比首段、仪玄玄墨迅击及克拉蕾斩金断铁和毁伤沿用原绑定。
+
+伤害和失衡倍率及两者的等级成长均以万分比读取。异常积蓄使用原始 `attribute_infliction` 单位。有明确重复次数的独立倍率保留各段。源表只提供合计值的行按原表结算，逐击跳字仍需实测。每秒及可延长阶段由组合显式给出次数。丽娜「晨间清扫」原文同时列出物理和电伤，参数表未逐段对应，当前条目标记 `NeedsVerify`。
+
+追加攻击由 `Aftershock` 招式标签或效果授予的 `attack.aftershock` 状态判定。如影相随两件套与波可娜困迹均支持这两个入口。如影相随也适用于冲刺攻击。希格莉德的浸染增伤接受维琳娜授予的 `imbued` 状态或单次命中的同名标签。

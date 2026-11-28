@@ -799,12 +799,8 @@ impl Contexts<'_> {
                 false
             }
             Condition::Not(child) => !self.condition(child, candidate, states)?,
-            Condition::HasTag(tag) => {
-                states.contains(&(candidate.target, tag))
-                    || states.contains(&(EffectRecipient::Enemy, tag))
-                    || source_target(&candidate.entry.source)
-                        .is_some_and(|owner| states.contains(&(owner, tag)))
-            }
+            Condition::HasTag(tag) => visible_state_recipients(candidate, self.event, tag)
+                .any(|recipient| states.contains(&(recipient, tag))),
             Condition::HitHasTag(tag) => self.event.state_tags.contains(tag),
             Condition::TargetStunned => self.event.target_stunned,
             Condition::TargetHpAtLeast(minimum) => {
@@ -993,7 +989,28 @@ fn tags_referenced<'a>(condition: &'a Condition, tags: &mut BTreeSet<&'a StateTa
     }
 }
 
-fn validate_state_graph(candidates: &[Candidate<'_>], party: &Party<'_>) -> Result<()> {
+fn visible_state_recipients(
+    candidate: Candidate<'_>,
+    event: Event<'_>,
+    tag: &StateTag,
+) -> impl Iterator<Item = EffectRecipient> {
+    [
+        Some(candidate.target),
+        Some(EffectRecipient::Enemy),
+        source_target(&candidate.entry.source),
+        tag.0
+            .starts_with("attack.")
+            .then_some(EffectRecipient::Agent(event.attribution.owner)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+fn validate_state_graph(
+    candidates: &[Candidate<'_>],
+    party: &Party<'_>,
+    event: Event<'_>,
+) -> Result<()> {
     let mut dependencies = BTreeMap::<_, BTreeSet<_>>::new();
     for &candidate in candidates {
         let EffectPayload::StateGrant(tag) = &candidate.entry.effect.payload else {
@@ -1004,20 +1021,12 @@ fn validate_state_graph(candidates: &[Candidate<'_>], party: &Party<'_>) -> Resu
         }
         let mut tags = BTreeSet::new();
         tags_referenced(&candidate.entry.effect.condition, &mut tags);
-        let visible = [
-            Some(candidate.target),
-            Some(EffectRecipient::Enemy),
-            source_target(&candidate.entry.source),
-        ];
         dependencies
             .entry((candidate.target, tag))
             .or_default()
-            .extend(
-                visible
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|target| tags.iter().map(move |tag| (target, *tag))),
-            );
+            .extend(tags.into_iter().flat_map(|tag| {
+                visible_state_recipients(candidate, event, tag).map(move |target| (target, tag))
+            }));
     }
     while !dependencies.is_empty() {
         let ready: Vec<_> = dependencies
@@ -1241,7 +1250,7 @@ pub fn resolve<'a>(
         .collect();
     candidates
         .sort_by(|left, right| (&left.entry.id, left.target).cmp(&(&right.entry.id, right.target)));
-    validate_state_graph(&candidates, party)?;
+    validate_state_graph(&candidates, party, event)?;
     let toggles: BTreeMap<_, _> = groups
         .iter()
         .flat_map(|group| &group.entries)

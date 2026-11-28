@@ -1513,6 +1513,10 @@
               "value": "aftershock"
             },
             {
+              "kind": "has_tag",
+              "value": "attack.aftershock"
+            },
+            {
               "kind": "skill_has_tag",
               "value": "dash"
             }

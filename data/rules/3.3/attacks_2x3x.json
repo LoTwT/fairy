@@ -6637,7 +6637,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 0,"core_max": 0}
@@ -6709,7 +6709,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 1,"core_max": 1}
@@ -6781,7 +6781,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 2,"core_max": 2}
@@ -6853,7 +6853,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 3,"core_max": 3}
@@ -6925,7 +6925,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 4,"core_max": 4}
@@ -6997,7 +6997,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 5,"core_max": 5}
@@ -7069,7 +7069,7 @@
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "hit_has_tag","value": "imbued"}]},
+        "condition": {"kind": "and","value": [{"kind": "or","value": [{"kind": "other_has_specialty","value": "stun"},{"kind": "other_has_specialty","value": "support"}]},{"kind": "or","value": [{"kind": "has_tag","value": "imbued"},{"kind": "hit_has_tag","value": "imbued"}]}]},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.15}}}
       },
       "unlock": {"core_min": 6,"core_max": 6}
