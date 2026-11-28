@@ -40,7 +40,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 橘福福的虎啸从初始攻击 2800 起按超出部分连续转模，每 100 点对应 5% 暴伤，3400 达到额外 30% 上限。 [ZZZ-HP 转模实现](https://github.com/Nie7bai/ZZZ-HP/blob/d22699a7e1b8d25fab5ad1531055e9d58523a03c/zzz-hp/src/utils/buffEffect.ts#L567-L578)
 - 琉音 M2 的恶意投诉同时提高失衡易伤和通用增伤。南宫羽的核心与 M4 精通记入局内，掌控转冲击读取初始面板。南宫羽的可爱地雷飞天撞使用逐命中标记 `nangongyu.landmine`，精准蓄力另加 `nangongyu.perfect_charge`。
 - 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。精准制导暂读取转模前局内贯穿力。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
-- 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。用 `roxy.weathered` 标记风化，`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
+- 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
 
 ## 2.x–3.x 异常规则
 
@@ -48,8 +48,8 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 - 爱丽丝的物理紊乱倍率由全队触发者读取。开启 `alice.core.disorder` 时，每层代表一个完整的剩余秒，最多 10 层。强击后的积蓄和 M1 减防由 `alice.assault` 表示。额外能力暂读取局内转模前掌控，超过 140 的部分每点加 1.6 精通。
 - 爱芮的 `aria.delusion.attack` 联动通用帷幕状态。妄想时刻用 `aria.delusion.moment` 表示，可在帷幕结束前退出或在 M6 保留。M1 的异放由触发者读取初始掌控，M2 的异放无视防御按触发者结算。强化绝对音准用命中标签 `aria.enhanced_absolute_pitch`。
-- 普罗米娅的精通和全队异放增伤读取初始掌控超过 150 的部分。开启 `promeia.additional.presumption` 后，M0 异放无视 40% 防御，M1 起为 60%。M2 的 120% 加到带 `promeia.frost_sentence` 命中标签的异放基础倍率。
-- 维琳娜沿用 `wind.json` 的回能转模和初始档风蚀乱流。广域气旋命中用 `velina.cyclone`，其敌方减益由 `velina.core.cyclone` 开关表示，赋彩属性用 `velina.cyclone_color.<元素>` 标记。M6 刷新风化的每层代表上次风化剩余的一个完整秒，最多 16 层。
+- 普罗米娅的精通和全队异放增伤读取初始掌控超过 150 的部分。开启 `promeia.additional.presumption` 后，M0 异放无视 40% 防御，M1 起为 60%。M2 的 120% 加到带 `promeia.frost_sentence` 命中标签的异放基础倍率。强特命中用 `promeia.enhanced_special` 标记适用的积蓄段。
+- 维琳娜沿用 `wind.json` 的回能转模和初始档风蚀乱流。广域气旋命中用 `velina.cyclone`，其敌方减益由 `velina.core.cyclone` 开关表示，赋彩属性用 `velina.cyclone_color.<元素>` 标记。M4 强特触发的攻击增益用 `velina.enhanced_special` 表示。维琳娜和洛克茜共用 `weathered` 表示风化，可作为目标状态或逐命中标签。M6 刷新风化的每层代表上次风化剩余的一个完整秒，最多 16 层。
 - 蕾米埃尔沿用 `radiance.json` 的七档耀变精通转模及本人耀变。额外能力先要求其他异常或同阵营队友，再按全队异常人数选择攻转攻和相变时流失衡比例。M6 为开启耀变结算的垂虹或惊鸿各追加一次独立耀变。特殊虚曜强度由输入提供。
 - 开启 `pheony.core.charred` 时，队友也能触发灼蚀异常暴击。155 初始掌控对应 30% 暴率，255 对应 100%。焚罪、烬火追魂的异放命中分别用 `pheony.incineration` 和 `pheony.chase` 标记。
 
@@ -105,6 +105,15 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 格莉丝的感电与薇薇安的预言按 NGA §3.3.3 进入异常增伤区。格莉丝的感电加成限定感电，薇薇安另有单独的紊乱增伤。柳的上弦与下弦分别开启，可同时生效。
 - 简的狂热 M1 精通增伤与旧 `jane.m1` 开关使用同一份收益。潜能强击暴伤给简自身触发的强击。派派的动力层数同时驱动物理积蓄、20 层全队增伤和 M2 下砸增伤。终结技的下砸用 `piper.slam` 标记。
 - 薇薇安的既有异放技能保留核心初始份额，高档规则按元素修正，M2 另乘 1.30。落羽生花无独立技能 ID，可用 `vivian.feather_bloom` 标记。羽毛、资源流程和未签收附伤见各条目的忽略条款。
+
+## 1.x 强攻规则
+
+`attacks_1x.json` 绑定猫又、「11号」、可琳、比利、安东、艾莲、悠真、朱鸢和雨果的核心技、额外能力、影画、潜能和相关招式。
+
+- 猫又、艾莲和悠真的核心与额外能力按潜能前后互斥。猫又的肉球突袭同时打开潜能暴伤和背击判定。艾莲潜能读取风暴潮的同一份层数，冰抗穿透需满 10 层。悠真的逐雷用 `harumasa.bolt` 标记。
+- 「11号」的潜能暴伤需要燎原的配队条件。冲刺等与非镇压招式共用技能 ID 时，用 `soldier11.fire_suppression` 标记火力镇压。可琳持续斩击用 `corin.saw`，安东的混合招式分别标记 `anton.pile` 或 `anton.drill`。
+- 比利 M4 用 0–32 个百分点表示距离暴率，默认取近身上限。朱鸢保留 `direct.json` 的武装协同，新增十秒窗口只用于该条目未覆盖的命中。压制增伤、M2 与 M4 适用于压制招式的以太耗弹段。
+- 雨果的决算需要单列 `finalization` 段，并给该组合条目标记 `hugo.finalization`。失衡版规则加上对应核心档的基础倍率，段倍率填入原招式终结一击与按剩余失衡时间计算的增量。M6 非失衡强特加固定 1000% 决算倍率，段倍率只填原终结一击。时间分段和上限见核心条目的原文及备注。
 
 ## 输出
 

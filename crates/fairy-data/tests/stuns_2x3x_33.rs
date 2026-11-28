@@ -468,7 +468,7 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
             "roxy.imbue_bonus.fire",
             "roxy.imbue_bonus.ice",
             "roxy.giant_whirl",
-            "roxy.weathered",
+            "weathered",
         ],
     );
     let trace = evaluate(engine, &input)?;

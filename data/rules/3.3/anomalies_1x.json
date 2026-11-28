@@ -9254,7 +9254,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 0,
+        "core_max": 0
       }
     },
     {
@@ -9336,7 +9338,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 1,
+        "core_max": 1
       }
     },
     {
@@ -9418,7 +9422,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 2,
+        "core_max": 2
       }
     },
     {
@@ -9500,7 +9506,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 3,
+        "core_max": 3
       }
     },
     {
@@ -9582,7 +9590,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 4,
+        "core_max": 4
       }
     },
     {
@@ -9664,7 +9674,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 5,
+        "core_max": 5
       }
     },
     {
@@ -9746,7 +9758,9 @@
         }
       },
       "unlock": {
-        "mindscape_min": 2
+        "mindscape_min": 2,
+        "core_min": 6,
+        "core_max": 6
       }
     },
     {

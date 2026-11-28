@@ -1769,7 +1769,7 @@
         "ignored_clauses": ["消耗风蚀后的回补和冷却由战斗流程管理。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "wind"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathering"}, {"kind": "hit_has_tag", "value": "weathering"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "wind"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathered"}, {"kind": "hit_has_tag", "value": "weathered"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup", "amount": {"fixed": 0.2}}}
       },
       "unlock": {"mindscape_min": 6}
@@ -1787,7 +1787,7 @@
         "ignored_clauses": ["每层代表上次风化剩余的一个完整秒，最多十六层。"],
         "target_scope": "self",
         "stacking": {"kind": "stacks", "maximum": 16},
-        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathering"}, {"kind": "hit_has_tag", "value": "weathering"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathered"}, {"kind": "hit_has_tag", "value": "weathered"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.025}}}
       },
       "unlock": {"mindscape_min": 6}

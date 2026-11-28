@@ -270,6 +270,11 @@ fn check_aria(engine: &Engine<'_>) -> Result<()> {
         evaluate(engine, &input)?.segments[0].zones.defense,
         1.0 / 1.76,
     );
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    close(
+        evaluate(engine, &input)?.segments[0].zones.defense,
+        1.0 / 1.76,
+    );
     damage(&mut input, RegularDirect, Ether);
     close(
         evaluate(engine, &input)?.segments[0].zones.defense,
@@ -327,6 +332,8 @@ fn check_promeia(engine: &Engine<'_>) -> Result<()> {
     damage(&mut input, Anomaly, Ice);
     input.combo.hits[0].attribution.anomaly_provider = Some(Second);
     close(evaluate(engine, &input)?.segments[0].zones.resistance, 1.15);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    close(evaluate(engine, &input)?.segments[0].zones.resistance, 1.15);
     damage(&mut input, AnomalyRelease, Ice);
     close(evaluate(engine, &input)?.segments[0].zones.resistance, 1.0);
     Ok(())
@@ -371,7 +378,7 @@ fn check_velina(engine: &Engine<'_>) -> Result<()> {
     control(&mut input, "first/velina.core.cyclone", true, None);
     hit_tags(
         &mut input,
-        &["velina.cyclone", "velina.enhanced_special", "weathering"],
+        &["velina.cyclone", "velina.enhanced_special", "weathered"],
     );
     let trace = evaluate(engine, &input)?;
     close(first(&trace, PreCombatAttack), 115.0);
@@ -382,7 +389,7 @@ fn check_velina(engine: &Engine<'_>) -> Result<()> {
     close(evaluate(engine, &input)?.totals.buildup, 115.0 * 1.14);
     damage(&mut input, Anomaly, Wind);
     input.combo.hits[0].attribution.anomaly_provider = Some(First);
-    hit_tags(&mut input, &["weathering"]);
+    hit_tags(&mut input, &["weathered"]);
     control(
         &mut input,
         "first/velina.m6.weathering_refresh",
@@ -533,6 +540,12 @@ fn check_pheony(engine: &Engine<'_>) -> Result<()> {
     close(trace.segments[0].zones.defense, 1.0 / 1.6);
     close(trace.segments[0].zones.crit.expected(), 2.05);
     close(trace.segments[0].zones.resistance, 1.15);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    let trace = evaluate(engine, &input)?;
+    close(trace.segments[0].zones.defense, 1.0 / 1.6);
+    close(trace.segments[0].zones.resistance, 1.15);
+    close(trace.segments[0].zones.crit.expected(), 2.05);
+    input.combo.hits[0].attribution.anomaly_provider = Some(Second);
     input.combo.hits[0].attribution.anomaly_trigger = Some(Second);
     let trace = evaluate(engine, &input)?;
     close(trace.segments[0].zones.defense, 0.5);
