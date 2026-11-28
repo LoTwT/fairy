@@ -185,6 +185,8 @@ fn convert(ratio: f64, cap: Option<f64>) -> EffectPayload {
         threshold: 0.0,
         ratio,
         absolute_cap: cap,
+        scaling: None,
+        step_size: None,
         subtract_pre_combat: false,
     }
 }

@@ -176,6 +176,7 @@ impl Zones {
 pub struct Rules {
     pub skip_defense: bool,
     pub allow_anomaly_crit: bool,
+    pub force_critical: bool,
     pub self_radiance: bool,
     pub special: f64,
     pub imbue: f64,
@@ -190,6 +191,7 @@ impl Default for Rules {
         Self {
             skip_defense: false,
             allow_anomaly_crit: false,
+            force_critical: false,
             self_radiance: false,
             special: 1.0,
             imbue: 1.0,
@@ -378,17 +380,18 @@ pub fn evaluate(hit: Hit<'_>, segment: DamageSegment, training_level: u8) -> Res
         hit.rules,
     );
     zones.imbue = (1.0 + stats[PreCombatImbueDamageBonus]).max(0.0) * hit.rules.imbue;
+    let crit_rate = if hit.rules.force_critical {
+        stats[PreCombatCritRate].max(1.0)
+    } else {
+        stats[PreCombatCritRate]
+    };
     if hit.kind == DamageType::Sharpen {
         let damage = stats[PreCombatSharpCritDamage].max(0.0);
-        zones.crit = Crit::sharpen(
-            stats[PreCombatCritRate],
-            damage,
-            hit.policy.sharpen_crit_cap,
-        );
+        zones.crit = Crit::sharpen(crit_rate, damage, hit.policy.sharpen_crit_cap);
         zones.sharpen = (1.0 + stats[PreCombatSharpenDamageBonus]).max(0.0) * hit.rules.sharpen;
     } else {
         zones.crit = Crit::ordinary(
-            stats[PreCombatCritRate],
+            crit_rate,
             stats[PreCombatCritDamage].clamp(0.0, hit.policy.ordinary_crit_damage_cap),
         );
         if hit.kind == DamageType::Sheer {

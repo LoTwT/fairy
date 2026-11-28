@@ -213,6 +213,8 @@ pub enum Condition {
     SourceElementIs(Element),
     SourceAgentIs(EntityId),
     SourceSpecialtyIs(Specialty),
+    RecipientSpecialtyIs(Specialty),
+    RecipientSlotIs(AgentSlot),
     StatAtLeast {
         owner: StatOwner,
         stat: StatKey,
@@ -234,6 +236,7 @@ pub enum Condition {
         level: u8,
     },
     Toggle(String),
+    SourceEntryEnabled(String),
     SourceEntryStacksAtLeast {
         id: String,
         minimum: u16,
@@ -280,6 +283,10 @@ pub enum EffectPayload {
         threshold: f64,
         ratio: f64,
         absolute_cap: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scaling: Option<StatConvertScaling>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_size: Option<f64>,
         #[serde(default)]
         subtract_pre_combat: bool,
     },
@@ -305,6 +312,23 @@ pub enum EffectAmount {
     Parameter { name: String, per_unit: f64 },
     BasePlusStacks { base: f64, per_stack: f64 },
     SourceStacks { id: String, per_stack: f64 },
+    SkillLevelLinear(SkillLevelLinear),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SkillLevelLinear {
+    pub group: String,
+    pub base: f64,
+    pub per_level: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct StatConvertScaling {
+    pub ratio: Option<SkillLevelLinear>,
+    pub offset: f64,
+    pub offset_per_level: Option<SkillLevelLinear>,
+    pub absolute_cap: Option<SkillLevelLinear>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -323,6 +347,7 @@ pub enum MultiplierBucket {
 pub enum PipelineRule {
     SkipDefense,
     AllowAnomalyCrit,
+    ForceCritical,
     OverrideDamageType(DamageType),
     OverrideElement(Element),
     SelfRadiance,

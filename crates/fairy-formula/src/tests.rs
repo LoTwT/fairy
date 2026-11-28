@@ -368,6 +368,8 @@ fn convert(id: &str, from: StatKey, to: StatKey, stage: ReadStage, difference: b
             threshold: 0.0,
             ratio: 0.25,
             absolute_cap: None,
+            scaling: None,
+            step_size: None,
             subtract_pre_combat: difference,
         },
         TargetScope::SelfOnly,

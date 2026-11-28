@@ -347,7 +347,18 @@ fn availability(
                 training.core_level,
                 "核心技",
             ),
-            (unlock.mindscape_min, None, training.mindscape, "影画"),
+            (
+                unlock.mindscape_min,
+                unlock.mindscape_max,
+                training.mindscape,
+                "影画",
+            ),
+            (
+                unlock.potential_min,
+                unlock.potential_max,
+                training.potential,
+                "潜能",
+            ),
             (
                 unlock.refinement_min,
                 unlock.refinement_max,
@@ -417,10 +428,14 @@ fn static_condition(
             source_agent(party, source).is_some_and(|record| record.specialty == *value)
         }
         Condition::TeamHasSpecialty(value) => team(false, &|record| record.specialty == *value),
-        Condition::TeamHasElement(value) => team(false, &|record| record.element == *value),
+        Condition::TeamHasElement(value) => {
+            team(false, &|record| element_matches(record.element, *value))
+        }
         Condition::TeamHasFaction(value) => team(false, &|record| record.faction == *value),
         Condition::OtherHasSpecialty(value) => team(true, &|record| record.specialty == *value),
-        Condition::OtherHasElement(value) => team(true, &|record| record.element == *value),
+        Condition::OtherHasElement(value) => {
+            team(true, &|record| element_matches(record.element, *value))
+        }
         Condition::OtherHasFaction(value) => team(true, &|record| record.faction == *value),
         Condition::TeamSpecialtyCount { specialty, count } => {
             party
@@ -442,6 +457,13 @@ fn static_condition(
 
 pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Result<()> {
     ensure!(!effect.id.is_empty(), "效果 ID 不能为空");
+    if let EffectPayload::StatMod { amount, .. }
+    | EffectPayload::SpecialMultiplier { amount, .. }
+    | EffectPayload::ElementalBuildupResistanceReduction { amount } = &effect.payload
+        && let EffectAmount::SkillLevelLinear(scaling) = amount
+    {
+        validate_skill_level_scaling(scaling)?;
+    }
     match &effect.payload {
         EffectPayload::ElementalBuildupResistanceReduction { .. } => ensure!(
             effect.target_scope == TargetScope::Enemy,
@@ -458,15 +480,39 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
             threshold,
             ratio,
             absolute_cap,
+            scaling,
+            step_size,
             subtract_pre_combat,
             ..
         } => {
             ensure!(
                 threshold.is_finite()
                     && ratio.is_finite()
-                    && absolute_cap.is_none_or(|value| value.is_finite() && value >= 0.0),
+                    && absolute_cap.is_none_or(|value| value.is_finite() && value >= 0.0)
+                    && step_size.is_none_or(|value| value.is_finite() && value > 0.0),
                 "无效转模参数"
             );
+            if let Some(scaling) = scaling {
+                ensure!(scaling.offset.is_finite(), "转模固定偏移须为有限值");
+                for value in [
+                    &scaling.ratio,
+                    &scaling.offset_per_level,
+                    &scaling.absolute_cap,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    validate_skill_level_scaling(value)?;
+                }
+                if let Some(cap) = &scaling.absolute_cap {
+                    ensure!(
+                        [1.0, 16.0]
+                            .into_iter()
+                            .all(|level| cap.base + level * cap.per_level >= 0.0),
+                        "技能等级缩放上限须为非负值"
+                    );
+                }
+            }
             ensure!(
                 to.stage() != StatStage::PreCombat
                     || *from_stage != ReadStage::CombatBeforeConversion,
@@ -484,6 +530,19 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
         }
         _ => {}
     }
+    Ok(())
+}
+
+fn validate_skill_level_scaling(scaling: &SkillLevelLinear) -> Result<()> {
+    ensure!(
+        matches!(
+            scaling.group.as_str(),
+            "basic" | "special" | "dodge" | "chain" | "assist"
+        ) && [1.0, 16.0]
+            .into_iter()
+            .all(|level| (scaling.base + level * scaling.per_level).is_finite()),
+        "无效技能等级缩放"
+    );
     Ok(())
 }
 
@@ -595,6 +654,20 @@ fn owner_target(owner: StatOwner, candidate: Candidate<'_>) -> Result<EffectReci
 }
 
 impl Contexts<'_> {
+    fn skill_level_amount(&self, scaling: &SkillLevelLinear, entry: &BuffEntry) -> Result<f64> {
+        let slot = source_slot(&entry.source).context("技能等级缩放需要代理人来源")?;
+        let level = self
+            .party
+            .agent(slot)?
+            .input
+            .training
+            .skill_levels
+            .get(&scaling.group)
+            .with_context(|| format!("{} 缺少技能组 {} 等级", entry.id, scaling.group))?;
+        ensure!((1..=16).contains(level), "技能等级超出 1 至 16");
+        Ok(scaling.base + f64::from(*level) * scaling.per_level)
+    }
+
     fn source_entry(&self, entry: &BuffEntry, id: &str) -> Option<&BuffEntry> {
         let (prefix, _) = entry.id.rsplit_once('/')?;
         self.toggles.iter().find_map(|(key, entry)| {
@@ -687,8 +760,8 @@ impl Contexts<'_> {
             Condition::TeamHasSpecialty(value) => {
                 matches_team(false, &|record| record.specialty == *value)
             }
-            Condition::TeamHasElement(value) => {
-                matches_team(false, &|record| record.element == *value)
+            Condition::TeamHasElement(_) | Condition::OtherHasElement(_) => {
+                static_condition(self.party, &candidate.entry.source, condition) == Some(true)
             }
             Condition::TeamHasFaction(value) => {
                 matches_team(false, &|record| record.faction == *value)
@@ -699,9 +772,11 @@ impl Contexts<'_> {
             Condition::OtherHasSpecialty(value) => {
                 matches_team(true, &|record| record.specialty == *value)
             }
-            Condition::OtherHasElement(value) => {
-                matches_team(true, &|record| record.element == *value)
+            Condition::RecipientSpecialtyIs(value) => {
+                matches!(candidate.target, EffectRecipient::Agent(slot)
+                    if self.party.agent(slot).is_ok_and(|agent| agent.record.specialty == *value))
             }
+            Condition::RecipientSlotIs(slot) => candidate.target == EffectRecipient::Agent(*slot),
             Condition::TeamSpecialtyCount { specialty, count } => {
                 self.party
                     .slots()
@@ -721,6 +796,7 @@ impl Contexts<'_> {
                 entry.control.enabled
                     && !matches!(entry.availability, Availability::Unavailable { .. })
             }),
+            Condition::SourceEntryEnabled(id) => self.source_entry(candidate.entry, id).is_some(),
             Condition::SourceEntryStacksAtLeast { id, minimum } => self
                 .source_entry(candidate.entry, id)
                 .is_some_and(|entry| entry.control.stacks >= *minimum),
@@ -912,6 +988,7 @@ fn amount(value: &EffectAmount, entry: &BuffEntry, ctx: &Contexts<'_>) -> Result
                 .map_or(0, |source| source.control.stacks);
             return Ok(per_stack * f64::from(stacks));
         }
+        EffectAmount::SkillLevelLinear(scaling) => ctx.skill_level_amount(scaling, entry)?,
     };
     let stacks = match entry.effect.stacking {
         StackingPolicy::Stacks { .. } => entry.control.stacks,
@@ -957,11 +1034,30 @@ fn compute<'a>(
                 threshold,
                 ratio,
                 absolute_cap,
+                scaling,
+                step_size,
                 subtract_pre_combat,
             } => {
+                let mut offset = 0.0;
+                let mut ratio = *ratio;
+                let mut cap = *absolute_cap;
+                if let Some(scaling) = scaling {
+                    offset = scaling.offset;
+                    if let Some(value) = &scaling.offset_per_level {
+                        offset += ctx.skill_level_amount(value, entry)?;
+                    }
+                    if let Some(value) = &scaling.ratio {
+                        ratio = ctx.skill_level_amount(value, entry)?;
+                    }
+                    if let Some(value) = &scaling.absolute_cap {
+                        cap = Some(ctx.skill_level_amount(value, entry)?);
+                    }
+                }
                 let convert = |source: f64| {
-                    let value = (source - threshold).max(0.0) * ratio;
-                    absolute_cap.map_or(value, |cap| value.clamp(-cap, cap))
+                    let excess = (source - threshold).max(0.0);
+                    let points = step_size.map_or(excess, |step| (excess / step).floor() * step);
+                    let value = points * ratio + offset;
+                    cap.map_or(value, |cap| value.clamp(-cap, cap))
                 };
                 let value = convert(ctx.read(*from_stage, *from_owner, *from, candidate)?);
                 let prior = if *subtract_pre_combat {

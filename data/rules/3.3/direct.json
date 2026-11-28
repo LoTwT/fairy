@@ -46,7 +46,8 @@
       },
       "unlock": {
         "core_min": 0,
-        "core_max": 0
+        "core_max": 0,
+        "mindscape_max": 0
       }
     },
     {
@@ -139,7 +140,8 @@
       },
       "unlock": {
         "core_min": 1,
-        "core_max": 1
+        "core_max": 1,
+        "mindscape_max": 0
       }
     },
     {
@@ -232,7 +234,8 @@
       },
       "unlock": {
         "core_min": 2,
-        "core_max": 2
+        "core_max": 2,
+        "mindscape_max": 0
       }
     },
     {
@@ -325,7 +328,8 @@
       },
       "unlock": {
         "core_min": 3,
-        "core_max": 3
+        "core_max": 3,
+        "mindscape_max": 0
       }
     },
     {
@@ -418,7 +422,8 @@
       },
       "unlock": {
         "core_min": 4,
-        "core_max": 4
+        "core_max": 4,
+        "mindscape_max": 0
       }
     },
     {
@@ -511,7 +516,8 @@
       },
       "unlock": {
         "core_min": 5,
-        "core_max": 5
+        "core_max": 5,
+        "mindscape_max": 0
       }
     },
     {
@@ -604,7 +610,8 @@
       },
       "unlock": {
         "core_min": 6,
-        "core_max": 6
+        "core_max": 6,
+        "mindscape_max": 0
       }
     },
     {

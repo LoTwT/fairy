@@ -161,6 +161,12 @@ pub struct RuleUnlock {
     pub core_min: Option<u8>,
     pub core_max: Option<u8>,
     pub mindscape_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mindscape_max: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub potential_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub potential_max: Option<u8>,
     pub refinement_min: Option<u8>,
     pub refinement_max: Option<u8>,
 }

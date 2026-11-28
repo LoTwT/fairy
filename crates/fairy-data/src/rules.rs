@@ -76,7 +76,7 @@ pub(crate) fn audit_catalog(
     registry: &CustomRuleRegistry,
 ) -> Result<Audit> {
     check_effect_ids(&catalog)?;
-    check_stack_dependencies(&catalog)?;
+    check_effect_dependencies(&catalog)?;
     let mut pending = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for skill in &catalog.skills {
@@ -158,9 +158,9 @@ fn share_agent_slot(left: &RuleSource, right: &RuleSource) -> bool {
     }
 }
 
-fn check_stack_dependencies(catalog: &RuleCatalog) -> Result<()> {
+fn check_effect_dependencies(catalog: &RuleCatalog) -> Result<()> {
     for bound in &catalog.effects {
-        let check = |id: &str| -> Result<()> {
+        let check = |id: &str, require_stacks: bool| -> Result<()> {
             let target = catalog
                 .effects
                 .iter()
@@ -170,13 +170,18 @@ fn check_stack_dependencies(catalog: &RuleCatalog) -> Result<()> {
                         && overlapping_unlocks(bound, target)
                 })
                 .with_context(|| {
+                    let kind = if require_stacks {
+                        "叠层条目"
+                    } else {
+                        "条目"
+                    };
                     format!(
-                        "{} 引用了同来源可共存档位中不存在的叠层条目 {id}",
+                        "{} 引用了同来源可共存档位中不存在的{kind} {id}",
                         bound.effect.id
                     )
                 })?;
             ensure!(
-                matches!(target.effect.stacking, StackingPolicy::Stacks { .. }),
+                !require_stacks || matches!(target.effect.stacking, StackingPolicy::Stacks { .. }),
                 "{} 引用的条目 {id} 必须使用 Stacks",
                 bound.effect.id
             );
@@ -187,28 +192,29 @@ fn check_stack_dependencies(catalog: &RuleCatalog) -> Result<()> {
             | EffectPayload::SpecialMultiplier { amount, .. }
             | EffectPayload::ElementalBuildupResistanceReduction { amount } => {
                 if let EffectAmount::SourceStacks { id, .. } = amount {
-                    check(id)?;
+                    check(id, true)?;
                 }
             }
             _ => {}
         }
-        check_condition_stacks(&bound.effect.condition, &check)?;
+        check_condition_references(&bound.effect.condition, &check)?;
     }
     Ok(())
 }
 
-fn check_condition_stacks(
+fn check_condition_references(
     condition: &Condition,
-    check: &impl Fn(&str) -> Result<()>,
+    check: &impl Fn(&str, bool) -> Result<()>,
 ) -> Result<()> {
     match condition {
-        Condition::SourceEntryStacksAtLeast { id, .. } => check(id)?,
+        Condition::SourceEntryStacksAtLeast { id, .. } => check(id, true)?,
+        Condition::SourceEntryEnabled(id) => check(id, false)?,
         Condition::And(conditions) | Condition::Or(conditions) => {
             for child in conditions {
-                check_condition_stacks(child, check)?;
+                check_condition_references(child, check)?;
             }
         }
-        Condition::Not(child) => check_condition_stacks(child, check)?,
+        Condition::Not(child) => check_condition_references(child, check)?,
         _ => {}
     }
     Ok(())
@@ -241,6 +247,18 @@ fn overlapping_unlocks(left: &BoundEffect, right: &BoundEffect) -> bool {
             <= a_max.unwrap_or(u8::MAX).min(b_max.unwrap_or(u8::MAX))
     };
     overlaps(left.core_min, left.core_max, right.core_min, right.core_max)
+        && overlaps(
+            left.mindscape_min,
+            left.mindscape_max,
+            right.mindscape_min,
+            right.mindscape_max,
+        )
+        && overlaps(
+            left.potential_min,
+            left.potential_max,
+            right.potential_min,
+            right.potential_max,
+        )
         && overlaps(
             left.refinement_min,
             left.refinement_max,
@@ -460,6 +478,8 @@ mod tests {
         );
         counter.unlock.core_min = Some(1);
         counter.unlock.core_max = Some(3);
+        counter.unlock.mindscape_max = Some(3);
+        counter.unlock.potential_max = Some(3);
         counter.unlock.refinement_max = Some(3);
         let audit = |counter: BoundEffect, reader: BoundEffect| {
             audit_catalog(
@@ -495,6 +515,8 @@ mod tests {
                 };
                 let mut reader = create("reader", StackingPolicy::Independent, amount, condition);
                 reader.unlock.core_min = Some(3);
+                reader.unlock.mindscape_min = Some(3);
+                reader.unlock.potential_min = Some(3);
                 reader.unlock.refinement_min = Some(3);
                 reader
             };
@@ -506,11 +528,17 @@ mod tests {
             wrong_core.unlock.core_max = Some(2);
             let mut wrong_refinement = counter.clone();
             wrong_refinement.unlock.refinement_max = Some(2);
+            let mut wrong_mindscape = counter.clone();
+            wrong_mindscape.unlock.mindscape_max = Some(2);
+            let mut wrong_potential = counter.clone();
+            wrong_potential.unlock.potential_max = Some(2);
             for (counter, reader) in [
                 (counter.clone(), create_reader("unknown")),
                 (wrong_source, reader.clone()),
                 (wrong_core, reader.clone()),
                 (wrong_refinement, reader.clone()),
+                (wrong_mindscape, reader.clone()),
+                (wrong_potential, reader.clone()),
             ] {
                 let error = audit(counter, reader)
                     .err()

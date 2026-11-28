@@ -872,6 +872,9 @@ fn event_rules(
                 rule: PipelineRule::AllowAnomalyCrit,
             } if applies(trigger) => rules.allow_anomaly_crit = true,
             EffectOutcome::Rule {
+                rule: PipelineRule::ForceCritical,
+            } if applies(owner) => rules.force_critical = true,
+            EffectOutcome::Rule {
                 rule: PipelineRule::SkipDefense,
             } if applies(provider) || virtual_team => rules.skip_defense = true,
             EffectOutcome::Rule {
