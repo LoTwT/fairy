@@ -29,8 +29,18 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 凯撒的荣光之盾攻击与潘引壶的通窍各选一个实际受益槽位。赛斯可分别记录自己的匪石之盾及持盾的入场队友。凯撒的战意激昂要求其他队友拥有招架支援或同阵营。
 - 战意激昂和气绝绑定当前敌人，按本地 ZZZ-HP 对照加入通用增伤区。赛斯的意气风发降低目标所有属性桶的异常积蓄抗性。
 - 本的初始防御转初始攻击属于局外面板。照的暴率在局内连续读取初始生命计算，M6 将同一转化提高至 125%。凝聚力在 15000 初始生命之上每满 400 点加 1% 增伤，连同基础 10% 上限为 40%。
-- 照、卢西娅和伊德海莉的涌泉共用 `ether_veil.wellspring.hp`，全队最大生命只增加一次。涌泉授予通用帷幕状态 `ether_veil.active` 和涌泉专属状态 `ether_veil.wellspring.active`。伊德海莉 M4 读取专属状态。妄想重奏共用 `ether_veil.delusion.atk` 去重键，千夏的帷幕只授予通用状态。照的涌泉攻击可在帷幕结束后用 `zhao.spring_linger` 表示尚在持续的快照。其他已生效的帷幕可用 `zhao.other_veil` 表示。
+- 照、卢西娅和伊德海莉的涌泉共用 `ether_veil.wellspring.hp`，全队最大生命只增加一次。涌泉授予通用帷幕状态 `ether_veil.active` 和涌泉专属状态 `ether_veil.wellspring.active`。伊德海莉 M4 读取专属状态。千夏和南宫羽的妄想重奏共用 `ether_veil.delusion.atk`，全队攻击只加一次 50，并只授予通用状态。照的涌泉攻击可在帷幕结束后用 `zhao.spring_linger` 表示尚在持续的快照。其他已生效的帷幕可用 `zhao.other_veil` 表示。
 - 凯撒 M6 的主要目标增伤默认启用，计算次要目标时可关闭 `caesar.m6.primary` 条目。招式施加后的暴率与暴伤使用独立快照开关。附带伤害和资源条款保留在原文和忽略条款中。
+
+## 2.x–3.x 击破规则
+
+`stuns_2x3x.json` 绑定「扳机」、橘福福、琉音、南宫羽、诺姆和洛克茜的核心 Lv0–6、额外能力、M1–M6 和相关技能条款。持续增益开关表示效果在当前快照已生效。M3/M5 的等级加成由实际技能等级体现。计时、战斗资源及未签收的独立附伤见各规则的忽略条款。
+
+- 扳机的破隙幽瞳在失衡前后均生效，Lv6 加 M1 为 55%。灵目银灯读取转模前局内暴率，仅作用于追加攻击，90% 暴率达到失衡增幅上限。
+- 橘福福的虎啸从初始攻击 2800 起按超出部分连续转模，每 100 点对应 5% 暴伤，3400 达到额外 30% 上限。 [ZZZ-HP 转模实现](https://github.com/Nie7bai/ZZZ-HP/blob/d22699a7e1b8d25fab5ad1531055e9d58523a03c/zzz-hp/src/utils/buffEffect.ts#L567-L578)
+- 琉音 M2 的恶意投诉同时提高失衡易伤和通用增伤。南宫羽的核心与 M4 精通记入局内，掌控转冲击读取初始面板。南宫羽的可爱地雷飞天撞使用逐命中标记 `nangongyu.landmine`，精准蓄力另加 `nangongyu.perfect_charge`。
+- 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
+- 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。用 `roxy.weathered` 标记风化，`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
 
 ## 代表快照
 
