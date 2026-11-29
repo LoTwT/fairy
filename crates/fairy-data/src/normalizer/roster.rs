@@ -434,12 +434,17 @@ fn convert_group(
                     .into_iter()
                     .enumerate()
                     .map(|(row, item)| {
-                        if item.param.is_empty() && item.desc.contains('{') {
-                            cx.unresolved(
-                                format!("skill.{group}.description.{index}.param.{row}"),
-                                "公式或占位符缺少结构化参数，保留显示模板",
-                            );
-                        }
+                        let formulas = if item.param.is_empty() {
+                            parse_cal_template(&item.desc).unwrap_or_else(|| {
+                                cx.unresolved(
+                                    format!("skill.{group}.description.{index}.param.{row}"),
+                                    "公式或占位符缺少结构化参数，保留显示模板",
+                                );
+                                Vec::new()
+                            })
+                        } else {
+                            Vec::new()
+                        };
                         SkillParameterRow {
                             label: item.name,
                             display_template: text(item.desc),
@@ -449,6 +454,7 @@ fn convert_group(
                                 .into_iter()
                                 .map(|(id, value)| (id, value.into()))
                                 .collect(),
+                            formulas,
                         }
                     })
                     .collect();
@@ -465,4 +471,97 @@ fn convert_group(
         descriptions,
         parameter_tables,
     })
+}
+
+fn parse_cal_template(mut template: &str) -> Option<Vec<SkillCalFormula>> {
+    let mut formulas = Vec::new();
+    while let Some(index) = template.find(['{', '}']) {
+        let (body, remainder) = template[index..].strip_prefix("{CAL:")?.split_once('}')?;
+        formulas.push(parse_cal_formula(body, remainder.starts_with('%'))?);
+        template = remainder;
+    }
+    Some(formulas)
+}
+
+fn parse_cal_formula(body: &str, is_percent: bool) -> Option<SkillCalFormula> {
+    fn decimal(value: &str) -> Option<f64> {
+        let unsigned = value.strip_prefix('-').unwrap_or(value);
+        let digits =
+            |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+        let valid = match unsigned.split_once('.') {
+            Some((integer, fraction)) => digits(integer) && digits(fraction),
+            None => digits(unsigned),
+        };
+        let number: f64 = value.parse().ok()?;
+        (valid && number.is_finite()).then_some(number)
+    }
+
+    fn skill_level(expression: &str) -> Option<(u8, &str)> {
+        let (slot, remainder) = expression
+            .strip_prefix("AvatarSkillLevel(")?
+            .split_once(')')?;
+        let slot = match slot {
+            "0" | "1" | "2" | "3" | "6" => slot.parse().ok()?,
+            _ => return None,
+        };
+        Some((slot, remainder))
+    }
+
+    let (expression, format) = body.split_once(',')?;
+    let (scale, precision) = format.split_once(',')?;
+    let (base, term) = expression.split_once('+')?;
+    let (skill_slot, per_level, level_offset) = if let Some((slot, remainder)) = skill_level(term) {
+        (slot, decimal(remainder.strip_prefix('*')?)?, 0)
+    } else {
+        let (coefficient, inner) = term.split_once("*(")?;
+        let (slot, offset) = skill_level(inner.strip_suffix(')')?)?;
+        let offset_value: i8 = offset.parse().ok()?;
+        if !offset.starts_with(['-', '+']) {
+            return None;
+        }
+        (slot, decimal(coefficient)?, offset_value)
+    };
+    let scale = decimal(scale)?;
+    let base = decimal(base)?;
+    if !precision.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let formula = SkillCalFormula {
+        skill_slot,
+        base,
+        per_level,
+        level_offset,
+        scale,
+        precision: precision.parse().ok()?,
+        is_percent,
+    };
+    (scale > 0.0 && formula.evaluate(0).is_finite() && formula.evaluate(u8::MAX).is_finite())
+        .then_some(formula)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_cal_template;
+
+    #[test]
+    fn cal_requires_every_placeholder_to_match_the_linear_grammar() {
+        let valid = "{CAL:40+AvatarSkillLevel(3)*5,1,2}%";
+        assert_eq!(parse_cal_template(valid).unwrap()[0].evaluate(12), 100.0);
+        for invalid in [
+            "{0}",
+            "{CAL:1+AvatarSkillLevel(4)*2,1,2}",
+            "{CAL:1+AvatarSkillLevel(3)*2*3,1,2}",
+            "{CAL:1+AvatarSkillLevel(3)*NaN,1,2}",
+            "{CAL:1+2*(AvatarSkillLevel(3)1),1,2}",
+            "{CAL:1+AvatarSkillLevel(3)*2,1,2,3}",
+            "{CAL:1+AvatarSkillLevel(3)*2,1,+2}",
+            "{CAL:1+AvatarSkillLevel(3)*2,1,2",
+            "}",
+        ] {
+            assert!(
+                parse_cal_template(&format!("{valid}{invalid}")).is_none(),
+                "{invalid}"
+            );
+        }
+    }
 }

@@ -140,6 +140,28 @@ pub struct SkillParameterRow {
     pub potential_ids: Vec<EntityId>,
     /// Parameter identity is local to the catalog. It is not a skill index ID.
     pub parameters: BTreeMap<String, SkillParameter>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub formulas: Vec<SkillCalFormula>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SkillCalFormula {
+    pub skill_slot: u8,
+    pub base: f64,
+    pub per_level: f64,
+    pub level_offset: i8,
+    pub scale: f64,
+    pub precision: u8,
+    pub is_percent: bool,
+}
+
+impl SkillCalFormula {
+    /// Returns the scaled display value before formatting. A value of 20 with
+    /// `is_percent` set represents 20%, and `precision` is for display only.
+    pub fn evaluate(&self, skill_level: u8) -> f64 {
+        (self.base + self.per_level * (f64::from(skill_level) + f64::from(self.level_offset)))
+            * self.scale
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]

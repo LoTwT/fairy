@@ -4,7 +4,7 @@ use std::fmt::Display;
 
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{RuntimeBundle, RuntimeBundleError};
-use fairy_solver::{analysis, optimizer};
+use fairy_solver::{analysis, import::import_external_json, optimizer};
 use serde::{Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
 
@@ -56,6 +56,11 @@ impl FairyEngine {
 
     pub fn optimize(&self, request_json: &str) -> Result<String, JsValue> {
         self.optimize_rust(request_json).map_err(to_js_error)
+    }
+
+    pub fn import_json(&self, payload_json: &str, format: &str) -> Result<String, JsValue> {
+        self.import_json_rust(payload_json, format)
+            .map_err(to_js_error)
     }
 }
 
@@ -115,6 +120,13 @@ impl FairyEngine {
 
     pub fn optimize_rust(&self, request_json: &str) -> Result<String, String> {
         self.evaluate_json(request_json, optimizer::optimize)
+    }
+
+    pub fn import_json_rust(&self, payload_json: &str, format: &str) -> Result<String, String> {
+        let format = format.parse().map_err(|error| format!("{error:#}"))?;
+        let output = import_external_json(&self.bundle.catalog, payload_json, format)
+            .map_err(|error| format!("{error:#}"))?;
+        serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
     }
 
     fn evaluate_json<I: DeserializeOwned, O: Serialize, E: Display>(

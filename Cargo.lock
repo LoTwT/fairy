@@ -335,6 +335,7 @@ dependencies = [
  "fairy-formula",
  "fairy-schema",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

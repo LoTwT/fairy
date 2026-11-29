@@ -13,7 +13,7 @@ use fairy_schema::{
 };
 use serde::{Deserialize, Serialize};
 
-const SUBSTATS: [(StatKey, f64); 10] = [
+pub(crate) const SUBSTATS: [(StatKey, f64); 10] = [
     (PreCombatAttackPercent, 0.03),
     (PreCombatAttack, 19.0),
     (PreCombatHpPercent, 0.03),

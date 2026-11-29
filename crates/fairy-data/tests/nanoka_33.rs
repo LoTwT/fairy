@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use fairy_data::{nanoka, normalizer};
-use fairy_schema::{Element, FieldMode, StatKey};
+use fairy_schema::{Element, FieldMode, SkillParameterRow, StatKey};
 
 #[test]
 fn verifies_and_normalizes_local_33_snapshot() -> Result<()> {
@@ -14,6 +14,7 @@ fn verifies_and_normalizes_local_33_snapshot() -> Result<()> {
     let snapshot = nanoka::verify(&root, "3.3")?;
     let catalog = normalizer::normalize(&root, "3.3")?;
     assert_eq!(catalog.snapshot_id, snapshot.snapshot_id);
+    verify_cal_templates(&catalog)?;
     assert_eq!(
         [
             catalog.agents.len(),
@@ -144,5 +145,76 @@ fn verifies_and_normalizes_local_33_snapshot() -> Result<()> {
                 .any(|stage| !stage.buffs.is_empty())
         );
     }
+    Ok(())
+}
+
+fn verify_cal_templates(catalog: &fairy_schema::NormalizedCatalog) -> Result<()> {
+    assert_eq!(catalog.unresolved.len(), 71);
+    assert!(
+        catalog
+            .unresolved
+            .iter()
+            .all(|field| !field.reason.contains("公式或占位符缺少结构化参数"))
+    );
+    let rows: Vec<_> = catalog
+        .agents
+        .iter()
+        .flat_map(|agent| {
+            agent.skill_groups.iter().flat_map(move |group| {
+                group.parameter_tables.iter().flat_map(move |table| {
+                    table
+                        .rows
+                        .iter()
+                        .filter(|row| !row.formulas.is_empty())
+                        .map(move |row| (agent.id.0, table.name.as_str(), row))
+                })
+            })
+        })
+        .collect();
+    assert_eq!(rows.len(), 28);
+    assert_eq!(
+        rows.iter()
+            .map(|(_, _, row)| row.formulas.len())
+            .sum::<usize>(),
+        29
+    );
+    assert!(rows.iter().all(|(_, _, row)| row.parameters.is_empty()));
+
+    let find = |agent, table: &str, label| {
+        rows.iter()
+            .find(|(id, group, row)| *id == agent && group.contains(table) && row.label == label)
+            .map(|(_, _, row)| *row)
+            .with_context(|| format!("缺少 CAL 行 {agent} {table} {label}"))
+    };
+    let lucy = find(1151, "加油", "攻击力提升")?;
+    assert_eq!(lucy.formulas.len(), 2);
+    assert!(lucy.formulas[0].is_percent);
+    assert!(!lucy.formulas[1].is_percent);
+    assert!((lucy.formulas[0].evaluate(12) - 22.6).abs() < 1e-12);
+    assert_eq!(lucy.formulas[1].evaluate(12), 88.0);
+
+    for (label, value) in [("全队角色伤害提升", 20.0), ("全队角色暴击伤害提升", 25.0)]
+    {
+        let formula = find(1311, "风铃与旧约", label)?.formulas[0];
+        assert_eq!(
+            (formula.skill_slot, formula.precision, formula.is_percent),
+            (1, 2, true)
+        );
+        assert!((formula.evaluate(12) - value).abs() < 1e-12);
+    }
+    assert_eq!(
+        find(1581, "惊鸿", "耀变倍率")?.formulas[0].evaluate(12),
+        320.0
+    );
+    let fioni = find(1641, "焚罪", "异放倍率")?.formulas[0];
+    assert_eq!(fioni.level_offset, -1);
+    assert_eq!(fioni.evaluate(1), 225.0);
+    assert_eq!(fioni.evaluate(12), 445.0);
+
+    let mut legacy = serde_json::to_value(lucy)?;
+    legacy.as_object_mut().unwrap().remove("formulas");
+    let legacy_row: SkillParameterRow = serde_json::from_value(legacy.clone())?;
+    assert!(legacy_row.formulas.is_empty());
+    assert_eq!(serde_json::to_value(legacy_row)?, legacy);
     Ok(())
 }

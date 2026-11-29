@@ -11,6 +11,21 @@
 
 代理人突破填 0 至 5，对应目录中从 1 开始的突破记录。核心技填 0 至 6，0 表示初始核心技文本。技能组等级使用目录组名，例如 `chain` 或 `special`。
 
+## 外部 JSON 导入
+
+```sh
+cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs] [--version 3.3] [--bundle <BUNDLE>] [--inventory-output <FILE>] [--agents-output <FILE>]
+```
+
+默认 `auto` 识别展柜或背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录。省略两个输出参数时，stdout 返回包含 `agents`、`inventory` 和 `warnings` 的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
+
+- `enka` 接受 `PlayerInfo.ShowcaseDetail.AvatarList`，保留展柜中的角色养成和装备。驱动盘由原始套装及属性 ID 识别，百分比词条使用原始万分值，副词条按基础值和档数计算。无法识别的角色、音擎或驱动盘会跳过相应条目并报告提示。[Enka.Network ZZZ API](https://github.com/EnkaNetwork/API-docs/blob/master/docs/zzz/api.md)
+- `drive-discs` 接受 Fairy 原生 `InventoryDisc[]`、`zzz_calculator` v1 个人备份或驱动盘导出，以及数组、`{ "discs": [...] }`、`{ "driveDiscs": [...] }` 形式的通用备份。个人备份读取当前账号的驱动盘。驱动盘可用游戏套装 ID 或 3.3 中文套装名。非法盘件会报告行号和原因并终止导入。
+
+通用行使用 `id`（可选）、`setId` 或 `setName`、`slot`、`rarity`、`level`、`mainStat`、`subStats`。槽位为 1 至 6，品级为 B、A、S 或对应的 2、3、4。词条可用 `{ "stat": "Crit Rate", "value": "24%" }` 或 `{ "暴击率": "24%" }`。普通数字采用 Fairy 的单位，`0.24` 表示 24%，`mode: "pct"` 时数字 `24` 表示 24%。生命、攻击和防御的百分比词条可用 `HP%` 等词条名、带百分号的数值或显式 `mode: "pct"` 区分。
+
+`inventory` 使用[配装求解的背包格式](analysis-and-optimizer.md#背包配装求解)。`agents` 每项含 `name` 和 `build`，把 `build` 放入 `calc` 或 `analyze` 输入的 `team.first`、`team.second` 或 `team.third`，再指定敌人与招式。WASM 可调用 `FairyEngine.import_json(payload_json, format)`，返回同样的结果 JSON。
+
 ## 敌人和场地
 
 敌人可选择预设并覆写各字段，也可提供完整自定义值。图鉴预设使用 `图鉴ID` 或 `图鉴ID:变体ID`，并指定等级。关卡敌人使用 `场地ID#阶段ID#房间ID#变体ID`，例如阶段在场地目录中使用的完整 ID。关卡同等级数值优先于图鉴基础曲线。场地可选期数预设、阶段和增益覆写，也可提供自定义场地与增益。

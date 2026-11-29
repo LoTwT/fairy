@@ -14,6 +14,7 @@ use fairy_data::{
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{AgentSlot, GoldenCase, RuntimeBundle};
 use fairy_solver::analysis::{self, AnalysisRequest};
+use fairy_solver::import::{ImportFormat, import_external_json};
 use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
 
 #[derive(Parser)]
@@ -56,6 +57,21 @@ enum Command {
         slot: AnalyzeSlot,
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
         rolls: u16,
+    },
+    /// 从展柜或驱动盘备份导入代理人配装及背包。
+    Import {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long, default_value = "auto", value_parser = ["auto", "enka", "drive-discs"])]
+        format: String,
+        #[command(flatten)]
+        source: RuntimeSource,
+        /// 将背包数组写入新文件，供 optimize 使用。
+        #[arg(long)]
+        inventory_output: Option<PathBuf>,
+        /// 将代理人数组写入新文件。
+        #[arg(long)]
+        agents_output: Option<PathBuf>,
     },
     Optimize {
         #[arg(long)]
@@ -300,6 +316,39 @@ fn main() -> Result<()> {
             })?;
             println!();
         }
+        Command::Import {
+            input,
+            format,
+            source,
+            inventory_output,
+            agents_output,
+        } => {
+            let payload = fs::read_to_string(&input)
+                .with_context(|| format!("读取导入文件 {}", input.display()))?;
+            let catalog = match &source.bundle {
+                Some(path) => load_runtime_bundle(path, &source.version)?.catalog,
+                None => normalizer::normalize(&cache_root, &source.version)?,
+            };
+            let result = import_external_json(&catalog, &payload, format.parse::<ImportFormat>()?)?;
+            if inventory_output.is_none() && agents_output.is_none() {
+                let mut stdout = io::stdout().lock();
+                serde_json::to_writer_pretty(&mut stdout, &result)?;
+                stdout.write_all(b"\n")?;
+            } else {
+                if let (Some(inventory), Some(agents)) = (&inventory_output, &agents_output) {
+                    ensure!(inventory != agents, "背包和代理人输出路径须不同");
+                }
+                if let Some(path) = inventory_output {
+                    write_import_file(&path, &result.inventory)?;
+                }
+                if let Some(path) = agents_output {
+                    write_import_file(&path, &result.agents)?;
+                }
+                for warning in result.warnings {
+                    eprintln!("导入提示：{warning}");
+                }
+            }
+        }
         Command::Optimize {
             input,
             inventory,
@@ -382,16 +431,7 @@ fn with_engine<T>(
 ) -> Result<T> {
     let registry = CustomRuleRegistry::standard();
     if let Some(path) = &source.bundle {
-        let json = fs::read_to_string(path)
-            .with_context(|| format!("读取静态运行包 {}", path.display()))?;
-        let bundle = RuntimeBundle::from_json(&json)
-            .with_context(|| format!("加载静态运行包 {}", path.display()))?;
-        ensure!(
-            bundle.game_version == source.version,
-            "静态运行包游戏版本不匹配（包 {}，请求 {}）",
-            bundle.game_version,
-            source.version
-        );
+        let bundle = load_runtime_bundle(path, &source.version)?;
         return run(&Engine {
             catalog: &bundle.catalog,
             rules: &bundle.rules,
@@ -405,6 +445,35 @@ fn with_engine<T>(
         rules: &audit.catalog,
         registry: &registry,
     })
+}
+
+fn load_runtime_bundle(path: &Path, version: &str) -> Result<RuntimeBundle> {
+    let json =
+        fs::read_to_string(path).with_context(|| format!("读取静态运行包 {}", path.display()))?;
+    let bundle = RuntimeBundle::from_json(&json)
+        .with_context(|| format!("加载静态运行包 {}", path.display()))?;
+    ensure!(
+        bundle.game_version == version,
+        "静态运行包游戏版本不匹配（包 {}，请求 {}）",
+        bundle.game_version,
+        version
+    );
+    Ok(bundle)
+}
+
+fn write_import_file(path: &Path, value: &impl serde::Serialize) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .with_context(|| format!("在 {} 创建导入结果临时文件", parent.display()))?;
+    serde_json::to_writer_pretty(&mut temporary, value)?;
+    temporary.write_all(b"\n")?;
+    temporary
+        .persist_noclobber(path)
+        .with_context(|| format!("创建导入结果 {}", path.display()))?;
+    Ok(())
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T> {

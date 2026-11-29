@@ -4,6 +4,7 @@ use fairy_formula::pipeline::FastPath;
 use fairy_schema::{StatKey::PreCombatAttack, *};
 use fairy_solver::{
     analysis::AnalysisReport,
+    import::ImportResult,
     optimizer::{InventoryDisc, OptimizeReport},
 };
 use fairy_wasm::FairyEngine;
@@ -289,5 +290,62 @@ fn returns_bundle_request_and_engine_errors_as_rust_values() {
             .optimize_rust(&request.to_string())
             .unwrap_err()
             .contains("top_k 必须至少为 1")
+    );
+}
+
+#[test]
+fn imports_backups_showcases_and_native_inventory_through_json_binding() {
+    let (engine, _) = fixture();
+    let backup = json!({"driveDiscs": [{
+        "setName": "测试盘", "slot": 1, "rarity": "S", "level": 15,
+        "mainStat": {"生命值": 2200}, "subStats": [{"暴击率": "4.8%"}]
+    }]});
+    let imported: ImportResult = serde_json::from_str(
+        &engine
+            .import_json_rust(&backup.to_string(), "auto")
+            .unwrap(),
+    )
+    .unwrap();
+    let inventory = serde_json::to_string(&imported.inventory).unwrap();
+    let restored: ImportResult =
+        serde_json::from_str(&engine.import_json_rust(&inventory, "drive-discs").unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_string(&restored.inventory).unwrap(),
+        inventory
+    );
+    assert_eq!(restored.inventory[0].piece.sub_stats[0].value, 0.048);
+
+    let skills: Vec<_> = [0, 1, 2, 3, 6]
+        .map(|index| json!({"Index": index, "Level": 1}))
+        .into();
+    let showcase = json!({"PlayerInfo": {"ShowcaseDetail": {"AvatarList": [{
+        "Id": 1, "Level": 1, "PromotionLevel": 1, "CoreSkillEnhancement": 0,
+        "SkillLevelList": skills, "EquippedList": [
+            {"Slot": 1, "SetId": 1, "Rarity": 4, "Level": 15,
+                "MainPropertyList": [{"PropertyId": 11103, "PropertyValue": 550}]},
+            {"Slot": 2, "SetId": 1, "Rarity": 4, "Level": 15,
+                "MainPropertyList": [{"PropertyId": 12345, "PropertyValue": 79}]}
+        ]
+    }]}}});
+    let imported: ImportResult = serde_json::from_str(
+        &engine
+            .import_json_rust(&showcase.to_string(), "enka")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(imported.agents[0].build.agent, EntityId(1));
+    assert_eq!(imported.inventory[0].piece.main_stat.value, 2200.0);
+    assert!(imported.warnings[0].contains("未知词条 PropertyId 12345"));
+    assert!(
+        engine
+            .import_json_rust("[]", "other")
+            .unwrap_err()
+            .contains("未知导入格式")
+    );
+    assert!(
+        engine
+            .import_json_rust("{", "auto")
+            .unwrap_err()
+            .contains("导入 JSON 解析失败")
     );
 }
