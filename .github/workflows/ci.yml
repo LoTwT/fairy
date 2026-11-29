@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "refactor/**"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust & WASM checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Check and link WASM crates
+        run: |
+          cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
+          cargo build -p fairy-wasm --target wasm32-unknown-unknown
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Run local 3.3 snapshot audit and golden verification (when available)
+        run: |
+          if [ -d data/raw/nanoka/3.3 ]; then
+            cargo run -p fairy-cli -- data audit 3.3
+            cargo run -p fairy-cli -- verify-golden
+          else
+            echo "Skipping data audit 3.3 and verify-golden: local snapshot data/raw/nanoka/3.3 is not present."
+          fi
