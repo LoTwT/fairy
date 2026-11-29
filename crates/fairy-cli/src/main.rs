@@ -1,17 +1,18 @@
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use fairy_data::{
     nanoka, normalizer,
     review_sheet::{self, ReviewEntity, ReviewOptions},
     rules,
 };
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{AgentSlot, GoldenCase};
+use fairy_schema::{AgentSlot, GoldenCase, RuntimeBundle};
 use fairy_solver::analysis::{self, AnalysisRequest};
 use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
 
@@ -39,8 +40,8 @@ enum Command {
     Calc {
         #[arg(long)]
         input: PathBuf,
-        #[arg(long, default_value = "3.3")]
-        version: String,
+        #[command(flatten)]
+        source: RuntimeSource,
         #[arg(long, conflicts_with = "toggle_group")]
         toggle_diff: Option<String>,
         #[arg(long)]
@@ -49,8 +50,8 @@ enum Command {
     Analyze {
         #[arg(long)]
         input: PathBuf,
-        #[arg(long, default_value = "3.3")]
-        version: String,
+        #[command(flatten)]
+        source: RuntimeSource,
         #[arg(long, value_enum, default_value_t = AnalyzeSlot::First)]
         slot: AnalyzeSlot,
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
@@ -63,8 +64,8 @@ enum Command {
         inventory: PathBuf,
         #[arg(long)]
         constraints: Option<PathBuf>,
-        #[arg(long, default_value = "3.3")]
-        version: String,
+        #[command(flatten)]
+        source: RuntimeSource,
         #[arg(long, value_enum, default_value_t = AnalyzeSlot::First)]
         slot: AnalyzeSlot,
         #[arg(long, default_value_t = 10)]
@@ -82,6 +83,15 @@ enum Command {
     },
 }
 
+#[derive(Args)]
+struct RuntimeSource {
+    #[arg(long, default_value = "3.3")]
+    version: String,
+    /// 加载已审计的静态运行包。
+    #[arg(long)]
+    bundle: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum Nanoka {
     Verify { version: String },
@@ -91,6 +101,12 @@ enum Nanoka {
 
 #[derive(Subcommand)]
 enum Data {
+    Bundle {
+        version: String,
+        /// 输出路径。省略时将 JSON 写到 stdout。
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     Normalize {
         version: String,
         /// Output path. Omit to write JSON to stdout.
@@ -171,6 +187,9 @@ fn main() -> Result<()> {
             );
         }
         Command::Data {
+            command: Data::Bundle { version, output },
+        } => write_bundle(&cache_root, &rules_root, &version, output.as_deref())?,
+        Command::Data {
             command: Data::Normalize { version, output },
         } => {
             let catalog = normalizer::normalize(&cache_root, &version)?;
@@ -241,13 +260,13 @@ fn main() -> Result<()> {
         }
         Command::Calc {
             input,
-            version,
+            source,
             toggle_diff,
             toggle_group,
         } => {
             let input = read_json(&input)?;
             let output = io::stdout().lock();
-            with_engine(&cache_root, &rules_root, &version, |engine| {
+            with_engine(&cache_root, &rules_root, &source, |engine| {
                 match (toggle_diff, toggle_group) {
                     (Some(id), _) => serde_json::to_writer_pretty(
                         output,
@@ -265,7 +284,7 @@ fn main() -> Result<()> {
         }
         Command::Analyze {
             input,
-            version,
+            source,
             slot,
             rolls,
         } => {
@@ -274,7 +293,7 @@ fn main() -> Result<()> {
                 target_slot: slot.into(),
                 substat_rolls: rolls,
             };
-            with_engine(&cache_root, &rules_root, &version, |engine| {
+            with_engine(&cache_root, &rules_root, &source, |engine| {
                 let report = analysis::analyze(engine, &request)?;
                 serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
                 Ok(())
@@ -285,7 +304,7 @@ fn main() -> Result<()> {
             input,
             inventory,
             constraints,
-            version,
+            source,
             slot,
             top,
             objective,
@@ -311,7 +330,7 @@ fn main() -> Result<()> {
                     CliObjective::Buildup => OptimizeObjective::Buildup,
                 },
             };
-            with_engine(&cache_root, &rules_root, &version, |engine| {
+            with_engine(&cache_root, &rules_root, &source, |engine| {
                 let report = optimizer::optimize(engine, &request)?;
                 serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
                 Ok(())
@@ -323,15 +342,64 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn with_engine<T>(
+fn write_bundle(
     cache_root: &Path,
     rules_root: &Path,
     version: &str,
-    run: impl FnOnce(&Engine<'_>) -> Result<T>,
-) -> Result<T> {
+    output: Option<&Path>,
+) -> Result<()> {
     let registry = CustomRuleRegistry::standard();
     let audit = rules::load_and_audit(rules_root, cache_root, version, &registry)?;
     let catalog = normalizer::normalize(cache_root, version)?;
+    ensure!(
+        catalog.snapshot_id == audit.snapshot_id,
+        "规则审计与目录规范化使用了不同的 Nanoka 快照，请重新打包"
+    );
+    let mut json = RuntimeBundle::new(catalog, audit.catalog)?.to_json()?;
+    json.push('\n');
+    if let Some(output) = output {
+        let parent = output
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)
+            .with_context(|| format!("在 {} 创建静态运行包临时文件", parent.display()))?;
+        temporary.write_all(json.as_bytes())?;
+        temporary
+            .persist_noclobber(output)
+            .with_context(|| format!("创建静态运行包 {}", output.display()))?;
+    } else {
+        io::stdout().lock().write_all(json.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn with_engine<T>(
+    cache_root: &Path,
+    rules_root: &Path,
+    source: &RuntimeSource,
+    run: impl FnOnce(&Engine<'_>) -> Result<T>,
+) -> Result<T> {
+    let registry = CustomRuleRegistry::standard();
+    if let Some(path) = &source.bundle {
+        let json = fs::read_to_string(path)
+            .with_context(|| format!("读取静态运行包 {}", path.display()))?;
+        let bundle = RuntimeBundle::from_json(&json)
+            .with_context(|| format!("加载静态运行包 {}", path.display()))?;
+        ensure!(
+            bundle.game_version == source.version,
+            "静态运行包游戏版本不匹配（包 {}，请求 {}）",
+            bundle.game_version,
+            source.version
+        );
+        return run(&Engine {
+            catalog: &bundle.catalog,
+            rules: &bundle.rules,
+            registry: &registry,
+        });
+    }
+    let audit = rules::load_and_audit(rules_root, cache_root, &source.version, &registry)?;
+    let catalog = normalizer::normalize(cache_root, &source.version)?;
     run(&Engine {
         catalog: &catalog,
         rules: &audit.catalog,

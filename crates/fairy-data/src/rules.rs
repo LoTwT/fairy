@@ -20,6 +20,7 @@ use crate::nanoka::{self, Snapshot};
 pub struct Audit {
     pub catalog: RuleCatalog,
     pub pending: BTreeSet<String>,
+    pub snapshot_id: String,
 }
 
 pub fn load_and_audit(
@@ -129,7 +130,11 @@ pub(crate) fn audit_catalog(
             pending.insert(effect.id.clone());
         }
     }
-    Ok(Audit { catalog, pending })
+    Ok(Audit {
+        catalog,
+        pending,
+        snapshot_id: sources.snapshot.snapshot_id.clone(),
+    })
 }
 
 fn validate_unlock(source: &RuleSource, unlock: &RuleUnlock) -> Result<()> {

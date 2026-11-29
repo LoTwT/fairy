@@ -10,6 +10,16 @@
 
 真实快照集成测试逐个核对 62 名代理人的伤害参数行，并检查 4,612 条效果中出现的每个 `SkillIs` 引用均可解析且持有者一致。同一动作的伤害和失衡展示表可能重复同一参数行，覆盖检查按动作、行 ID 和系数去重。
 
+## 离线静态运行包
+
+`data bundle <version> -o <output>` 离线校验本地 Nanoka 快照，规范化目录并审计规则，再生成单个 JSON 文件。省略 `-o` 时，JSON 写到 stdout。
+
+`fairy-schema` 的 `RuntimeBundle` 包含 `schema_version`、`game_version`、`snapshot_sha256`、规范化目录 `catalog` 和审计后的 `rules`。当前 `schema_version` 为 1。加载时检查包格式版本、游戏版本的一致性，以及 `snapshot_sha256` 的格式和它与目录 `snapshot_id` 的一致性。快照摘要标识构建该包所用的原始目录。
+
+`calc`、`analyze` 和 `optimize` 加上 `--bundle <path>` 后直接用包内数据构建引擎，跳过读取本地快照和审计规则。包的游戏版本须与 `--version` 一致，默认是 3.3。省略 `--bundle` 时，命令继续从 `--cache-root` 和 `--rules-root` 加载。
+
+`fairy-wasm` 的 `FairyEngine.from_bundle_json` 接受运行包 JSON 字符串。引擎可重复使用，`version()` 返回游戏版本，`summary_json()` 返回版本、快照摘要和目录计数。计算与两种开关差值接口接收 `CalculationInput` JSON，`analyze` 和 `optimize` 分别接收 [`AnalysisRequest` 和 `OptimizeRequest`](analysis-and-optimizer.md) JSON。结果返回 JSON 字符串，失败会抛出包含错误消息的 JavaScript 字符串。原生 Rust 可调用对应的 `_rust` 方法。
+
 ## 人工签收清单
 
 ```text

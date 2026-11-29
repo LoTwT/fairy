@@ -9,6 +9,7 @@
 | `fairy-solver` | 伤害分析、词条对比与背包配装求解，支持 WebAssembly |
 | `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
 | `fairy-cli` | 本地命令行入口 |
+| `fairy-wasm` | 从静态运行包提供 WebAssembly JSON 接口，支持计算、开关差值、分析和配装求解 |
 
 从仓库根目录运行以下命令。
 
@@ -43,11 +44,18 @@ cargo run -p fairy-cli -- optimize --input data/raw/zhuyuan.json --inventory <in
 
 背包格式、目标与精确搜索见[配装求解](docs/specs/analysis-and-optimizer.md#背包配装求解)。
 
+生成静态运行包后，`calc`、`analyze` 和 `optimize` 都可以通过 `--bundle` 直接加载。打包格式与 WebAssembly 接口见[离线静态运行包](docs/specs/rules-3.3.md#离线静态运行包)。
+
+```sh
+cargo run -p fairy-cli -- data bundle 3.3 -o data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- calc --bundle data/raw/bundle-3.3.json --input data/raw/zhuyuan.json
+```
+
 ```sh
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check -p fairy-schema -p fairy-formula -p fairy-solver --target wasm32-unknown-unknown
+cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
 ```
 
 项目规范从[文档索引](docs/index.md)进入。

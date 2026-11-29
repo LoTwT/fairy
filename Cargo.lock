@@ -323,6 +323,8 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde-big-array",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -333,6 +335,18 @@ dependencies = [
  "fairy-formula",
  "fairy-schema",
  "serde",
+]
+
+[[package]]
+name = "fairy-wasm"
+version = "0.1.0"
+dependencies = [
+ "fairy-formula",
+ "fairy-schema",
+ "fairy-solver",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]
