@@ -13212,9 +13212,7 @@
         "id": "deadly_assault.690451.69045201.selectable.69014603.electric_res_pen",
         "source_text_hash": "6a60bccb5cd6d360b45736f3327fa51780e5072097395dd1d36aed3be20068d9",
         "evidence": "consensus",
-        "ignored_clauses": [
-          "触发后的20秒窗口由快照开关表示。"
-        ],
+        "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {
           "kind": "independent"
@@ -13263,17 +13261,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -13315,17 +13303,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -13376,7 +13354,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -13464,7 +13442,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -13859,9 +13837,7 @@
         "id": "deadly_assault.690451.69045101.selectable.69014603.electric_res_pen",
         "source_text_hash": "6a60bccb5cd6d360b45736f3327fa51780e5072097395dd1d36aed3be20068d9",
         "evidence": "consensus",
-        "ignored_clauses": [
-          "触发后的20秒窗口由快照开关表示。"
-        ],
+        "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {
           "kind": "independent"
@@ -13910,17 +13886,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -13962,17 +13928,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -14023,7 +13979,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -14111,7 +14067,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -14520,7 +14476,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -14623,9 +14579,7 @@
         "id": "deadly_assault.690451.69045102.selectable.69014603.electric_res_pen",
         "source_text_hash": "6a60bccb5cd6d360b45736f3327fa51780e5072097395dd1d36aed3be20068d9",
         "evidence": "consensus",
-        "ignored_clauses": [
-          "触发后的20秒窗口由快照开关表示。"
-        ],
+        "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {
           "kind": "independent"
@@ -14674,17 +14628,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -14726,17 +14670,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -14787,7 +14721,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -14875,7 +14809,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -15351,9 +15285,7 @@
         "id": "deadly_assault.690451.69045103.selectable.69014603.electric_res_pen",
         "source_text_hash": "6a60bccb5cd6d360b45736f3327fa51780e5072097395dd1d36aed3be20068d9",
         "evidence": "consensus",
-        "ignored_clauses": [
-          "触发后的20秒窗口由快照开关表示。"
-        ],
+        "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {
           "kind": "independent"
@@ -15402,17 +15334,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -15454,17 +15376,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -15515,7 +15427,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -15603,7 +15515,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -16088,30 +16000,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "element_is",
-              "value": "electric"
-            },
-            {
-              "kind": "or",
-              "value": [
-                {
-                  "kind": "skill_has_tag",
-                  "value": "special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "enhanced_special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "ultimate"
-                }
-              ]
-            }
-          ]
+          "kind": "element_is",
+          "value": "electric"
         },
         "payload": {
           "kind": "stat_mod",
@@ -16162,7 +16052,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -16250,7 +16140,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -16775,30 +16665,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "element_is",
-              "value": "electric"
-            },
-            {
-              "kind": "or",
-              "value": [
-                {
-                  "kind": "skill_has_tag",
-                  "value": "special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "enhanced_special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "ultimate"
-                }
-              ]
-            }
-          ]
+          "kind": "element_is",
+          "value": "electric"
         },
         "payload": {
           "kind": "stat_mod",
@@ -16849,7 +16717,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -16937,7 +16805,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -17494,30 +17362,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "element_is",
-              "value": "electric"
-            },
-            {
-              "kind": "or",
-              "value": [
-                {
-                  "kind": "skill_has_tag",
-                  "value": "special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "enhanced_special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "ultimate"
-                }
-              ]
-            }
-          ]
+          "kind": "element_is",
+          "value": "electric"
         },
         "payload": {
           "kind": "stat_mod",
@@ -17568,7 +17414,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -17656,7 +17502,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -18262,30 +18108,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "element_is",
-              "value": "electric"
-            },
-            {
-              "kind": "or",
-              "value": [
-                {
-                  "kind": "skill_has_tag",
-                  "value": "special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "enhanced_special"
-                },
-                {
-                  "kind": "skill_has_tag",
-                  "value": "ultimate"
-                }
-              ]
-            }
-          ]
+          "kind": "element_is",
+          "value": "electric"
         },
         "payload": {
           "kind": "stat_mod",
@@ -18336,7 +18160,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -18424,7 +18248,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -18925,7 +18749,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -19041,7 +18865,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -19283,17 +19107,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "recipient_specialty_is",
-              "value": "attack"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "ultimate"
-            }
-          ]
+          "kind": "recipient_specialty_is",
+          "value": "attack"
         },
         "payload": {
           "kind": "stat_mod",
@@ -19465,17 +19280,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -19517,17 +19322,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -19844,7 +19639,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -20086,17 +19881,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "recipient_specialty_is",
-              "value": "attack"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "ultimate"
-            }
-          ]
+          "kind": "recipient_specialty_is",
+          "value": "attack"
         },
         "payload": {
           "kind": "stat_mod",
@@ -20268,17 +20054,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -20320,17 +20096,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -20574,7 +20340,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -20816,17 +20582,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "recipient_specialty_is",
-              "value": "attack"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "ultimate"
-            }
-          ]
+          "kind": "recipient_specialty_is",
+          "value": "attack"
         },
         "payload": {
           "kind": "stat_mod",
@@ -20998,17 +20755,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -21050,17 +20797,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -21266,7 +21003,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -21508,17 +21245,8 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "and",
-          "value": [
-            {
-              "kind": "recipient_specialty_is",
-              "value": "attack"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "ultimate"
-            }
-          ]
+          "kind": "recipient_specialty_is",
+          "value": "attack"
         },
         "payload": {
           "kind": "stat_mod",
@@ -21690,17 +21418,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -21742,17 +21460,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
-          "value": [
-            {
-              "kind": "skill_has_tag",
-              "value": "special"
-            },
-            {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
-            }
-          ]
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -22529,7 +22237,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -22573,7 +22281,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -22653,7 +22361,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -22977,7 +22685,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -23021,7 +22729,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 60.0
+              "fixed": 60
             }
           }
         }
@@ -23137,7 +22845,7 @@
           "value": {
             "stat": "combat_direct_anomaly_proficiency",
             "amount": {
-              "fixed": 20.0
+              "fixed": 20
             }
           }
         }
@@ -23326,8 +23034,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -23445,8 +23152,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -23564,8 +23270,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -23683,8 +23388,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -23802,8 +23506,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",
@@ -24298,8 +24001,7 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "skill_has_tag",
-          "value": "chain"
+          "kind": "always"
         },
         "payload": {
           "kind": "stat_mod",

@@ -324,6 +324,9 @@ fn stat_key(name: &str, percent: bool) -> Option<StatKey> {
             PreCombatEtherDamageBonus
         }
         "风属性伤害加成" | "wind dmg bonus" | "winddmg" => PreCombatWindDamageBonus,
+        "流明伤害加成" | "流明属性伤害加成" | "lumen dmg bonus" | "lumendmg" => {
+            PreCombatLumenDamageBonus
+        }
         _ => {
             return StatKey::deserialize(serde::de::value::StrDeserializer::<
                 serde::de::value::Error,

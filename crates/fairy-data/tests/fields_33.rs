@@ -761,7 +761,7 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
         registry: &registry,
     };
 
-    // 69045101 锐裂：穿透率常驻，元素与招式条件分别门控。
+    // 69045101 锐裂：穿透率常驻，电抗穿透按元素门控；发动特殊技后的 20 秒窗口对普攻同样生效。
     let mut input = fixture(
         &catalog,
         "deadly-assault/690451",
@@ -777,12 +777,12 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
     let trace = evaluate(&engine, &input)?;
     close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.05);
     close(trace.segments[0].zones.resistance, 1.15);
+    close(agent_stat(&trace, 0, PreCombatDefense), 110.0);
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.20);
     hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
     let trace = evaluate(&engine, &input)?;
     close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.05);
     close(trace.segments[0].zones.resistance, 1.0);
-    hit(&mut input, RegularDirect, Fire, &[SkillTag::Special]);
-    let trace = evaluate(&engine, &input)?;
     close(agent_stat(&trace, 0, PreCombatDefense), 110.0);
     close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.20);
 
@@ -859,19 +859,14 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
     close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.40);
     close(enemy_stat(&trace, PreCombatStunRecoveryRate), -0.15);
 
-    // 690461 极锋：锐化与防御常驻，电抗穿透同时受元素与招式标签门控。
+    // 690461 极锋：锐化与防御常驻，电抗穿透 20 秒窗口对普攻电伤生效且仅按元素门控。
     let mut input = fixture(
         &catalog,
         "deadly-assault/690461",
         "1001/690461/69046101",
         Specialty::Anomaly,
     );
-    hit(
-        &mut input,
-        RegularDirect,
-        Electric,
-        &[SkillTag::EnhancedSpecial],
-    );
+    hit(&mut input, RegularDirect, Electric, &[SkillTag::Basic]);
     group(
         &mut input,
         "field/deadly_assault.690461.69046101.selectable.69014501",
@@ -881,16 +876,11 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
     close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.15);
     close(agent_stat(&trace, 0, PreCombatDefense), 115.0);
     close(trace.segments[0].zones.resistance, 1.20);
-    hit(
-        &mut input,
-        RegularDirect,
-        Fire,
-        &[SkillTag::EnhancedSpecial],
-    );
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
     let trace = evaluate(&engine, &input)?;
     close(trace.segments[0].zones.resistance, 1.0);
 
-    // 690471 凛冽与破御：元素/特性/终结技标签分别门控。
+    // 690471 凛冽与破御：破御 20 秒暴伤窗口对强攻普攻同样生效，击破不享强攻条款。
     let mut input = fixture(
         &catalog,
         "deadly-assault/690471",
@@ -922,26 +912,21 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
         "field/deadly_assault.690471.69047101.selectable.69014702",
         true,
     );
-    hit(&mut input, RegularDirect, Physical, &[SkillTag::Ultimate]);
+    hit(&mut input, RegularDirect, Physical, &[SkillTag::Basic]);
     let trace = evaluate(&engine, &input)?;
     close(agent_stat(&trace, 0, PreCombatAttackPercent), 0.20);
     close(agent_stat(&trace, 1, PreCombatAttackPercent), 0.0);
     close(agent_stat(&trace, 0, PreCombatCritDamage), 1.00);
     close(agent_stat(&trace, 1, PreCombatCritDamage), 0.50);
 
-    // 690471 锋刃：击破强化特殊技失衡值与电/风增伤。
+    // 690471 锋刃：15 秒电/风增伤窗口对普攻生效，击破强化特殊技失衡值保留招式与特性门控。
     let mut input = fixture(
         &catalog,
         "deadly-assault/690471",
         "1001/690471/69047101",
         Specialty::Stun,
     );
-    hit(
-        &mut input,
-        RegularDirect,
-        Electric,
-        &[SkillTag::EnhancedSpecial],
-    );
+    hit(&mut input, RegularDirect, Electric, &[SkillTag::Basic]);
     group(
         &mut input,
         "field/deadly_assault.690471.69047101.selectable.69014703",
@@ -952,6 +937,14 @@ fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() ->
     close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.15);
     close(agent_stat(&trace, 0, PreCombatElectricDamageBonus), 0.30);
     close(agent_stat(&trace, 0, PreCombatWindDamageBonus), 0.30);
+    close(agent_stat(&trace, 1, PreCombatDazeBonus), 0.0);
+    hit(
+        &mut input,
+        RegularDirect,
+        Electric,
+        &[SkillTag::EnhancedSpecial],
+    );
+    let trace = evaluate(&engine, &input)?;
     close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.0);
     close(agent_stat(&trace, 1, PreCombatDazeBonus), 0.20);
 
@@ -1245,7 +1238,18 @@ fn early_shiyu_environments_follow_stage_room_and_gates_body() -> Result<()> {
             .contains("未知增益组")
     );
 
-    // 62058 房间二冰/以太门控；房间三火/电与击破失衡值。
+    // 62058 房间一连携技后的失衡恢复速度降低窗口对普攻同样生效；房间二冰/以太门控；房间三火/电与击破失衡值。
+    let mut input = fixture(&catalog, "shiyu/62058", "62058051", Specialty::Anomaly);
+    hit(&mut input, RegularDirect, Physical, &[SkillTag::Basic]);
+    entry(
+        &mut input,
+        "field/shiyu.62058.62058051.62001581.chain.stun_recovery",
+        true,
+        None,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunRecoveryRate), -0.15);
+
     let mut input = fixture(&catalog, "shiyu/62058", "62058052", Specialty::Anomaly);
     set_enemy(&mut input, 100.0, 2.0);
     hit(&mut input, RegularDirect, Ice, &[SkillTag::Basic]);
