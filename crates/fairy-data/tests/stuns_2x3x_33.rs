@@ -451,7 +451,10 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
     close(owner(&trace, PreCombatDazeBonus), 0.05);
     close(owner(&trace, PreCombatAnomalyBuildupRate), 0.30);
     close(enemy(&trace, PreCombatResistanceReduction), 0.15);
-    close(enemy(&trace, PreCombatDirectVulnerability), 0.08);
+    close(enemy(&trace, PreCombatDirectVulnerability), 0.0);
+    close(owner(&trace, PreCombatImbueDamageBonus), 0.08);
+    close(ally(&trace, PreCombatImbueDamageBonus), 0.08);
+    close(trace.segments[0].zones.imbue, 1.08);
     close(trace.segments[0].zones.stun, 2.10);
 
     input.custom_skills[0].element = Element::Ice;
@@ -459,6 +462,8 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
     close(owner(&trace, PreCombatCritDamage), 0.40);
     close(ally(&trace, PreCombatSharpCritDamage), 0.0);
     close(enemy(&trace, PreCombatDirectVulnerability), 0.0);
+    close(owner(&trace, PreCombatImbueDamageBonus), 0.0);
+    close(trace.segments[0].zones.imbue, 1.0);
 
     input.custom_skills[0].element = Element::Wind;
     input.custom_skills[0].tags = vec![SkillTag::Special];
@@ -477,7 +482,9 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
     close(owner(&trace, PreCombatResistancePenetration), 0.15);
     close(owner(&trace, PreCombatCritDamage), 0.70);
     close(ally(&trace, PreCombatSharpCritDamage), 0.15);
-    close(enemy(&trace, PreCombatDirectVulnerability), 0.08);
+    close(enemy(&trace, PreCombatDirectVulnerability), 0.0);
+    close(owner(&trace, PreCombatImbueDamageBonus), 0.08);
+    close(trace.segments[0].zones.imbue, 1.08);
 
     input.custom_skills[0].tags = vec![SkillTag::Ultimate];
     hit_tags(&mut input, &[]);
@@ -485,6 +492,38 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
     close(owner(&trace, PreCombatDamageBonus), 1.0);
     close(owner(&trace, PreCombatDazeBonus), 0.10);
     close(trace.segments[0].zones.multiplier, 1.0);
+    Ok(())
+}
+
+#[inline(never)]
+fn check_roxy_imbue_stacking(engine: &Engine<'_>) -> Result<()> {
+    // Base imbuement (+10% via Velina's velina.imbue) + Roxy (+8%) additively yield 1.18,
+    // independent of enemy direct vulnerability and shared with teammates on direct hits.
+    let mut input = calc(1621, 1611);
+    input.team.third = Some(agent(1561));
+    input.custom_skills[0].element = Element::Fire;
+    hit_tags(&mut input, &["roxy.weathered_imbue.fire"]);
+    input.buffs.groups.insert("third/velina.imbue".into(), true);
+    input.buffs.entries.insert(
+        "third/velina.imbue_multiplier".into(),
+        EntryControlOverride {
+            enabled: Some(true),
+            stacks: None,
+            parameters: [("bonus".into(), 0.10)].into_iter().collect(),
+        },
+    );
+    if let EnemySpec::Custom(enemy_params) = &mut input.enemy {
+        enemy_params.direct_damage_taken = 0.5;
+    }
+    input.custom_skills[0].owner = EntityId(1611);
+    input.combo.hits[0].attribution.owner = Second;
+    let trace = evaluate(engine, &input)?;
+    close(ally(&trace, PreCombatImbueDamageBonus), 0.18);
+    close(trace.segments[0].zones.imbue, 1.18);
+    close(trace.segments[0].zones.vulnerability, 1.5);
+    input.custom_skills[0].damage_type = DamageType::Anomaly;
+    let trace = evaluate(engine, &input)?;
+    close(trace.segments[0].zones.imbue, 1.0);
     Ok(())
 }
 
@@ -538,5 +577,6 @@ fn stuns_bind_core_and_mindscapes_and_apply_snapshot_effects() -> Result<()> {
     check_nangongyu(&engine)?;
     check_shared_delusion(&engine)?;
     check_norma(&engine)?;
-    check_roxy(&engine)
+    check_roxy(&engine)?;
+    check_roxy_imbue_stacking(&engine)
 }

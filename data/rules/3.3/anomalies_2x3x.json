@@ -1482,11 +1482,11 @@
         "id": "velina.core.erosion_turbulence.c1",
         "source_text_hash": "d725cd116bc9aac78543796ed935c1d473d790d3019ff34052c184c90bcb96ed",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1}}}
       },
       "unlock": {"core_min": 1, "core_max": 1}
     },
@@ -1500,11 +1500,11 @@
         "id": "velina.core.erosion_turbulence.c2",
         "source_text_hash": "e10866b5b49a3ed387050bb7207e71cfcf27c113c547d5fec7d7129ab1c22b21",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1.1}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.1}}}
       },
       "unlock": {"core_min": 2, "core_max": 2}
     },
@@ -1518,11 +1518,11 @@
         "id": "velina.core.erosion_turbulence.c3",
         "source_text_hash": "6f22832199fb4f06dd7ea4386f78dc57dadfa4eea07da0cfa76badd9f8606561",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1.2}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.2}}}
       },
       "unlock": {"core_min": 3, "core_max": 3}
     },
@@ -1536,11 +1536,11 @@
         "id": "velina.core.erosion_turbulence.c4",
         "source_text_hash": "07637ef07590ae1abdfd01676982fccaea0b7fcad0272483877be64afd5b821b",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1.3}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.3}}}
       },
       "unlock": {"core_min": 4, "core_max": 4}
     },
@@ -1554,11 +1554,11 @@
         "id": "velina.core.erosion_turbulence.c5",
         "source_text_hash": "b5eae0dfaddbf69d098e98e33efd6d9d6d4b0a6960c8f4499884b8e9012a8951",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1.4}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.4}}}
       },
       "unlock": {"core_min": 5, "core_max": 5}
     },
@@ -1572,11 +1572,11 @@
         "id": "velina.core.erosion_turbulence.c6",
         "source_text_hash": "8c1b2f9eab47fe1a0288a794c3dc79d74c35f1833e31608b6caac79cea29d82b",
         "evidence": "needs_verify",
-        "ignored_clauses": ["沿用既有乱流倍率修正区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier_correction", "amount": {"fixed": 1.5}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.5}}}
       },
       "unlock": {"core_min": 6, "core_max": 6}
     },

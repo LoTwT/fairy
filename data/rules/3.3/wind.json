@@ -146,7 +146,7 @@
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "核心初始档沿用既有乱流倍率修正区，其他档位见 anomalies_2x3x.json。"
+          "核心初始档按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测；其他档位见 anomalies_2x3x.json。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -160,15 +160,24 @@
               "value": "turbulence"
             },
             {
-              "kind": "has_tag",
-              "value": "two_wind_erosion"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "has_tag",
+                  "value": "two_wind_erosion"
+                },
+                {
+                  "kind": "hit_has_tag",
+                  "value": "two_wind_erosion"
+                }
+              ]
             }
           ]
         },
         "payload": {
           "kind": "stat_mod",
           "value": {
-            "stat": "combat_direct_turbulence_multiplier_correction",
+            "stat": "combat_direct_turbulence_multiplier",
             "amount": {
               "fixed": 0.9
             }
@@ -290,7 +299,7 @@
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "默认增量为零，需输入实测或经签收的比例。此条表示通用乘区，与气旋赋彩独立。"
+          "默认增量为零，需输入实测或经签收的比例。写入独立浸染增伤区（combat_direct_imbue_damage_bonus），与洛克茜风化条款区内置加，与气旋赋彩独立。"
         ],
         "target_scope": "team",
         "stacking": {
@@ -301,9 +310,9 @@
           "value": "imbued"
         },
         "payload": {
-          "kind": "special_multiplier",
+          "kind": "stat_mod",
           "value": {
-            "bucket": "imbue",
+            "stat": "combat_direct_imbue_damage_bonus",
             "amount": {
               "parameter": {
                 "name": "bonus",

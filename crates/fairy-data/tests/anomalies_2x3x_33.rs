@@ -360,9 +360,40 @@ fn check_velina(engine: &Engine<'_>) -> Result<()> {
         close(first(&trace, PreCombatAnomalyMastery), 110.0);
         close(
             trace.segments[0].zones.multiplier,
-            2.0 * (1.9 + f64::from(level) * 0.1),
+            2.0 + 0.9 + f64::from(level) * 0.1,
         );
         close(trace.segments[0].zones.anomaly_bonus, 1.1);
+    }
+    // Verify c0 also accepts two_wind_erosion as a hit tag, and F-core adds +1.5 to timed base.
+    control(&mut input, "first/velina.erosion", false, None);
+    hit_tags(&mut input, &["two_wind_erosion"]);
+    input.team.first.training.core_level = 0;
+    close(evaluate(engine, &input)?.segments[0].zones.multiplier, 2.9);
+    input.team.first.training.core_level = 6;
+    {
+        let entry = &mut input.combo.hits[0];
+        entry.context.remaining_seconds = Some(5.0);
+        entry.context.turbulence_coefficients = Some(TurbulenceCoefficients {
+            base: 9.0,
+            compensation: TimeCompensation {
+                interval_seconds: 0.5,
+                per_interval: 0.5,
+            },
+        });
+    }
+    close(evaluate(engine, &input)?.segments[0].zones.multiplier, 15.5);
+    hit_tags(&mut input, &[]);
+    control(&mut input, "first/velina.erosion", true, None);
+    {
+        let entry = &mut input.combo.hits[0];
+        entry.context.remaining_seconds = None;
+        entry.context.turbulence_coefficients = Some(TurbulenceCoefficients {
+            base: 2.0,
+            compensation: TimeCompensation {
+                interval_seconds: 1.0,
+                per_interval: 0.0,
+            },
+        });
     }
     input.team.first.training.mindscape = 2;
     let trace = evaluate(engine, &input)?;

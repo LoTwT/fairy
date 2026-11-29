@@ -3855,21 +3855,21 @@
       "source": {"kind": "agent", "id": 1621},
       "text": {"path": "zh/character/1621.json", "pointer": "/passive/level/1621501/desc/1"},
       "group": "roxy.additional.weathering",
-      "label": "辉金心脏·风化直伤易伤",
+      "label": "辉金心脏·风化浸染增伤",
       "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
       "effect": {
         "id": "roxy.additional.weathering",
         "source_text_hash": "e31b4a77e2f8f8775661d6d696d8e93951402cda428858f5b70bd27a335d2e6a",
         "evidence": "needs_verify",
-        "ignored_clauses": ["按 Nanoka 的 8% 及受击方直伤易伤语义录入。本地 ZZZ-HP 采用不同数值和乘区，待游戏实测。"],
-        "target_scope": "enemy",
+        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入独立浸染增伤区，与基础浸染 10% 加算为 18%，不与敌方易伤稀释；待 P0 实测确认乘区与边界。"],
+        "target_scope": "team",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [
           {"kind": "or", "value": [{"kind": "other_has_specialty", "value": "attack"}, {"kind": "other_has_specialty", "value": "rupture"}, {"kind": "other_has_specialty", "value": "vanguard"}]},
           {"kind": "or", "value": [{"kind": "damage_type_is", "value": "regular_direct"}, {"kind": "damage_type_is", "value": "sheer"}, {"kind": "damage_type_is", "value": "sharpen"}]},
           {"kind": "or", "value": [{"kind": "and", "value": [{"kind": "element_is", "value": "wind"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathered"}, {"kind": "hit_has_tag", "value": "weathered"}]}]}, {"kind": "or", "value": [{"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.physical"}]}, {"kind": "and", "value": [{"kind": "element_is", "value": "fire"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.fire"}]}, {"kind": "and", "value": [{"kind": "element_is", "value": "ice"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.ice"}]}, {"kind": "and", "value": [{"kind": "element_is", "value": "electric"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.electric"}]}, {"kind": "and", "value": [{"kind": "element_is", "value": "ether"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.ether"}]}, {"kind": "and", "value": [{"kind": "element_is", "value": "lumen"}, {"kind": "hit_has_tag", "value": "roxy.weathered_imbue.lumen"}]}]}]}
         ]},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_direct_vulnerability", "amount": {"fixed": 0.08}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_imbue_damage_bonus", "amount": {"fixed": 0.08}}}
       }
     },
     {
