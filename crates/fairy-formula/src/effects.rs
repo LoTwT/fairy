@@ -1029,8 +1029,7 @@ fn visible_state_recipients(
         Some(candidate.target),
         Some(EffectRecipient::Enemy),
         source_target(&candidate.entry.source),
-        tag.0
-            .starts_with("attack.")
+        (tag.0.starts_with("attack.") || tag.0.starts_with("ether_veil."))
             .then_some(EffectRecipient::Agent(event.attribution.owner)),
     ]
     .into_iter()

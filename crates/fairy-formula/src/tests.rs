@@ -1548,6 +1548,89 @@ fn lumen_resistance_walks_circular_slots_and_validates_override() -> Result<()> 
 }
 
 #[test]
+fn ether_veil_state_is_visible_to_owner_enemy_effects_and_cycles_are_rejected() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Physical, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        stunned_multiplier: 1.2,
+        ..enemy()
+    });
+    let veil = StateTag("ether_veil.active".into());
+    add(
+        &mut input,
+        First,
+        effect(
+            "veil",
+            EffectPayload::StateGrant(veil.clone()),
+            TargetScope::Team,
+        ),
+    );
+    let mut stun = stat(
+        "veil_stun",
+        CombatDirectStunnedVulnerability,
+        0.3,
+        TargetScope::Enemy,
+    );
+    stun.condition = Condition::HasTag(veil.clone());
+    add(&mut input, First, stun);
+    add(
+        &mut input,
+        First,
+        effect(
+            "veil_pipeline",
+            EffectPayload::PipelineRule(PipelineRule::ReplaceStunWithVeilVulnerability {
+                bonus_cap: 1.1,
+            }),
+            TargetScope::SelfOnly,
+        ),
+    );
+
+    // 敌方面板由攻击方持有一名代理人的以太帷幕状态驱动。
+    input.combo.hits[0].target_stunned = true;
+    let trace = engine.evaluate_combo(&input)?;
+    close(
+        trace.hits[0].panels.final_panels.enemy[PreCombatStunnedVulnerability],
+        0.3,
+    );
+    close(trace.hits[0].segments[0].zones.stun, 1.5);
+
+    input.buffs.custom_buffs[0].control.enabled = false;
+    let trace = engine.evaluate_combo(&input)?;
+    close(
+        trace.hits[0].panels.final_panels.enemy[PreCombatStunnedVulnerability],
+        0.0,
+    );
+    close(trace.hits[0].segments[0].zones.stun, 1.2);
+
+    // 决裁路径只读取敌方失衡易伤，普通失衡路径仍合并攻守双方面板。
+    input.buffs.custom_buffs[0].control.enabled = true;
+    input.buffs.custom_buffs[2].control.enabled = false;
+    let trace = engine.evaluate_combo(&input)?;
+    close(trace.hits[0].segments[0].zones.stun, 1.5);
+
+    let mut cyclic = effect(
+        "veil_cycle",
+        EffectPayload::StateGrant(StateTag("ether_veil.cycle".into())),
+        TargetScope::Enemy,
+    );
+    cyclic.condition = Condition::HasTag(StateTag("ether_veil.cycle".into()));
+    add(&mut input, First, cyclic);
+    assert!(
+        engine
+            .evaluate_fast(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("StateTag 循环依赖")
+    );
+    Ok(())
+}
+
+#[test]
 fn field_stage_rules_apply_only_to_the_selected_stage() -> Result<()> {
     let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
     catalog.field_presets.push(FieldPreset {

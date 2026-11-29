@@ -416,6 +416,23 @@ fn check_rupture_stacks_and_hp_thresholds(engine: &Engine<'_>) -> Result<()> {
     Ok(())
 }
 
+fn check_energy_gain_entries_do_not_pollute_pre_combat_regen(engine: &Engine<'_>) -> Result<()> {
+    let mut calc = input(wearer(1071, 13011, 1), None, Element::Physical);
+    enable(&mut calc, "first/engine.13011.survival.r1", None);
+    let trace = engine.evaluate_combo(&calc)?;
+    close(final_stat(&trace, 0, PreCombatEnergyRegen), 0.0);
+    close(final_stat(&trace, 0, PreCombatEnergyRegenPercent), 0.0);
+    close(final_stat(&trace, 0, PreCombatDefense), 100.0);
+
+    let mut calc = input(wearer(1011, 13101, 1), None, Element::Electric);
+    enable(&mut calc, "first/engine.13101.electric.r1", None);
+    let trace = engine.evaluate_combo(&calc)?;
+    close(final_stat(&trace, 0, PreCombatEnergyRegen), 0.0);
+    close(final_stat(&trace, 0, PreCombatEnergyRegenPercent), 0.0);
+    close(final_stat(&trace, 0, PreCombatElectricDamageBonus), 0.15);
+    Ok(())
+}
+
 #[test]
 fn signed_w_engines_route_bonuses_to_matching_wearers_and_events() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -438,5 +455,6 @@ fn signed_w_engines_route_bonuses_to_matching_wearers_and_events() -> Result<()>
     check_damage_paths(&engine)?;
     check_overflow_conversion(&engine)?;
     check_ab_team_bonuses(&engine)?;
+    check_energy_gain_entries_do_not_pollute_pre_combat_regen(&engine)?;
     check_rupture_stacks_and_hp_thresholds(&engine)
 }

@@ -216,6 +216,37 @@ fn enemy_stat(trace: &HitTrace, key: StatKey) -> f64 {
     trace.panels.final_panels.enemy[key]
 }
 
+fn set_enemy(input: &mut CalculationInput, defense: f64, stunned_multiplier: f64) {
+    let EnemySpec::Custom(enemy) = &mut input.enemy else {
+        unreachable!()
+    };
+    enemy.defense = defense;
+    enemy.stunned_multiplier = stunned_multiplier;
+}
+
+fn anomaly_ids(catalog: &NormalizedCatalog) -> Vec<EntityId> {
+    catalog
+        .agents
+        .iter()
+        .filter(|agent| agent.specialty == Specialty::Anomaly)
+        .map(|agent| agent.id.clone())
+        .collect()
+}
+
+fn set_two_anomalies(catalog: &NormalizedCatalog, input: &mut CalculationInput) {
+    let ids = anomaly_ids(catalog);
+    input.team.second = Some(agent(ids[0].clone()));
+    input.team.third = Some(agent(ids[1].clone()));
+}
+
+fn set_three_anomalies(catalog: &NormalizedCatalog, input: &mut CalculationInput) {
+    let ids = anomaly_ids(catalog);
+    input.team.first.agent = ids[0].clone();
+    input.custom_skills[0].owner = ids[0].clone();
+    input.team.second = Some(agent(ids[1].clone()));
+    input.team.third = Some(agent(ids[2].clone()));
+}
+
 #[test]
 fn every_33_field_buff_is_bound_and_audited() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -228,9 +259,15 @@ fn every_33_field_buff_is_bound_and_audited() -> Result<()> {
     let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
     let catalog = normalizer::normalize(&snapshots, "3.3")?;
     let targets = [
+        ("deadly-assault/690451", 23),
+        ("deadly-assault/690461", 23),
+        ("deadly-assault/690471", 22),
         ("deadly-assault/690481", 22),
         ("deadly-assault/690491", 22),
         ("deadly-assault/690501", 22),
+        ("shiyu/62057", 13),
+        ("shiyu/62058", 13),
+        ("shiyu/62059", 13),
         ("shiyu/62060", 13),
         ("shiyu/62061", 13),
         ("shiyu/62062", 13),
@@ -292,7 +329,7 @@ fn every_33_field_buff_is_bound_and_audited() -> Result<()> {
         assert_eq!(buffs, expected_buffs, "{preset_id} 非空增益数");
         total_buffs += buffs;
     }
-    assert_eq!(total_buffs, 105);
+    assert_eq!(total_buffs, 212);
     assert!(total_rules >= total_buffs);
     Ok(())
 }
@@ -641,5 +678,672 @@ fn deadly_assault_690491_specialty_gate_and_690501_fuhuo_stacks_body() -> Result
         Some(6),
     );
     assert!(evaluate(&engine, &boss).is_err());
+    Ok(())
+}
+
+#[test]
+fn veil_stun_vulnerability_reaches_enemy_panel_and_ye_shunguang_verdict() -> Result<()> {
+    run_test(veil_stun_vulnerability_reaches_enemy_panel_and_ye_shunguang_verdict_body)
+}
+
+fn veil_stun_vulnerability_reaches_enemy_panel_and_ye_shunguang_verdict_body() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let snapshots = root.join("data/raw/nanoka");
+    if !snapshots.join("3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
+    let catalog = normalizer::normalize(&snapshots, "3.3")?;
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    };
+
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690481",
+        "1001/690481/69048103",
+        Specialty::Anomaly,
+    );
+    set_enemy(&mut input, 0.0, 1.2);
+    input.combo.hits[0].target_stunned = true;
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.0);
+    close(trace.segments[0].zones.stun, 1.2);
+
+    input
+        .buffs
+        .custom_buffs
+        .push(state_buff("ether_veil_test", "ether_veil.active"));
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.30);
+    close(trace.segments[0].zones.stun, 1.5);
+
+    input.buffs.custom_buffs.clear();
+    // Nanoka 3.3 的叶瞬光为 1431；1471 是般岳。
+    input.team.first.agent = EntityId(1431);
+    input.custom_skills[0].owner = EntityId(1431);
+    input.custom_skills[0].element = Element::Physical;
+    input.combo.hits[0].target_stunned = false;
+    group(&mut input, "first/yeshunguang.verdict", true);
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.30);
+    close(trace.segments[0].zones.stun, 1.5);
+
+    group(&mut input, "first/yeshunguang.verdict", false);
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.0);
+    close(trace.segments[0].zones.stun, 1.0);
+    Ok(())
+}
+
+#[test]
+fn early_deadly_assault_selectables_follow_specialty_element_and_stage() -> Result<()> {
+    run_test(early_deadly_assault_selectables_follow_specialty_element_and_stage_body)
+}
+
+fn early_deadly_assault_selectables_follow_specialty_element_and_stage_body() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let snapshots = root.join("data/raw/nanoka");
+    if !snapshots.join("3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
+    let catalog = normalizer::normalize(&snapshots, "3.3")?;
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    };
+
+    // 69045101 锐裂：穿透率常驻，元素与招式条件分别门控。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045101",
+        Specialty::Anomaly,
+    );
+    hit(&mut input, RegularDirect, Electric, &[SkillTag::Basic]);
+    group(
+        &mut input,
+        "field/deadly_assault.690451.69045101.selectable.69014603",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.05);
+    close(trace.segments[0].zones.resistance, 1.15);
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.05);
+    close(trace.segments[0].zones.resistance, 1.0);
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Special]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatDefense), 110.0);
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.20);
+
+    // 69045101 蚀烬：2/3 名异常各取一档。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045101",
+        Specialty::Anomaly,
+    );
+    set_two_anomalies(&catalog, &mut input);
+    group(
+        &mut input,
+        "field/deadly_assault.690451.69045101.selectable.69014502",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 120.0);
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.10);
+    }
+    set_three_anomalies(&catalog, &mut input);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 160.0);
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.20);
+    }
+
+    // 69045101 曜霜：强攻冰伤只给强攻。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045101",
+        Specialty::Anomaly,
+    );
+    hit(&mut input, RegularDirect, Ice, &[SkillTag::Basic]);
+    group(
+        &mut input,
+        "field/deadly_assault.690451.69045101.selectable.69014503",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatIceDamageBonus), 0.20);
+    close(agent_stat(&trace, 1, PreCombatIceDamageBonus), 0.0);
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatCritDamage), 0.80);
+    }
+    input.combo.hits[0].target_stunned = true;
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.20);
+
+    // 690461 坍裂：击破失衡值与团队增伤分离。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690461",
+        "1001/690461/69046101",
+        Specialty::Stun,
+    );
+    hit(&mut input, RegularDirect, Ether, &[SkillTag::Basic]);
+    group(
+        &mut input,
+        "field/deadly_assault.690461.69046101.selectable.69014601",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatEtherDamageBonus), 0.25);
+        close(agent_stat(&trace, slot, PreCombatPhysicalDamageBonus), 0.25);
+    }
+    close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.0);
+    close(agent_stat(&trace, 1, PreCombatDazeBonus), 0.20);
+    input.combo.hits[0].target_stunned = true;
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.40);
+    close(enemy_stat(&trace, PreCombatStunRecoveryRate), -0.15);
+
+    // 690461 极锋：锐化与防御常驻，电抗穿透同时受元素与招式标签门控。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690461",
+        "1001/690461/69046101",
+        Specialty::Anomaly,
+    );
+    hit(
+        &mut input,
+        RegularDirect,
+        Electric,
+        &[SkillTag::EnhancedSpecial],
+    );
+    group(
+        &mut input,
+        "field/deadly_assault.690461.69046101.selectable.69014501",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.15);
+    close(agent_stat(&trace, 0, PreCombatDefense), 115.0);
+    close(trace.segments[0].zones.resistance, 1.20);
+    hit(
+        &mut input,
+        RegularDirect,
+        Fire,
+        &[SkillTag::EnhancedSpecial],
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(trace.segments[0].zones.resistance, 1.0);
+
+    // 690471 凛冽与破御：元素/特性/终结技标签分别门控。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1001/690471/69047101",
+        Specialty::Stun,
+    );
+    hit(&mut input, RegularDirect, Ice, &[SkillTag::Basic]);
+    group(
+        &mut input,
+        "field/deadly_assault.690471.69047101.selectable.69014701",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatIceDamageBonus), 0.15);
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 160.0);
+        close(agent_stat(&trace, slot, PreCombatAnomalyDamageBonus), 0.25);
+        close(agent_stat(&trace, slot, PreCombatDisorderDamageBonus), 0.25);
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.15);
+    }
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1001/690471/69047101",
+        Specialty::Stun,
+    );
+    group(
+        &mut input,
+        "field/deadly_assault.690471.69047101.selectable.69014702",
+        true,
+    );
+    hit(&mut input, RegularDirect, Physical, &[SkillTag::Ultimate]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatAttackPercent), 0.20);
+    close(agent_stat(&trace, 1, PreCombatAttackPercent), 0.0);
+    close(agent_stat(&trace, 0, PreCombatCritDamage), 1.00);
+    close(agent_stat(&trace, 1, PreCombatCritDamage), 0.50);
+
+    // 690471 锋刃：击破强化特殊技失衡值与电/风增伤。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1001/690471/69047101",
+        Specialty::Stun,
+    );
+    hit(
+        &mut input,
+        RegularDirect,
+        Electric,
+        &[SkillTag::EnhancedSpecial],
+    );
+    group(
+        &mut input,
+        "field/deadly_assault.690471.69047101.selectable.69014703",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatDefense), 115.0);
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.15);
+    close(agent_stat(&trace, 0, PreCombatElectricDamageBonus), 0.30);
+    close(agent_stat(&trace, 0, PreCombatWindDamageBonus), 0.30);
+    close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.0);
+    close(agent_stat(&trace, 1, PreCombatDazeBonus), 0.20);
+
+    // 跨阶段组不可启用。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045101",
+        Specialty::Anomaly,
+    );
+    group(
+        &mut input,
+        "field/deadly_assault.690451.69045102.selectable.69014603",
+        true,
+    );
+    assert!(
+        engine
+            .evaluate_combo(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("未知增益组")
+    );
+    Ok(())
+}
+
+#[test]
+fn early_deadly_assault_boss_stacks_and_states_are_isolated() -> Result<()> {
+    run_test(early_deadly_assault_boss_stacks_and_states_are_isolated_body)
+}
+
+fn early_deadly_assault_boss_stacks_and_states_are_isolated_body() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let snapshots = root.join("data/raw/nanoka");
+    if !snapshots.join("3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
+    let catalog = normalizer::normalize(&snapshots, "3.3")?;
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    };
+
+    // 69045102 凋蚀印记：2 层上限由 stacks 仲裁，3 层输入报错。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045102",
+        Specialty::Anomaly,
+    );
+    set_enemy(&mut input, 100.0, 2.0);
+    for id in [
+        "field/deadly_assault.690451.69045102.69014405.anomaly_damage",
+        "field/deadly_assault.690451.69045102.69014405.direct_vulnerability",
+    ] {
+        entry(&mut input, id, true, Some(2));
+    }
+    entry(
+        &mut input,
+        "field/deadly_assault.690451.69045102.69014405.break.break_mastery",
+        true,
+        None,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatAnomalyDamageBonus), 0.16);
+    close(enemy_stat(&trace, PreCombatDirectVulnerability), 0.16);
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 160.0);
+    }
+    entry(
+        &mut input,
+        "field/deadly_assault.690451.69045102.69014405.anomaly_damage",
+        true,
+        Some(3),
+    );
+    assert!(evaluate(&engine, &input).is_err());
+
+    // 69045103 合契/舍身：3 层上限与失衡暴伤近似。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690451",
+        "1001/690451/69045103",
+        Specialty::Anomaly,
+    );
+    set_enemy(&mut input, 100.0, 2.0);
+    for id in [
+        "field/deadly_assault.690451.69045103.69012602.pact_anomaly_resistance",
+        "field/deadly_assault.690451.69045103.69012602.sacrifice_defense",
+    ] {
+        entry(&mut input, id, true, Some(3));
+    }
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatAnomalyBuildupResistance), 0.45);
+    close(enemy_stat(&trace, PreCombatDefensePercent), -0.24);
+    entry(
+        &mut input,
+        "field/deadly_assault.690451.69045103.69012602.stun.stunned_crit_damage",
+        true,
+        None,
+    );
+    input.combo.hits[0].target_stunned = true;
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatCritDamage), 1.00);
+
+    // 69046102 秽息妖鬼：6 层异常伤害上限。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690461",
+        "1001/690461/69046102",
+        Specialty::Anomaly,
+    );
+    entry(
+        &mut input,
+        "field/deadly_assault.690461.69046102.69011602.anomaly_damage",
+        true,
+        Some(6),
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatAnomalyDamageBonus), 0.48);
+    entry(
+        &mut input,
+        "field/deadly_assault.690461.69046102.69011602.anomaly_damage",
+        true,
+        Some(7),
+    );
+    assert!(evaluate(&engine, &input).is_err());
+
+    // 690471 紊相：状态未开启时数值不生效，开启后按状态隔离。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1002/690472/69047201",
+        Specialty::Anomaly,
+    );
+    hit(&mut input, Sharpen, Wind, &[]);
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047201.69014711.turbid_anomaly_damage",
+        true,
+        None,
+    );
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047201.69014711.turbid_sharpen",
+        true,
+        None,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatAnomalyDamageBonus), 0.0);
+    close(trace.segments[0].zones.vulnerability, 1.0);
+    group(
+        &mut input,
+        "field/deadly_assault.690471.69047201.69014711",
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatAnomalyDamageBonus), 0.40);
+    close(trace.segments[0].zones.vulnerability, 1.75);
+    for id in [
+        "field/deadly_assault.690471.69047201.69014711.trigger.damage_bonus",
+        "field/deadly_assault.690471.69047201.69014711.trigger.anomaly_mastery",
+    ] {
+        entry(&mut input, id, true, None);
+    }
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatDamageBonus), 0.15);
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 120.0);
+    }
+
+    // 69047102 过热：3 层上限，熔狱减伤单独开关。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1001/690471/69047102",
+        Specialty::Anomaly,
+    );
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047102.69014410.overheat.overheat_crit",
+        true,
+        Some(3),
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatCritDamage), 1.25);
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047102.69014410.furnace_anomaly_reduction",
+        true,
+        None,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatAnomalyDamageBonus), -0.30);
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047102.69014410.overheat.overheat_crit",
+        true,
+        Some(4),
+    );
+    assert!(evaluate(&engine, &input).is_err());
+
+    // 69047101 赴火：5 层暴伤减算与 3 层异放易伤。
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690471",
+        "1001/690471/69047101",
+        Specialty::Anomaly,
+    );
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047101.69013601.crit_reduction",
+        true,
+        Some(5),
+    );
+    entry(
+        &mut input,
+        "field/deadly_assault.690471.69047101.69013601.release.anomaly_release_vulnerability",
+        true,
+        Some(3),
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatCritDamage), -0.75);
+    close(enemy_stat(&trace, PreCombatAnomalyReleaseDamageBonus), 0.30);
+    Ok(())
+}
+
+#[test]
+fn early_shiyu_environments_follow_stage_room_and_gates() -> Result<()> {
+    run_test(early_shiyu_environments_follow_stage_room_and_gates_body)
+}
+
+fn early_shiyu_environments_follow_stage_room_and_gates_body() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let snapshots = root.join("data/raw/nanoka");
+    if !snapshots.join("3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
+    let catalog = normalizer::normalize(&snapshots, "3.3")?;
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    };
+
+    // 62057 第一防线常驻锐化与防御；第二、第三防线按房间启用。
+    let input = fixture(&catalog, "shiyu/62057", "62057051", Specialty::Anomaly);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.25);
+    close(agent_stat(&trace, 0, PreCombatDefense), 115.0);
+
+    let mut input = fixture(&catalog, "shiyu/62057", "62057052", Specialty::Anomaly);
+    set_two_anomalies(&catalog, &mut input);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.15);
+        close(agent_stat(&trace, slot, PreCombatAnomalyDamageBonus), 0.20);
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 120.0);
+    }
+    set_three_anomalies(&catalog, &mut input);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.15);
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 160.0);
+    }
+
+    let input = fixture(&catalog, "shiyu/62057", "62057053", Specialty::Anomaly);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatEtherDamageBonus), 0.20);
+        close(agent_stat(&trace, slot, PreCombatAnomalyProficiency), 120.0);
+    }
+
+    let mut input = fixture(&catalog, "shiyu/62057", "6205705", Specialty::Anomaly);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatSharpenDamageBonus), 0.25);
+    close(agent_stat(&trace, 0, PreCombatAnomalyProficiency), 100.0);
+    close(agent_stat(&trace, 0, PreCombatAnomalyDamageBonus), 0.0);
+    close(agent_stat(&trace, 0, PreCombatEtherDamageBonus), 0.0);
+    group(&mut input, "field/shiyu.62057.62057052.62001572", true);
+    assert!(
+        engine
+            .evaluate_combo(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("未知增益组")
+    );
+
+    // 62058 房间二冰/以太门控；房间三火/电与击破失衡值。
+    let mut input = fixture(&catalog, "shiyu/62058", "62058052", Specialty::Anomaly);
+    set_enemy(&mut input, 100.0, 2.0);
+    hit(&mut input, RegularDirect, Ice, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatIceDamageBonus), 0.25);
+        close(agent_stat(&trace, slot, PreCombatEtherDamageBonus), 0.25);
+        close(agent_stat(&trace, slot, PreCombatAnomalyBuildupRate), 0.15);
+    }
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatAnomalyBuildupRate), 0.0);
+    entry(
+        &mut input,
+        "field/shiyu.62058.62058052.62001582.trigger.defense_reduction",
+        true,
+        None,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(enemy_stat(&trace, PreCombatDefensePercent), -0.10);
+
+    let mut input = fixture(&catalog, "shiyu/62058", "62058053", Specialty::Stun);
+    input.combo.hits[0].target_stunned = true;
+    for id in [
+        "field/shiyu.62058.62058053.62001583.stun.stunned_vulnerability",
+        "field/shiyu.62058.62058053.62001583.stun.stun_recovery",
+    ] {
+        entry(&mut input, id, true, None);
+    }
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatFireDamageBonus), 0.35);
+        close(agent_stat(&trace, slot, PreCombatElectricDamageBonus), 0.35);
+    }
+    close(agent_stat(&trace, 0, PreCombatDazeBonus), 0.0);
+    close(agent_stat(&trace, 1, PreCombatDazeBonus), 0.15);
+    close(enemy_stat(&trace, PreCombatStunnedVulnerability), 0.30);
+    close(enemy_stat(&trace, PreCombatStunRecoveryRate), -0.15);
+
+    // 62059 防线一的招式/元素门控。
+    let mut input = fixture(&catalog, "shiyu/62059", "62059051", Specialty::Anomaly);
+    hit(&mut input, RegularDirect, Electric, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.10);
+    close(trace.segments[0].zones.resistance, 1.0);
+    input.combo.hits[0].target_stunned = true;
+    let trace = evaluate(&engine, &input)?;
+    close(trace.segments[0].zones.resistance, 1.15);
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    close(trace.segments[0].zones.resistance, 1.0);
+    hit(&mut input, RegularDirect, Electric, &[SkillTag::Chain]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatPenetrationRate), 0.0);
+    close(trace.segments[0].zones.resistance, 1.0);
+
+    // 62059 房间二 2/3 名异常分档，房间三终结技门控。
+    let mut input = fixture(&catalog, "shiyu/62059", "62059052", Specialty::Anomaly);
+    set_two_anomalies(&catalog, &mut input);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyDamageBonus), 0.10);
+    }
+    set_three_anomalies(&catalog, &mut input);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..3 {
+        close(agent_stat(&trace, slot, PreCombatAnomalyDamageBonus), 0.60);
+    }
+
+    let mut input = fixture(&catalog, "shiyu/62059", "62059053", Specialty::Anomaly);
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Ultimate]);
+    let trace = evaluate(&engine, &input)?;
+    for slot in 0..2 {
+        close(agent_stat(&trace, slot, PreCombatFireDamageBonus), 0.15);
+        close(agent_stat(&trace, slot, PreCombatEtherDamageBonus), 0.15);
+        close(agent_stat(&trace, slot, PreCombatSheerDamageBonus), 0.15);
+        close(agent_stat(&trace, slot, PreCombatDamageBonus), 0.30);
+        close(
+            agent_stat(&trace, slot, PreCombatResistancePenetration),
+            0.10,
+        );
+    }
+    hit(&mut input, RegularDirect, Fire, &[SkillTag::Basic]);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.0);
+    close(agent_stat(&trace, 0, PreCombatResistancePenetration), 0.0);
+
+    let mut input = fixture(&catalog, "shiyu/62059", "6205905", Specialty::Anomaly);
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatAnomalyDamageBonus), 0.0);
+    close(agent_stat(&trace, 0, PreCombatFireDamageBonus), 0.0);
+    group(&mut input, "field/shiyu.62059.62059052.62001541", true);
+    assert!(
+        engine
+            .evaluate_combo(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("未知增益组")
+    );
     Ok(())
 }
