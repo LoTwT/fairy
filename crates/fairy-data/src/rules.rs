@@ -227,7 +227,7 @@ fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
     );
     ensure!(
         !matches!(bound.source, RuleSource::Field { .. })
-            || effect.target_scope != TargetScope::SelfOnly,
+            || matches!(effect.target_scope, TargetScope::Team | TargetScope::Enemy),
         "场地规则须作用于队伍或敌人"
     );
     let uses_skill_level = matches!(amount, Some(EffectAmount::SkillLevelLinear(_)))

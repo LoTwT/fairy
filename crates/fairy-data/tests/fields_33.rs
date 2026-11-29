@@ -560,3 +560,86 @@ fn shiyu_62062_environment_buffs_are_stage_element_and_state_scoped_body() -> Re
     close(agent_stat(&trace, 0, PreCombatAttack), 100.0);
     Ok(())
 }
+
+#[test]
+fn deadly_assault_690491_specialty_gate_and_690501_fuhuo_stacks() -> Result<()> {
+    run_test(deadly_assault_690491_specialty_gate_and_690501_fuhuo_stacks_body)
+}
+
+fn deadly_assault_690491_specialty_gate_and_690501_fuhuo_stacks_body() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let snapshots = root.join("data/raw/nanoka");
+    if !snapshots.join("3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let registry = CustomRuleRegistry::standard();
+    let audit = rules::load_and_audit(&root.join("data/rules"), &snapshots, "3.3", &registry)?;
+    let catalog = normalizer::normalize(&snapshots, "3.3")?;
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &audit.catalog,
+        registry: &registry,
+    };
+
+    // R1: 690491 selectable 69014903 special/enhanced_special +30% damage only applies to Attack or Vanguard.
+    let mut input = fixture(
+        &catalog,
+        "deadly-assault/690491",
+        "1001/690491/69049101",
+        Specialty::Anomaly,
+    );
+    hit(&mut input, RegularDirect, Physical, &[SkillTag::Special]);
+    input.buffs.groups.insert(
+        "field/deadly_assault.690491.69049101.selectable.69014903".into(),
+        true,
+    );
+    let trace = evaluate(&engine, &input)?;
+    close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.30);
+    close(agent_stat(&trace, 1, PreCombatDamageBonus), 0.0);
+    let mut vanguard = fixture(
+        &catalog,
+        "deadly-assault/690491",
+        "1001/690491/69049101",
+        Specialty::Vanguard,
+    );
+    hit(
+        &mut vanguard,
+        RegularDirect,
+        Physical,
+        &[SkillTag::EnhancedSpecial],
+    );
+    vanguard.buffs.groups.insert(
+        "field/deadly_assault.690491.69049101.selectable.69014903".into(),
+        true,
+    );
+    let trace = evaluate(&engine, &vanguard)?;
+    close(agent_stat(&trace, 0, PreCombatDamageBonus), 0.30);
+    close(agent_stat(&trace, 1, PreCombatDamageBonus), 0.30);
+
+    // R2: 69050103 赴火 crit damage reduction supports 0..=5 stacks (-25% each) and rejects 6.
+    let mut boss = fixture(
+        &catalog,
+        WIND_PRESET,
+        "1001/690501/69050103",
+        Specialty::Anomaly,
+    );
+    for (stacks, expected_cd) in [(1, 0.25), (5, -0.75)] {
+        entry(
+            &mut boss,
+            "field/deadly_assault.690501.69050103.69013601.crit_reduction",
+            true,
+            Some(stacks),
+        );
+        let trace = evaluate(&engine, &boss)?;
+        close(agent_stat(&trace, 0, PreCombatCritDamage), expected_cd);
+    }
+    entry(
+        &mut boss,
+        "field/deadly_assault.690501.69050103.69013601.crit_reduction",
+        true,
+        Some(6),
+    );
+    assert!(evaluate(&engine, &boss).is_err());
+    Ok(())
+}

@@ -3625,15 +3625,33 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
+          "kind": "and",
           "value": [
             {
-              "kind": "skill_has_tag",
-              "value": "special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "attack"
+                },
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "vanguard"
+                }
+              ]
             },
             {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "special"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "enhanced_special"
+                }
+              ]
             }
           ]
         },
@@ -4378,15 +4396,33 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
+          "kind": "and",
           "value": [
             {
-              "kind": "skill_has_tag",
-              "value": "special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "attack"
+                },
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "vanguard"
+                }
+              ]
             },
             {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "special"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "enhanced_special"
+                }
+              ]
             }
           ]
         },
@@ -5058,15 +5094,33 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
+          "kind": "and",
           "value": [
             {
-              "kind": "skill_has_tag",
-              "value": "special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "attack"
+                },
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "vanguard"
+                }
+              ]
             },
             {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "special"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "enhanced_special"
+                }
+              ]
             }
           ]
         },
@@ -5801,15 +5855,33 @@
           "kind": "independent"
         },
         "condition": {
-          "kind": "or",
+          "kind": "and",
           "value": [
             {
-              "kind": "skill_has_tag",
-              "value": "special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "attack"
+                },
+                {
+                  "kind": "recipient_specialty_is",
+                  "value": "vanguard"
+                }
+              ]
             },
             {
-              "kind": "skill_has_tag",
-              "value": "enhanced_special"
+              "kind": "or",
+              "value": [
+                {
+                  "kind": "skill_has_tag",
+                  "value": "special"
+                },
+                {
+                  "kind": "skill_has_tag",
+                  "value": "enhanced_special"
+                }
+              ]
             }
           ]
         },
@@ -8048,7 +8120,7 @@
       "label": "赴火·暴击伤害降低",
       "defaults": {
         "enabled": false,
-        "stacks": 1,
+        "stacks": 0,
         "parameters": {}
       },
       "effect": {
@@ -8056,11 +8128,12 @@
         "source_text_hash": "ee159345346615cf31a23ebf916cefb9ef5ca9dd5ab0a7b8fed42d251ac8de8c",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "目标侧受到的暴击伤害降低以攻击方暴击伤害减算近似。"
+          "按当前剩余[赴火]层数输入 0–5 层；目标侧受到的暴击伤害降低以攻击方暴击伤害减算近似。"
         ],
         "target_scope": "team",
         "stacking": {
-          "kind": "independent"
+          "kind": "stacks",
+          "maximum": 5
         },
         "condition": {
           "kind": "always"
