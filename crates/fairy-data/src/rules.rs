@@ -111,6 +111,16 @@ pub(crate) fn audit_catalog(
         sources
             .verify(&bound.source, &bound.text, &effect.source_text_hash)
             .with_context(|| format!("效果 {}", effect.id))?;
+        if let RuleSource::Field { stage, .. } = &bound.source
+            && field_pointer_is_selectable(&bound.text.pointer)
+        {
+            ensure!(stage.is_some(), "可选场地增益 {} 须绑定阶段", effect.id);
+            ensure!(
+                !bound.defaults.enabled,
+                "可选场地增益 {} 须默认关闭",
+                effect.id
+            );
+        }
         if let EffectPayload::TriggeredDamage {
             skill, damage_type, ..
         } = &effect.payload
@@ -214,6 +224,11 @@ fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
             && effect.target_scope == TargetScope::SelfOnly
             && matches!(amount, Some(EffectAmount::BasePlusRecipientLevel { .. }))),
         "按受益代理人等级结算的自身效果须使用代理人规则来源"
+    );
+    ensure!(
+        !matches!(bound.source, RuleSource::Field { .. })
+            || effect.target_scope != TargetScope::SelfOnly,
+        "场地规则须作用于队伍或敌人"
     );
     let uses_skill_level = matches!(amount, Some(EffectAmount::SkillLevelLinear(_)))
         || matches!(&effect.payload, EffectPayload::StatConvert { scaling: Some(scaling), .. }
@@ -433,7 +448,7 @@ impl<'a> Sources<'a> {
             }
             RuleSource::Bangboo { id } => ("bangboo", id.0),
             RuleSource::Enemy { id } => ("monster", id.0),
-            RuleSource::Field { preset, stage } => {
+            RuleSource::Field { preset, .. } => {
                 let (mode, id) = preset.split_once('/').context("无效场地 ID")?;
                 let entity = match mode {
                     "shiyu" => "shiyu",
@@ -441,12 +456,6 @@ impl<'a> Sources<'a> {
                     "simulated-battle" => "simul",
                     _ => anyhow::bail!("未知场地模式"),
                 };
-                if let Some(stage) = stage {
-                    ensure!(
-                        stage_in_pointer(stage, entity, &location.pointer),
-                        "场地阶段与原文路径不吻合"
-                    );
-                }
                 (entity, id.parse()?)
             }
         };
@@ -459,6 +468,15 @@ impl<'a> Sources<'a> {
             document.get("id").and_then(Value::as_u64) == Some(id),
             "详情实体 ID 不吻合"
         );
+        if let RuleSource::Field {
+            stage: Some(stage), ..
+        } = source
+        {
+            ensure!(
+                stage_in_pointer(stage, entity, &location.pointer, document),
+                "场地阶段与原文路径不吻合"
+            );
+        }
         let text = document
             .pointer(&location.pointer)
             .and_then(Value::as_str)
@@ -534,17 +552,72 @@ impl<'a> Sources<'a> {
     }
 }
 
-fn stage_in_pointer(stage: &str, entity: &str, pointer: &str) -> bool {
+fn stage_in_pointer(stage: &str, entity: &str, pointer: &str, document: &Value) -> bool {
     match entity {
-        "shiyu" => pointer.starts_with(&format!("/zone/{stage}/")),
-        "boss" => stage
-            .rsplit_once('/')
-            .is_some_and(|(_, id)| pointer.contains(&format!("/zone/{id}/"))),
+        "shiyu" => field_buff_pointer(pointer, &format!("/zone/{stage}/"), &["layer_buff"]),
+        "boss" => {
+            let mut parts = stage.split('/');
+            let (Some(zone_type), Some(mode), Some(zone), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+            else {
+                return false;
+            };
+            let Ok(zone_type) = zone_type.parse::<u64>() else {
+                return false;
+            };
+            let Ok(mode) = mode.parse::<u64>() else {
+                return false;
+            };
+            let Some(index) = document
+                .get("modes")
+                .and_then(Value::as_array)
+                .and_then(|modes| {
+                    modes.iter().position(|entry| {
+                        entry.get("id").and_then(Value::as_u64) == Some(mode)
+                            && entry.get("zone_type").and_then(Value::as_u64) == Some(zone_type)
+                    })
+                })
+            else {
+                return false;
+            };
+            field_buff_pointer(
+                pointer,
+                &format!("/modes/{index}/zone/{zone}/"),
+                &["layer_buff", "selectable_buff"],
+            )
+        }
         "simul" => stage.split_once('/').is_some_and(|(node, battle)| {
-            pointer.starts_with(&format!("/node/{node}/battle/{battle}/"))
+            field_buff_pointer(
+                pointer,
+                &format!("/node/{node}/battle/{battle}/"),
+                &[
+                    "layer_buff",
+                    "selectable_buff",
+                    "a_rank_score_layer_buff",
+                    "b_rank_score_layer_buff",
+                    "s_rank_score_layer_buff",
+                ],
+            )
         }),
         _ => false,
     }
+}
+
+fn field_buff_pointer(pointer: &str, prefix: &str, kinds: &[&str]) -> bool {
+    let Some(remainder) = pointer.strip_prefix(prefix) else {
+        return false;
+    };
+    let mut parts = remainder.split('/');
+    let (Some(kind), Some(buff), Some("desc"), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    !buff.is_empty() && kinds.contains(&kind)
+}
+
+fn field_pointer_is_selectable(pointer: &str) -> bool {
+    pointer.split('/').any(|part| part == "selectable_buff")
 }
 
 pub fn damage_types(catalog: &RuleCatalog) -> BTreeSet<String> {
@@ -951,6 +1024,154 @@ mod tests {
             .err()
             .context("expected cross-source effect ID collision rejection")?;
         assert!(format!("{error:#}").contains("重名"));
+        Ok(())
+    }
+
+    #[test]
+    fn field_stage_pointers_must_address_buff_desc() {
+        let boss = serde_json::json!({
+            "modes": [{"id": 1, "zone_type": 1001, "zone": {"10": {}}}]
+        });
+        for (stage, entity, pointer, expected) in [
+            (
+                "1001/1/10",
+                "boss",
+                "/modes/0/zone/10/layer_buff/20/desc",
+                true,
+            ),
+            (
+                "1001/1/10",
+                "boss",
+                "/modes/0/zone/10/selectable_buff/30/desc",
+                true,
+            ),
+            (
+                "1001/1/10",
+                "boss",
+                "/modes/1/zone/10/layer_buff/20/desc",
+                false,
+            ),
+            (
+                "1002/1/10",
+                "boss",
+                "/modes/0/zone/10/layer_buff/20/desc",
+                false,
+            ),
+            (
+                "1001/1/10",
+                "boss",
+                "/modes/0/zone/10/layer_buff/20/title",
+                false,
+            ),
+            (
+                "62062051",
+                "shiyu",
+                "/zone/62062051/layer_buff/62001621/desc",
+                true,
+            ),
+            (
+                "62062051",
+                "shiyu",
+                "/zone/62062052/layer_buff/62001621/desc",
+                false,
+            ),
+        ] {
+            assert_eq!(
+                stage_in_pointer(stage, entity, pointer, &boss),
+                expected,
+                "{entity} {stage} {pointer}"
+            );
+        }
+        assert!(field_pointer_is_selectable(
+            "/modes/0/zone/10/selectable_buff/30/desc"
+        ));
+        assert!(!field_pointer_is_selectable(
+            "/modes/0/zone/10/layer_buff/20/desc"
+        ));
+    }
+
+    #[test]
+    fn field_effects_must_target_team_or_enemy_and_selectable_buffs_start_disabled() -> Result<()> {
+        let snapshots = tempfile::tempdir()?;
+        let directory = nanoka::test_support::minimal_snapshot(snapshots.path(), b"{}")?;
+        fs::write(
+            directory.join("zh/boss/1.json"),
+            br#"{"id":1,"name":"test","begin_time":"","end_time":"","modes":[{"id":1,"zone_type":1001,"zone":{"10":{"name":"stage","stage_num":1,"monster_level":60,"layer_buff":{"20":{"title":"title","desc":"layer text"}},"selectable_buff":{"30":{"title":"title","desc":"select text"}},"layer_room":{}}}}],"boss_adjust":{}}"#,
+        )?;
+        let snapshot = nanoka::seal(snapshots.path(), "3.3")?;
+        let registry = CustomRuleRegistry::standard();
+        let bound = |pointer: &str, text: &[u8], enabled: bool, scope: TargetScope| BoundEffect {
+            source: RuleSource::Field {
+                preset: "deadly-assault/1".into(),
+                stage: Some("1001/1/10".into()),
+            },
+            text: SourceLocation {
+                path: "zh/boss/1.json".into(),
+                pointer: pointer.into(),
+            },
+            group: "field.test".into(),
+            label: "test".into(),
+            defaults: BuffControl {
+                enabled,
+                stacks: 1,
+                parameters: BTreeMap::new(),
+            },
+            unlock: RuleUnlock::default(),
+            effect: EffectSpec {
+                id: format!("field.{}", nanoka::sha256(text)),
+                source_text_hash: nanoka::sha256(text),
+                evidence: EvidenceLevel::Consensus,
+                ignored_clauses: Vec::new(),
+                condition: Condition::Always,
+                target_scope: scope,
+                stacking: StackingPolicy::Independent,
+                payload: EffectPayload::StatMod {
+                    stat: StatKey::CombatDirectDamageBonus,
+                    amount: EffectAmount::Fixed(0.1),
+                },
+            },
+        };
+        let audit = |effect: BoundEffect| {
+            audit_catalog(
+                RuleCatalog {
+                    version: "3.3".into(),
+                    effects: vec![effect],
+                    skills: Vec::new(),
+                },
+                &mut Sources::new(&directory, &snapshot),
+                &registry,
+            )
+        };
+        let layer = "/modes/0/zone/10/layer_buff/20/desc";
+        let selectable = "/modes/0/zone/10/selectable_buff/30/desc";
+        audit(bound(layer, b"layer text", true, TargetScope::Team))?;
+        audit(bound(selectable, b"select text", false, TargetScope::Team))?;
+        let error = audit(bound(selectable, b"select text", true, TargetScope::Team))
+            .err()
+            .context("expected enabled selectable buff rejection")?;
+        assert!(format!("{error:#}").contains("须默认关闭"));
+        let mut unbound = bound(selectable, b"select text", false, TargetScope::Team);
+        unbound.source = RuleSource::Field {
+            preset: "deadly-assault/1".into(),
+            stage: None,
+        };
+        let error = audit(unbound)
+            .err()
+            .context("expected stage-less selectable buff rejection")?;
+        assert!(format!("{error:#}").contains("须绑定阶段"));
+        let error = audit(bound(layer, b"layer text", true, TargetScope::SelfOnly))
+            .err()
+            .context("expected self-scoped field rule rejection")?;
+        assert!(format!("{error:#}").contains("须作用于队伍或敌人"));
+        let mut mismatched = bound(layer, b"layer text", true, TargetScope::Team);
+        mismatched.source = RuleSource::Field {
+            preset: "deadly-assault/1".into(),
+            stage: Some("1001/2/10".into()),
+        };
+        let error = audit(mismatched)
+            .err()
+            .context("expected stage pointer mismatch rejection")?;
+        assert!(format!("{error:#}").contains("场地阶段与原文路径不吻合"));
         Ok(())
     }
 }

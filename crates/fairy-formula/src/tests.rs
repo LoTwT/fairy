@@ -1548,6 +1548,88 @@ fn lumen_resistance_walks_circular_slots_and_validates_override() -> Result<()> 
 }
 
 #[test]
+fn field_stage_rules_apply_only_to_the_selected_stage() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
+    catalog.field_presets.push(FieldPreset {
+        id: "deadly-assault/1".into(),
+        source_id: EntityId(1),
+        mode: FieldMode::DeadlyAssault,
+        name: None,
+        starts_at: None,
+        ends_at: None,
+        adjustments: BTreeMap::new(),
+        stages: ["a", "b"]
+            .into_iter()
+            .map(|id| FieldStage {
+                id: id.into(),
+                name: None,
+                node_name: None,
+                number: None,
+                level: 1,
+                child_stages: Vec::new(),
+                buffs: Vec::new(),
+                rooms: Vec::new(),
+            })
+            .collect(),
+    });
+    for (stage, id, value) in [
+        (Some("a"), "stage_a", 0.2),
+        (Some("b"), "stage_b", 0.3),
+        (None, "stage_common", 0.1),
+    ] {
+        rules.effects.push(bound(
+            RuleSource::Field {
+                preset: "deadly-assault/1".into(),
+                stage: stage.map(String::from),
+            },
+            stat(id, CombatDirectDamageBonus, value, TargetScope::Team),
+        ));
+    }
+    input.field = Some(FieldSpec::Preset(Preset {
+        id: "deadly-assault/1".into(),
+        overrides: FieldOverrides {
+            stage: Some("a".into()),
+            ..Default::default()
+        },
+    }));
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let panel = |input: &CalculationInput| -> Result<f64> {
+        Ok(engine.evaluate_combo(input)?.hits[0]
+            .panels
+            .final_panels
+            .agents[0]
+            .unwrap()[PreCombatDamageBonus])
+    };
+    close(panel(&input)?, 0.3);
+    {
+        let FieldSpec::Preset(preset) = input.field.as_mut().unwrap() else {
+            unreachable!()
+        };
+        preset.overrides.stage = Some("b".into());
+    }
+    close(panel(&input)?, 0.4);
+    {
+        let FieldSpec::Preset(preset) = input.field.as_mut().unwrap() else {
+            unreachable!()
+        };
+        preset.overrides.stage = Some("missing".into());
+    }
+    assert!(
+        engine
+            .evaluate_combo(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("找不到场地阶段")
+    );
+    Ok(())
+}
+
+#[test]
 fn enemy_and_field_presets_use_encounter_and_custom_overrides() -> Result<()> {
     let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
     let curve = || LevelCurve {
