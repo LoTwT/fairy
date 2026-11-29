@@ -322,17 +322,36 @@ fn check_seed(engine: &Engine<'_>) -> Result<()> {
         close(panel(&trace, 0, PreCombatDamageBonus), 0.55);
         close(panel(&trace, 1, PreCombatDamageBonus), 0.25);
     }
+    for (stacks, expected_bonus) in [(12, 1.15), (24, 1.75)] {
+        input.buffs.entries.insert(
+            "first/seed.m2.rain".into(),
+            EntryControlOverride {
+                enabled: Some(true),
+                stacks: Some(stacks),
+                ..Default::default()
+            },
+        );
+        close(
+            panel(&evaluate(engine, &input)?, 0, PreCombatDamageBonus),
+            expected_bonus,
+        );
+    }
     input.buffs.entries.insert(
         "first/seed.m2.rain".into(),
         EntryControlOverride {
             enabled: Some(true),
-            stacks: Some(12),
+            stacks: Some(25),
             ..Default::default()
         },
     );
-    close(
-        panel(&evaluate(engine, &input)?, 0, PreCombatDamageBonus),
-        1.15,
+    assert!(evaluate(engine, &input).is_err());
+    input.buffs.entries.insert(
+        "first/seed.m2.rain".into(),
+        EntryControlOverride {
+            enabled: Some(true),
+            stacks: Some(24),
+            ..Default::default()
+        },
     );
     group(&mut input, "seed.soldier.second", false);
     group(&mut input, "seed.soldier.third", true);

@@ -4785,9 +4785,9 @@
         "id": "seed.m2.rain",
         "source_text_hash": "2f3c89abcb7e81837e0b5d26e2fd20ffd5493164d2e96df80dc8849ba2390c53",
         "evidence": "consensus",
-        "ignored_clauses": ["按实际耗能每满 5 点输入一层，最多 12 层。"],
+        "ignored_clauses": ["按实际耗能每满 5 点输入一层，最多 24 层（累计消耗 120 点能量）。"],
         "target_scope": "self",
-        "stacking": {"kind": "stacks","maximum": 12},
+        "stacking": {"kind": "stacks","maximum": 24},
         "condition": {"kind": "skill_is","value": 1416003},
         "payload": {"kind": "stat_mod","value": {"stat": "combat_direct_damage_bonus","amount": {"fixed": 0.05}}}
       },
