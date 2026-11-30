@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use fairy_schema::{
     AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AttributeValue, BangbooInput, DiscPiece,
     EffectRecipient, Element, EnemyParameters, EnemySpec, EntityId, GrowthRate, MonsterVariant,
@@ -191,8 +191,10 @@ fn build_agent<'a>(
             .base_attribute
             .stat
             .context("音擎白值属性未映射")?;
-        base[stat] += attribute_amount(&engine_record.base_attribute)
-            * (1.0 + level.base_attribute_growth + promotion.base_attribute_growth);
+        base[stat] += floor_panel_stat(
+            attribute_amount(&engine_record.base_attribute)
+                * (1.0 + level.base_attribute_growth + promotion.base_attribute_growth),
+        );
         if matches!(input.build, AgentBuild::Disc(_)) {
             let stat = engine_record
                 .advanced_attribute
@@ -626,6 +628,24 @@ fn apply_modifiers(out: &mut StatSheet, base: &StatSheet, deltas: &StatSheet, en
     }
 }
 
+const PRE_COMBAT_INTEGER_PERCENT_STATS: [(StatKey, StatKey); 3] = {
+    use StatKey::*;
+    [
+        (PreCombatHp, PreCombatHpPercent),
+        (PreCombatAttack, PreCombatAttackPercent),
+        (PreCombatDefense, PreCombatDefensePercent),
+    ]
+};
+
+fn floor_panel_stat(value: f64) -> f64 {
+    let upper = value.ceil();
+    if upper - value <= 4.0 * f64::EPSILON * value.abs().max(1.0) {
+        upper
+    } else {
+        value.floor()
+    }
+}
+
 fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
     let mut out = base;
     apply_modifiers(&mut out, &base, deltas, enemy);
@@ -636,15 +656,51 @@ fn calculate(base: StatSheet, deltas: &StatSheet, enemy: bool) -> StatSheet {
     out
 }
 
+fn calculate_pre_combat_disc(base: StatSheet, deltas: &StatSheet) -> StatSheet {
+    let mut out = calculate(base, deltas, false);
+    for (attribute, percent) in PRE_COMBAT_INTEGER_PERCENT_STATS {
+        let white = floor_panel_stat(base[attribute]);
+        let green = floor_panel_stat(base[attribute] * deltas[percent] + deltas[attribute]);
+        out[attribute] = white + green;
+    }
+    out
+}
+
+/// Sound upper bound matching `calculate_pre_combat_disc` for monotonic nonnegative inputs.
+pub fn pre_combat_disc_stat_upper_bound(stat: StatKey, white: f64, flat: f64, percent: f64) -> f64 {
+    let key = stat.panel_key();
+    if PRE_COMBAT_INTEGER_PERCENT_STATS
+        .iter()
+        .any(|&(attribute, _)| attribute == key)
+    {
+        floor_panel_stat(white) + floor_panel_stat(white * percent + flat)
+    } else if key == StatKey::PreCombatAnomalyMastery {
+        (white + flat + white * percent).floor()
+    } else {
+        white + flat + white * percent
+    }
+}
+
 pub fn pre_combat(party: &Party<'_>, deltas: &Deltas) -> Panels {
-    pre_combat_adjusted(party, deltas, true, None)
+    pre_combat_adjusted(party, deltas, true)
+}
+
+fn apply_agent_modifiers(stats: &mut StatSheet, base: &StatSheet, modifiers: &StatSheet) {
+    if *modifiers == StatSheet::default() {
+        return;
+    }
+    apply_modifiers(stats, base, modifiers, false);
+    use StatKey::{PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent};
+    if modifiers[PreCombatAnomalyMastery] != 0.0 || modifiers[PreCombatAnomalyMasteryPercent] != 0.0
+    {
+        stats[PreCombatAnomalyMastery] = stats[PreCombatAnomalyMastery].floor();
+    }
 }
 
 pub(crate) fn pre_combat_adjusted(
     party: &Party<'_>,
     deltas: &Deltas,
     include_adjustment: bool,
-    panel_conversion: Option<&Deltas>,
 ) -> Panels {
     let agents = std::array::from_fn(|index| {
         let agent = party.agents[index].as_ref()?;
@@ -655,37 +711,18 @@ pub(crate) fn pre_combat_adjusted(
         };
         Some(match &agent.input.build {
             AgentBuild::Panel(panel) => {
-                let mut modifiers = adjustment;
-                if let Some(conversion) = panel_conversion {
-                    for (value, delta) in modifiers.0.iter_mut().zip(conversion[index].0) {
-                        *value += delta;
-                    }
-                }
-                if modifiers == StatSheet::default() {
-                    return Some(panel.stats);
-                }
                 let mut stats = panel.stats;
-                apply_modifiers(&mut stats, &agent.base, &modifiers, false);
-                use StatKey::{PreCombatAnomalyMastery, PreCombatAnomalyMasteryPercent};
-                if modifiers[PreCombatAnomalyMastery] != 0.0
-                    || modifiers[PreCombatAnomalyMasteryPercent] != 0.0
-                {
-                    stats[PreCombatAnomalyMastery] = stats[PreCombatAnomalyMastery].floor();
-                }
+                apply_agent_modifiers(&mut stats, &agent.base, &adjustment);
                 stats
             }
             AgentBuild::Disc(_) => {
                 let mut modifiers = agent.gear;
-                for ((value, delta), adjustment) in modifiers
-                    .0
-                    .iter_mut()
-                    .zip(deltas[index].0)
-                    .zip(adjustment.0)
-                {
+                for (value, delta) in modifiers.0.iter_mut().zip(deltas[index].0) {
                     *value += delta;
-                    *value += adjustment;
                 }
-                calculate(agent.base, &modifiers, false)
+                let mut stats = calculate_pre_combat_disc(agent.base, &modifiers);
+                apply_agent_modifiers(&mut stats, &agent.base, &adjustment);
+                stats
             }
         })
     });
@@ -698,6 +735,44 @@ pub(crate) fn pre_combat_adjusted(
             }
             calculate(base, &gear, false)
         }),
+    }
+}
+
+pub(crate) fn apply_pre_combat_conversion(
+    party: &Party<'_>,
+    pre_before_conversion: &Panels,
+    conversion: &Deltas,
+    panel_conversion: Option<&Deltas>,
+) -> Panels {
+    let agents = std::array::from_fn(|index| {
+        let agent = party.agents[index].as_ref()?;
+        let mut stats = pre_before_conversion.agents[index]?;
+        match &agent.input.build {
+            AgentBuild::Panel(_) => {
+                if let Some(delta) = panel_conversion {
+                    apply_agent_modifiers(&mut stats, &agent.base, &delta[index]);
+                }
+            }
+            AgentBuild::Disc(_) => {
+                apply_agent_modifiers(&mut stats, &agent.base, &conversion[index]);
+            }
+        }
+        Some(stats)
+    });
+    let mut enemy = pre_before_conversion.enemy;
+    if conversion[3] != StatSheet::default() {
+        apply_modifiers(&mut enemy, &enemy_stats(&party.enemy), &conversion[3], true);
+    }
+    let bangboo = pre_before_conversion.bangboo.map(|mut stats| {
+        if let Some((base, _)) = party.bangboo {
+            apply_agent_modifiers(&mut stats, &base, &conversion[4]);
+        }
+        stats
+    });
+    Panels {
+        agents,
+        enemy,
+        bangboo,
     }
 }
 
@@ -732,8 +807,5 @@ pub fn matching_element(
                 .map(|agent| agent.record.element)
         })
         .find(|&element| element != Element::Lumen);
-    match element.resistance_element(next) {
-        Some(element) => Ok(element),
-        None => bail!("流明单人队伍须指定抗性元素"),
-    }
+    Ok(element.resistance_element(next).unwrap_or(Element::Lumen))
 }

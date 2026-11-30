@@ -843,7 +843,7 @@ impl Prepared<'_> {
         let mut segments = Vec::new();
         let mut sample_traces = Vec::new();
         if let Some(trace) = trace.as_mut() {
-            add_notices(trace, kind, element, &attack, evidence, &resolution);
+            add_notices(trace, kind, &attack, evidence, &resolution);
         }
         let samples = &attack.combo.context.radiance_samples;
         if kind == DamageType::Radiance {
@@ -891,14 +891,7 @@ impl Prepared<'_> {
                     event_rules(event, &active_panels.active, false)?;
                 ensure!(sample_kind == kind, "虚曜样本不能改变整个耀变的伤害路径");
                 if let Some(trace) = trace.as_mut() {
-                    add_notices(
-                        trace,
-                        kind,
-                        sample_element,
-                        &attack,
-                        evidence,
-                        active_panels,
-                    );
+                    add_notices(trace, kind, &attack, evidence, active_panels);
                 }
                 (sample_element, sample_rules)
             } else {
@@ -1318,7 +1311,6 @@ fn event_rules(
 fn add_notices(
     trace: &mut TracePath,
     kind: DamageType,
-    element: Element,
     attack: &Attack<'_>,
     evidence: EvidenceLevel,
     resolution: &Resolution<'_>,
@@ -1353,7 +1345,7 @@ fn add_notices(
             .needs_verify
             .insert("policy/imbue_and_damage_penalty".into());
     }
-    if element == Element::Lumen || kind == DamageType::Radiance {
+    if kind == DamageType::Radiance {
         trace
             .needs_verify
             .insert("policy/lumen_resistance_and_radiance_attribution".into());

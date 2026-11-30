@@ -1,0 +1,300 @@
+[
+  {
+    "name": "蕾米埃尔单人空盘垂虹耀变对 70 级杜拉罕（R1）",
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。60 级、核心技 F、6 影画、16 级普攻蕾米埃尔，无音擎无驱动盘（面板攻击 823、异常精通 170），对训练场 70 级杜拉罕（30000:11154）未失衡单份本人虚曜垂虹耀变跳字 16195。验证单人流明 0% 中立抗性、M1 +50% 穿抗、M2 +20% 异化、核心精通独立乘算倍率修正、M4 独立特殊乘区 ×1.12 与局内攻击取整。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1581,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [null, null, null, null, null, null]
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015810,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 16194.470572,
+      "displayed_damage": 16195,
+      "noncritical_displayed_damage": 16195,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "蕾米埃尔单人精通盘垂虹耀变对 70 级杜拉罕（R2）",
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。60 级、核心技 F、6 影画、16 级普攻蕾米埃尔，无音擎，仅穿 4 号位 S 级 15 级异常精通盘（+92 精通，面板攻击 823、异常精通 262），对训练场 70 级杜拉罕未失衡单份本人虚曜垂虹耀变跳字 28809。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1581,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [
+                null,
+                null,
+                null,
+                {
+                  "set": 31000,
+                  "level": 15,
+                  "rank": 5,
+                  "main_stat": {
+                    "stat": "pre_combat_anomaly_proficiency",
+                    "value": 92
+                  },
+                  "sub_stats": []
+                },
+                null,
+                null
+              ]
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015810,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 28808.934256032,
+      "displayed_damage": 28809,
+      "noncritical_displayed_damage": 28809,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "蕾米埃尔携火队友垂虹耀变对 70 级杜拉罕（R3）",
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。60 级、核心技 F、6 影画、16 级普攻空盘蕾米埃尔携 1 名非异常非同阵营火属性队友（对杜拉罕 0% 中立抗性，不切人），单份本人虚曜垂虹耀变跳字 16195。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1581,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [null, null, null, null, null, null]
+            }
+          }
+        },
+        "second": {
+          "agent": 1041,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {},
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015810,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 16194.470572,
+      "displayed_damage": 16195,
+      "noncritical_displayed_damage": 16195,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "蕾米埃尔携苍角垂虹耀变对 70 级杜拉罕（R3b）",
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。60 级、核心技 F、6 影画、16 级普攻空盘蕾米埃尔携苍角（1131，冰属性，对杜拉罕 -20% 冰弱点，不切人），单份本人虚曜垂虹耀变跳字 18354。实锤流明带队按顺位继承非流明队友对应的敌方弱点/抗性。",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1581,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 6,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 16
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [null, null, null, null, null, null]
+            }
+          }
+        },
+        "second": {
+          "agent": 1131,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 0,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {}
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {},
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20015810,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 18353.733314933334,
+      "displayed_damage": 18354,
+      "noncritical_displayed_damage": 18354,
+      "tolerance": 1e-8
+    }
+  }
+]

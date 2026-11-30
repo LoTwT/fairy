@@ -236,8 +236,8 @@ pub fn evaluate(
                 PreCombatTurbulenceMultiplier,
                 damage_bonus(PreCombatAnomalyDamageBonus)
                     + damage_bonus(PreCombatTurbulenceDamageBonus),
-                trigger[PreCombatTurbulenceCritRate],
-                trigger[PreCombatTurbulenceCritDamage],
+                trigger[PreCombatAnomalyCritRate] + trigger[PreCombatTurbulenceCritRate],
+                trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatTurbulenceCritDamage],
             )
         }
         DamageType::Radiance => {

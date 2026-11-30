@@ -1539,7 +1539,10 @@ fn lumen_resistance_walks_circular_slots_and_validates_override() -> Result<()> 
     input.team.first = input.team.second.take().unwrap();
     input.team.third = None;
     let solo = panel::prepare(&input.team, &input.enemy, &catalog)?;
-    assert!(panel::matching_element(&solo, First, Element::Lumen, None).is_err());
+    assert_eq!(
+        panel::matching_element(&solo, First, Element::Lumen, None)?,
+        Element::Lumen
+    );
     assert_eq!(
         panel::matching_element(&solo, First, Element::Lumen, Some(Element::Fire))?,
         Element::Fire
@@ -1831,5 +1834,219 @@ fn enemy_and_field_presets_use_encounter_and_custom_overrides() -> Result<()> {
         )],
     }));
     close(engine.evaluate_fast(&input)?.damage, 75.0);
+    Ok(())
+}
+
+#[test]
+fn pre_combat_disc_floors_engine_base_and_white_green_stats_with_epsilon() -> Result<()> {
+    let (mut catalog, mut input, _) = fixture(Element::Electric, Element::Fire);
+    catalog.agents[0].base_stats[PreCombatAttack] = 929.7586;
+    catalog.agents[0].base_stats[PreCombatHp] = 7673.7042;
+    catalog.agents[0].base_stats[PreCombatDefense] = 612.6038;
+    catalog.w_engines.push(WEngineRecord {
+        id: EntityId(9001),
+        name: "测试音擎".into(),
+        rarity: 4,
+        specialty: Specialty::Attack,
+        base_attribute: AttributeValue {
+            name: "基础攻击力".into(),
+            format: "{0:0.#}".into(),
+            raw_value: 713.76,
+            stat: Some(PreCombatAttack),
+            is_base: true,
+        },
+        advanced_attribute: AttributeValue {
+            name: "暴击伤害".into(),
+            format: "{0:0.#%}".into(),
+            raw_value: 0.0,
+            stat: Some(PreCombatCritDamage),
+            is_base: false,
+        },
+        level_curves: BTreeMap::from([(
+            1,
+            WeaponLevel {
+                base_attribute_growth: 0.0,
+                advanced_attribute_factor: 1.0,
+            },
+        )]),
+        promotion_curves: BTreeMap::from([(
+            0,
+            WeaponPromotion {
+                base_attribute_growth: 0.0,
+                advanced_attribute_growth: 0.0,
+            },
+        )]),
+        refinements: BTreeMap::from([(
+            1,
+            TextEffect {
+                name: "精 1".into(),
+                description: SourceText {
+                    text: String::new(),
+                    source_text_hash: String::new(),
+                },
+            },
+        )]),
+    });
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(11),
+        name: "测试套装".into(),
+        two_piece: SourceText {
+            text: String::new(),
+            source_text_hash: String::new(),
+        },
+        four_piece: SourceText {
+            text: String::new(),
+            source_text_hash: String::new(),
+        },
+    });
+    let make_disc = |stat, value| DiscPiece {
+        set: EntityId(11),
+        rank: 5,
+        level: 15,
+        main_stat: DiscStat { stat, value },
+        sub_stats: Vec::new(),
+    };
+    input.team.first.engine = Some(WEngineInput {
+        engine: EntityId(9001),
+        level: 1,
+        promotion: 0,
+        refinement: 1,
+    });
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: [
+            Some(make_disc(PreCombatAttackPercent, 0.30)),
+            Some(make_disc(PreCombatHpPercent, 0.30)),
+            None,
+            None,
+            None,
+            None,
+        ],
+    }));
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let stats = panel::pre_combat(&party, &panel::Deltas::default()).agents[0].unwrap();
+    // Engine base 713.76 floors to 713 before adding to 929.7586 -> white 1642, green floor(1642.7586*0.30)=492.
+    assert_eq!(stats[PreCombatAttack], 2134.0);
+    // Agent HP 7673.7042 -> white 7673, green floor(7673.7042*0.30)=2302.
+    assert_eq!(stats[PreCombatHp], 9975.0);
+    assert_eq!(stats[PreCombatDefense], 612.0);
+
+    // IEEE-754 representation drift: 100.0 * 0.29 == 28.999999999999996 must remain 29.
+    catalog.agents[0].base_stats[PreCombatAttack] = 100.0;
+    input.team.first.engine = None;
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: [
+            Some(make_disc(PreCombatAttackPercent, 0.29)),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+    }));
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let stats = panel::pre_combat(&party, &panel::Deltas::default()).agents[0].unwrap();
+    assert_eq!(stats[PreCombatAttack], 129.0);
+    Ok(())
+}
+
+#[test]
+fn turbulence_inherits_anomaly_crit_while_disorder_does_not() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    add(
+        &mut input,
+        First,
+        effect(
+            "allow",
+            EffectPayload::PipelineRule(PipelineRule::AllowAnomalyCrit),
+            TargetScope::Team,
+        ),
+    );
+    add(
+        &mut input,
+        First,
+        stat("rate", CombatDirectAnomalyCritRate, 1.0, TargetScope::Team),
+    );
+    add(
+        &mut input,
+        First,
+        stat(
+            "damage",
+            CombatDirectAnomalyCritDamage,
+            0.5,
+            TargetScope::Team,
+        ),
+    );
+    input.custom_skills.push(skill(
+        2,
+        DamageType::Turbulence,
+        Element::Fire,
+        DamageSegment {
+            multiplier: 1.0,
+            time_compensation: Some(TimeCompensation {
+                interval_seconds: 1.0,
+                per_interval: 0.5,
+            }),
+            ..Default::default()
+        },
+    ));
+    input.custom_skills.push(skill(
+        3,
+        DamageType::Disorder,
+        Element::Fire,
+        DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        },
+    ));
+    let hit = &mut input.combo.hits[0];
+    hit.skill = EntityId(2);
+    hit.attribution.anomaly_provider = Some(First);
+    hit.attribution.anomaly_trigger = Some(Second);
+    hit.context.remaining_seconds = Some(4.0);
+    let turbulence = engine.evaluate_combo(&input)?;
+    close(turbulence.hits[0].segments[0].zones.crit.expected(), 1.5);
+
+    input.combo.hits[0].skill = EntityId(3);
+    let disorder = engine.evaluate_combo(&input)?;
+    close(disorder.hits[0].segments[0].zones.crit.expected(), 1.0);
+    Ok(())
+}
+
+#[test]
+fn solo_lumen_uses_neutral_resistance_and_still_applies_penetration() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Lumen, Element::Fire);
+    input.team.second = None;
+    input.combo.hits[0].attribution.anomaly_provider = None;
+    input.combo.hits[0].attribution.anomaly_trigger = None;
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        level: 1,
+        hp: 2000.0,
+        weakness: vec![Element::Ether, Element::Ice],
+        ..enemy()
+    });
+    add(
+        &mut input,
+        First,
+        stat(
+            "lumen_pen",
+            CombatDirectResistancePenetration,
+            0.5,
+            TargetScope::SelfOnly,
+        ),
+    );
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    close(trace.hits[0].segments[0].zones.resistance, 1.5);
     Ok(())
 }

@@ -1362,8 +1362,7 @@ fn resolve_snapshot<'a>(
                 phase(&candidates[index].entry.effect.payload) == wanted
             })
         };
-        let baseline =
-            panel::pre_combat_adjusted(party, &Deltas::default(), include_adjustment, None);
+        let baseline = panel::pre_combat_adjusted(party, &Deltas::default(), include_adjustment);
         let mut ctx = Contexts {
             party,
             event,
@@ -1372,15 +1371,14 @@ fn resolve_snapshot<'a>(
             combat: &baseline,
             toggles: &toggles,
         };
-        let (mut pre_deltas, _, mut active) =
+        let (pre_deltas, _, mut active) =
             compute(in_phase(Phase::PreDirect), &candidates, &ctx, registry)?;
         let pre_before_conversion =
-            panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment, None);
+            panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment);
         ctx.pre = &pre_before_conversion;
         ctx.combat = &pre_before_conversion;
         let (conversion, _, applied) =
             compute(in_phase(Phase::PreConvert), &candidates, &ctx, registry)?;
-        panel::add_deltas(&mut pre_deltas, &conversion);
         active.extend(applied);
 
         let (mut measured, _, _) =
@@ -1395,8 +1393,12 @@ fn resolve_snapshot<'a>(
         } else {
             None
         };
-        let pre_combat =
-            panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment, panel_delta);
+        let pre_combat = panel::apply_pre_combat_conversion(
+            party,
+            &pre_before_conversion,
+            &conversion,
+            panel_delta,
+        );
         ctx.pre = &pre_combat;
         ctx.combat = &pre_combat;
         let direct = in_phase(Phase::CombatDirect);

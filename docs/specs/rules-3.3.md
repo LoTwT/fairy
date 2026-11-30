@@ -161,7 +161,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 耀变含多份虚曜时，`radiance_samples` 按输入顺序记录每份样本实际使用的面板及效果。样本关联 `segments` 中左闭右开的段索引。顶层记录招式本身的触发上下文。
 
-`verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整期望伤害、期望显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。`expected.noncritical_displayed_damage` 独立核对未暴击跳字，要求整数精确匹配。安比首段普攻的手填和装备两组样本记录同一笔 P0 跳字，期望伤害来自解析复算。
+`verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整期望伤害、期望显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。`expected.noncritical_displayed_damage` 独立核对未暴击跳字，要求整数精确匹配。安比首段普攻（`p0-direct-3.3.json`）与蕾米埃尔垂虹耀变（`p0-radiance-3.3.json`）记录游戏内 P0 跳字，期望伤害来自解析复算。
 
 音擎白值与核心技乘算基数的 P0 样本位于 `data/golden/panel/`，由真实快照集成测试核对。面板精度容差见[公式规范](formulas-3.3.md#数值与结算单位)。
 

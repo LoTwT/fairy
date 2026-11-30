@@ -131,7 +131,7 @@
       }
     },
     "expected": {
-      "damage": 233.58652822916665,
+      "damage": 233.24729166666668,
       "displayed_damage": 233.7,
       "noncritical_displayed_damage": 228,
       "tolerance": 1e-8

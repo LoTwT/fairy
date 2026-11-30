@@ -14,13 +14,13 @@
   {
     "version": "3.3",
     "evidence": "verified_in_game",
-    "reference": "玩家实测。60 级、核心技 F、2 影画仪玄，无音擎，空盘与仅穿 6 号位生命值盘（无固定生命）。保留浮点复算，容许至 1.1 点精度差。",
+    "reference": "玩家实测。60 级、核心技 F、2 影画仪玄，无音擎，空盘与仅穿 6 号位生命值盘（无固定生命）。白值与绿值分别向下取整后 0 误差复算。",
     "agent": 1371,
     "mindscape": 2,
     "stat": "pre_combat_hp",
     "disc_stat": { "stat": "pre_combat_hp_percent", "value": 0.30 },
     "observed": [8373, 10885],
-    "tolerance": 1.1
+    "tolerance": 0
   },
   {
     "version": "3.3",
@@ -31,6 +31,55 @@
     "stat": "pre_combat_anomaly_mastery",
     "disc_stat": { "stat": "pre_combat_anomaly_mastery_percent", "value": 0.30 },
     "observed": [144, 187],
+    "tolerance": 0
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、2 影画零号·安比，无音擎，空盘（白值 929）与仅穿 6 号位 +30% 攻击力盘（绿值 278、总值 1207，无攻击副词条）。",
+    "agent": 1381,
+    "mindscape": 2,
+    "stat": "pre_combat_attack",
+    "disc_stat": { "stat": "pre_combat_attack_percent", "value": 0.30 },
+    "observed": [929, 1207],
+    "tolerance": 0
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、2 影画零号·安比装备 60 级牺牲洁纯（14138），空盘（白值 1642）与仅穿 6 号位 +30% 攻击力盘（绿值 492、总值 2134）。证明音擎白值在百分比乘算前向下取整。",
+    "agent": 1381,
+    "mindscape": 2,
+    "engine": {
+      "engine": 14138,
+      "level": 60,
+      "promotion": 5,
+      "refinement": 1
+    },
+    "stat": "pre_combat_attack",
+    "disc_stat": { "stat": "pre_combat_attack_percent", "value": 0.30 },
+    "observed": [1642, 2134],
+    "tolerance": 0
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、2 影画零号·安比，无音擎，空盘（白值 7673）与仅穿 6 号位 +30% 生命值盘（绿值 2302、总值 9975，无生命副词条）。",
+    "agent": 1381,
+    "mindscape": 2,
+    "stat": "pre_combat_hp",
+    "disc_stat": { "stat": "pre_combat_hp_percent", "value": 0.30 },
+    "observed": [7673, 9975],
+    "tolerance": 0
+  },
+  {
+    "version": "3.3",
+    "evidence": "verified_in_game",
+    "reference": "玩家实测。60 级、核心技 F、2 影画零号·安比，无音擎、空盘防御力 612。",
+    "agent": 1381,
+    "mindscape": 2,
+    "stat": "pre_combat_defense",
+    "observed": [612],
     "tolerance": 0
   }
 ]

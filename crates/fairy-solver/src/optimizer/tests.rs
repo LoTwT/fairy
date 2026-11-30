@@ -353,3 +353,39 @@ fn dominance_respects_id_ties_and_stat_gated_penalties() -> Result<()> {
     assert_eq!(conditional.results, optimize(&engine, &request)?.results);
     Ok(())
 }
+
+#[test]
+fn upper_bound_matches_floor_panel_stat_epsilon_without_false_pruning() -> Result<()> {
+    let (mut catalog, rules, mut request) = fixture();
+    let registry = CustomRuleRegistry::standard();
+    catalog.agents[0].base_stats[PreCombatAttack] = 500.0_f64.next_down();
+    request.inventory = (1..=6)
+        .map(|slot| {
+            if slot == 1 {
+                disc(slot, 1, "pct", PreCombatAttackPercent, 0.03)
+            } else {
+                disc(slot, 1, "zero", PreCombatAttack, 0.0)
+            }
+        })
+        .collect();
+    request.constraints = OptimizerConstraints {
+        stat_minimums: vec![StatMinimum {
+            stat: PreCombatAttack,
+            stage: StatConstraintStage::PreCombat,
+            minimum: 515.0,
+        }],
+        ..Default::default()
+    };
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    request.enable_pruning = true;
+    let pruned = optimize(&engine, &request)?;
+    request.enable_pruning = false;
+    let exhaustive = optimize(&engine, &request)?;
+    assert_eq!(pruned.results.len(), 1);
+    assert_eq!(pruned.results, exhaustive.results);
+    Ok(())
+}

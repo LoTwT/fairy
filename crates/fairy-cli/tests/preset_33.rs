@@ -390,7 +390,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
     let lumen_with_fire = preset::build_calculation_input(
         &engine,
         &PresetRequest {
-            first: lumen,
+            first: lumen.clone(),
             second: Some(fire_teammate),
             third: None,
             bangboo: None,
@@ -408,6 +408,31 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
         }
         other => panic!("应生成自定义弱点首领，实际 {other:?}"),
     }
+
+    // Solo Lumen vs catalog Ether-weak enemy (Dullahan) stays 0% neutral without Ether override.
+    let solo_lumen_dullahan = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: lumen,
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            enemy: Some("30000:11154".to_owned()),
+            field: None,
+            target_stunned: Some(false),
+        },
+    )?;
+    assert!(
+        solo_lumen_dullahan
+            .input
+            .combo
+            .hits
+            .iter()
+            .all(|hit| hit.context.resistance_element.is_none())
+    );
+    let solo_trace = engine.evaluate_combo(&solo_lumen_dullahan.input)?;
+    assert!((solo_trace.hits[0].segments[0].zones.resistance - 1.0).abs() < 1e-12);
 
     // O2 regression: middle-dot variant in --agent-name resolves cleanly
     let dot_md = String::from_utf8(run(offline()

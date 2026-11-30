@@ -1971,7 +1971,7 @@
       "effect": {
         "id": "remiel.m1.penetration",
         "source_text_hash": "d494e8258c49dcc8f63ff7e524a6d31e7e77cbccca696a20bd5e4c765d60bcab",
-        "evidence": "consensus",
+        "evidence": "verified_in_game",
         "ignored_clauses": ["入场三份特殊虚曜及花羽轮舞回复喧响由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
@@ -2007,8 +2007,8 @@
       "effect": {
         "id": "remiel.m2.alteration",
         "source_text_hash": "deeee29575f8a5f4097ac2914266b7eb9ca336f4baf7a706a9d36afbda118591",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["对照采用异化系数加20个百分点；相变时流增加施加流明积蓄点频率的流程待录入。"],
+        "evidence": "verified_in_game",
+        "ignored_clauses": ["P0 已实测异化系数加20个百分点；相变时流增加施加流明积蓄点频率的流程待录入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "damage_type_is", "value": "radiance"},
@@ -2043,12 +2043,12 @@
       "effect": {
         "id": "remiel.m4.radiance_multiplier",
         "source_text_hash": "9119afafd9a58e7a0b23ce36d4b0eb214c6833b9c7979d52ee32c1576f1c95f2",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按原文在耀变倍率区加12个百分点；入场虚曜首次清空后的补充由组合输入。"],
+        "evidence": "verified_in_game",
+        "ignored_clauses": ["P0 已实测作用于独立特殊乘区×1.12；入场虚曜首次清空后的补充由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "damage_type_is", "value": "radiance"},
-        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_radiance_multiplier", "amount": {"fixed": 0.12}}}
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_special_multiplier_correction", "amount": {"fixed": 0.12}}}
       },
       "unlock": {"mindscape_min": 4}
     },
@@ -2410,11 +2410,11 @@
       "effect": {
         "id": "pheony.core.crit",
         "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
-        "evidence": "needs_verify",
+        "evidence": "verified_in_game",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "pipeline_rule", "value": "allow_anomaly_crit"}
       }
     },
@@ -2431,7 +2431,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_rate", "amount": {"fixed": 0.3}}}
       }
     },
@@ -2448,7 +2448,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "pre_combat", "to": "combat_direct_anomaly_crit_rate", "threshold": 155, "ratio": 0.007, "absolute_cap": 0.7}}
       }
     },
@@ -2465,7 +2465,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.125}}}
       },
       "unlock": {"core_min": 0, "core_max": 0}
@@ -2483,7 +2483,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.146}}}
       },
       "unlock": {"core_min": 1, "core_max": 1}
@@ -2501,7 +2501,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.167}}}
       },
       "unlock": {"core_min": 2, "core_max": 2}
@@ -2519,7 +2519,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.188}}}
       },
       "unlock": {"core_min": 3, "core_max": 3}
@@ -2537,7 +2537,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.208}}}
       },
       "unlock": {"core_min": 4, "core_max": 4}
@@ -2555,7 +2555,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.229}}}
       },
       "unlock": {"core_min": 5, "core_max": 5}
@@ -2573,7 +2573,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.25}}}
       },
       "unlock": {"core_min": 6, "core_max": 6}
@@ -2591,7 +2591,7 @@
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "坎卜斯黑枝"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "坎卜斯黑枝"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.15}}}
       }
     },
@@ -2608,7 +2608,7 @@
         "ignored_clauses": ["入场升变和燃烧攻击的燔焰获取效率提升15%留作战斗资源记录。"],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
-        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}]}]},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
         "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.25}}}
       },
       "unlock": {"mindscape_min": 1}

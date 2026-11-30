@@ -461,14 +461,16 @@ fn check_remiel(engine: &Engine<'_>) -> Result<()> {
         6600.0,
     );
     damage(&mut input, Radiance, Lumen);
-    for (level, multiplier) in [0.10, 0.12, 0.14, 0.15, 0.16, 0.18, 0.20]
+    input.custom_skills[0].segments[0].multiplier = 2.0;
+    for (level, correction) in [0.10, 0.12, 0.14, 0.15, 0.16, 0.18, 0.20]
         .into_iter()
         .enumerate()
     {
         input.team.first.training.core_level = level as u8;
         let trace = evaluate(engine, &input)?;
         close(trace.segments[0].zones.alteration, 1.12);
-        close(trace.segments[0].zones.multiplier, 1.0 + multiplier);
+        close(trace.segments[0].zones.multiplier, 2.0 * (1.0 + correction));
+        close(trace.segments[0].zones.special, 1.0);
         close(trace.segments[0].zones.special_level, 2.5);
     }
     input.team.first.training.mindscape = 1;
@@ -482,14 +484,14 @@ fn check_remiel(engine: &Engine<'_>) -> Result<()> {
     close(trace.segments[0].zones.defense, 1.0 / 1.85);
     close(trace.segments[0].zones.anomaly_bonus, 1.1);
     damage(&mut input, Radiance, Lumen);
+    input.custom_skills[0].segments[0].multiplier = 2.0;
     input.combo.hits[0].attribution.anomaly_provider = Some(First);
     input.combo.hits[0].attribution.anomaly_trigger = Some(First);
-    for (mindscape, multiplier) in [(3, 1.2), (4, 1.32), (5, 1.32)] {
+    for (mindscape, special) in [(3, 1.0), (4, 1.12), (5, 1.12)] {
         input.team.first.training.mindscape = mindscape;
-        close(
-            evaluate(engine, &input)?.segments[0].zones.multiplier,
-            multiplier,
-        );
+        let trace = evaluate(engine, &input)?;
+        close(trace.segments[0].zones.multiplier, 2.4);
+        close(trace.segments[0].zones.special, special);
     }
     input.custom_skills.clear();
     let entry = &mut input.combo.hits[0];
@@ -580,6 +582,31 @@ fn check_pheony(engine: &Engine<'_>) -> Result<()> {
     let trace = evaluate(engine, &input)?;
     close(trace.segments[0].zones.defense, 0.5);
     close(trace.segments[0].zones.resistance, 1.0);
+
+    // P0 verified: Charred crit applies to Turbulence (and Wind Corrosion), not Disorder.
+    let mut turbulence = calc(1641, 1621);
+    turbulence.team.first.training.core_level = 6;
+    turbulence.team.first.training.mindscape = 1;
+    set_stat(&mut turbulence, PreCombatAnomalyMastery, 255.0);
+    control(&mut turbulence, "first/pheony.core.charred", true, None);
+    damage(&mut turbulence, Turbulence, Fire);
+    turbulence.custom_skills[0].segments[0].time_compensation = Some(TimeCompensation {
+        interval_seconds: 1.0,
+        per_interval: 0.5,
+    });
+    turbulence.combo.hits[0].context.remaining_seconds = Some(4.0);
+    turbulence.combo.hits[0].attribution.anomaly_provider = Some(First);
+    turbulence.combo.hits[0].attribution.anomaly_trigger = Some(Second);
+    let trace = evaluate(engine, &turbulence)?;
+    close(trace.segments[0].zones.crit.expected(), 1.5);
+    turbulence.team.third = Some(agent(1541));
+    let trace = evaluate(engine, &turbulence)?;
+    close(trace.segments[0].zones.crit.expected(), 1.65);
+
+    damage(&mut turbulence, Disorder, Fire);
+    turbulence.custom_skills[0].segments[0].time_compensation = None;
+    let trace = evaluate(engine, &turbulence)?;
+    close(trace.segments[0].zones.crit.expected(), 1.0);
     Ok(())
 }
 

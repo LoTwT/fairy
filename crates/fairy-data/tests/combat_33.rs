@@ -14,7 +14,11 @@ fn workspace() -> PathBuf {
 
 fn actual_cases(root: &Path) -> Result<Vec<GoldenCase>> {
     let mut cases = Vec::new();
-    for name in ["static-3.3.json", "p0-direct-3.3.json"] {
+    for name in [
+        "static-3.3.json",
+        "p0-direct-3.3.json",
+        "p0-radiance-3.3.json",
+    ] {
         let entries: Vec<GoldenCase> =
             serde_json::from_slice(&fs::read(root.join("data/golden").join(name))?)?;
         cases.extend(entries);
@@ -60,13 +64,13 @@ fn check_weapon_base(
     let unarmed = base(&team)?;
     team.first.engine = Some(case.engine);
     let contribution = base(&team)? - unarmed;
-    check_close(contribution, case.reconstructed_base_attack);
-    assert_eq!(contribution.round(), case.observed_base_attack);
+    check_close(contribution, case.reconstructed_base_attack.floor());
+    check_close(contribution, case.observed_base_attack);
 
     let weapon = team.first.engine.as_mut().unwrap();
     weapon.level = 1;
     weapon.promotion = 0;
-    check_close(base(&team)? - unarmed, 53.2128);
+    check_close(base(&team)? - unarmed, 53.0);
     Ok(())
 }
 
@@ -77,9 +81,12 @@ struct GoldenCoreBase {
     reference: String,
     agent: EntityId,
     mindscape: u8,
+    #[serde(default)]
+    engine: Option<WEngineInput>,
     stat: StatKey,
-    disc_stat: DiscStat,
-    observed: [f64; 2],
+    #[serde(default)]
+    disc_stat: Option<DiscStat>,
+    observed: Vec<f64>,
     #[serde(default)]
     compare_floor: bool,
     tolerance: f64,
@@ -93,14 +100,21 @@ fn check_core_base(root: &Path, catalog: &NormalizedCatalog, enemy: &EnemySpec) 
         assert_eq!(case.version, catalog.version);
         assert_eq!(case.evidence, EvidenceLevel::VerifiedInGame);
         assert!(!case.reference.is_empty());
-        let disc = DiscPiece {
-            // One piece supplies its main stat without activating any set bonus.
-            set: EntityId(31000),
-            level: 15,
-            rank: 5,
-            main_stat: case.disc_stat,
-            sub_stats: Vec::new(),
+        let discs: Vec<Option<DiscPiece>> = match case.disc_stat {
+            Some(main_stat) => vec![
+                None,
+                Some(DiscPiece {
+                    // One piece supplies its main stat without activating any set bonus.
+                    set: EntityId(31000),
+                    level: 15,
+                    rank: 5,
+                    main_stat,
+                    sub_stats: Vec::new(),
+                }),
+            ],
+            None => vec![None],
         };
+        assert_eq!(discs.len(), case.observed.len());
         let mut team = TeamInput {
             first: AgentBuildInput {
                 agent: case.agent,
@@ -112,7 +126,7 @@ fn check_core_base(root: &Path, catalog: &NormalizedCatalog, enemy: &EnemySpec) 
                     potential: 0,
                     skill_levels: Default::default(),
                 },
-                engine: None,
+                engine: case.engine,
                 build: AgentBuild::Disc(Box::new(DiscBuildInput {
                     discs: Default::default(),
                 })),
@@ -121,7 +135,7 @@ fn check_core_base(root: &Path, catalog: &NormalizedCatalog, enemy: &EnemySpec) 
             third: None,
             bangboo: None,
         };
-        for (disc, observed) in [None, Some(disc)].into_iter().zip(case.observed) {
+        for (disc, observed) in discs.into_iter().zip(case.observed) {
             let AgentBuild::Disc(build) = &mut team.first.build else {
                 unreachable!()
             };
@@ -432,7 +446,7 @@ fn real_snapshot_combat_gates_and_static_paths() -> Result<()> {
     let panels = &defense_weapon.hits[0].panels;
     check_close(
         panels.base.agents[0].unwrap()[PreCombatDefense],
-        base[PreCombatDefense] + 21.9792,
+        base[PreCombatDefense] + 21.0,
     );
     check_close(
         panels.base.agents[0].unwrap()[PreCombatAttack],

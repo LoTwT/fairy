@@ -1051,8 +1051,8 @@
   {
     "name": "蕾米埃尔本人耀变与单次异化",
     "version": "3.3",
-    "evidence": "provisional",
-    "reference": "docs/specs/formulas-3.3.md 本人特殊等级区 1.025，技能倍率 1.05 + 0.1，异化 1.02。",
+    "evidence": "consensus",
+    "reference": "docs/specs/formulas-3.3.md 本人特殊等级区 1.025，技能倍率 1.05 × (1 + 0.1)，异化 1.02。",
     "input": {
       "team": {
         "first": {
@@ -1141,8 +1141,8 @@
       }
     },
     "expected": {
-      "damage": 1202.325,
-      "displayed_damage": 1203,
+      "damage": 1207.5525,
+      "displayed_damage": 1208,
       "tolerance": 1e-08
     }
   },

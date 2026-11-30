@@ -396,18 +396,21 @@ impl UpperBound {
         };
         // Slot order and within-stat addition order match the panel accumulator.
         // Missing terms are zero. Extra terms and the paired white value are nonnegative.
-        let base = self.basis.white
-            + bound(
-                self.minimum.stat.panel_key(),
-                self.basis.flat,
-                &self.flat_suffix,
-            );
-        let upper = match self.basis.percent {
-            Some((stat, initial)) => {
-                base + self.basis.white * bound(stat, initial, &self.percent_suffix)
-            }
-            None => base,
+        let flat = bound(
+            self.minimum.stat.panel_key(),
+            self.basis.flat,
+            &self.flat_suffix,
+        );
+        let percent = match self.basis.percent {
+            Some((stat, initial)) => bound(stat, initial, &self.percent_suffix),
+            None => 0.0,
         };
+        let upper = fairy_formula::panel::pre_combat_disc_stat_upper_bound(
+            self.minimum.stat,
+            self.basis.white,
+            flat,
+            percent,
+        );
         upper < self.minimum.minimum
     }
 }

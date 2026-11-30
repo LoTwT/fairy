@@ -381,11 +381,10 @@ pub fn build_calculation_input(
         bangboo: request.bangboo.clone(),
     };
     let teammate_res_element = first_non_lumen_teammate_element(engine.catalog, &team);
-    let solo_lumen = agent.element == Element::Lumen && teammate_res_element.is_none();
     let effective_res_element = if agent.element == Element::Lumen {
         teammate_res_element
             .map(Element::damage_bonus_and_resistance_element)
-            .unwrap_or(Element::Ether)
+            .unwrap_or(Element::Lumen)
     } else {
         agent.element.damage_bonus_and_resistance_element()
     };
@@ -396,10 +395,6 @@ pub fn build_calculation_input(
             |(skill_id, repetitions, default_stunned)| -> Result<ComboEntry> {
                 let reps = NonZeroU32::new(repetitions)
                     .with_context(|| format!("排轴技能 {} 次数必须大于 0", skill_id.0))?;
-                let mut context = HitContext::default();
-                if solo_lumen {
-                    context.resistance_element = Some(Element::Ether);
-                }
                 Ok(ComboEntry {
                     skill: skill_id,
                     repetitions: reps,
@@ -411,7 +406,7 @@ pub fn build_calculation_input(
                     },
                     include_delayed_damage: true,
                     include_secondary_damage: true,
-                    context,
+                    context: HitContext::default(),
                 })
             },
         )

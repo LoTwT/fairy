@@ -62,9 +62,9 @@
       "effect": {
         "id": "remiel.radiance.self",
         "source_text_hash": "cfed538343a27d76793be5672bd985c0969313a4ab2fc92c0d8e0d999e1be002",
-        "evidence": "needs_verify",
+        "evidence": "verified_in_game",
         "ignored_clauses": [
-          "本人特殊等级区采用 ZZZ-HP 对照基线。"
+          "本人 60 级特殊等级区已由 P0 耀变实测确认。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -99,7 +99,7 @@
       "effect": {
         "id": "remiel.alteration",
         "source_text_hash": "cfed538343a27d76793be5672bd985c0969313a4ab2fc92c0d8e0d999e1be002",
-        "evidence": "needs_verify",
+        "evidence": "verified_in_game",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -193,7 +193,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c0",
         "source_text_hash": "cfed538343a27d76793be5672bd985c0969313a4ab2fc92c0d8e0d999e1be002",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -209,7 +209,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.001
           }
@@ -239,7 +239,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c1",
         "source_text_hash": "b5c70631e0fd0af999c6cce28022530c847a040bda916d837ffe2e4c93f356ef",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -255,7 +255,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.0012
           }
@@ -285,7 +285,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c2",
         "source_text_hash": "32d374b26d3de14114a88e2efd2ac6591a3a0e08001ed03f1b2b899dcfab099e",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -301,7 +301,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.0014
           }
@@ -331,7 +331,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c3",
         "source_text_hash": "53343edcafa6d53ee1128320764b58ab623bffeef552042b5609da2b6cf5fc0d",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -347,7 +347,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.0015
           }
@@ -377,7 +377,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c4",
         "source_text_hash": "1e237701fc4b9794b4d2e939f6c956ad576ef7df9eb2c2c70ef8c76c317f13df",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -393,7 +393,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.0016
           }
@@ -423,7 +423,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c5",
         "source_text_hash": "8ca2620e34366f9dff146dd2a3b9815fa17f33c65546f0f90e6021eab22a2c34",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -439,7 +439,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.0018
           }
@@ -469,7 +469,7 @@
       "effect": {
         "id": "remiel.radiance.proficiency.c6",
         "source_text_hash": "85d8da8238226e50ff5142401f640533d51c668e302b4e4c5373a2b96cbdafb7",
-        "evidence": "needs_verify",
+        "evidence": "verified_in_game",
         "ignored_clauses": [],
         "target_scope": "self",
         "stacking": {
@@ -485,7 +485,7 @@
             "from_owner": "source",
             "from": "pre_combat_anomaly_proficiency",
             "from_stage": "combat_before_conversion",
-            "to": "combat_direct_radiance_multiplier",
+            "to": "combat_direct_radiance_multiplier_correction",
             "threshold": 0,
             "ratio": 0.002
           }
@@ -545,9 +545,9 @@
         "pointer": "/skill/basic/description/6/param/3/desc"
       },
       "source_text_hash": "7bfcf9321d2a7298a33a3243511338e52f74c31dffa72e9ffed6f3541e9efcba",
-      "evidence": "needs_verify",
+      "evidence": "verified_in_game",
       "ignored_clauses": [
-        "CAL 模板按等级 1 时 105% 解读。虚曜直接由输入提供。"
+        "CAL 模板按等级 1 时 105%、16 级 180% 已由 P0 实测确认。虚曜直接由输入提供。"
       ],
       "coefficient_pointers": [],
       "skill": {
