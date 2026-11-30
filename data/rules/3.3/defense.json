@@ -7960,7 +7960,9 @@
         "id": "zhao.cohesion",
         "source_text_hash": "404860b6ee54bee8499bb5650bda430a959728fb548458b32028af419cb22d52",
         "evidence": "needs_verify",
-        "ignored_clauses": [],
+        "ignored_clauses": [
+          "Fairy 与 zzz_calculator 按 floor((x-15000)/400) 整档换算，ZZZ-HP 按连续比率换算，待 P0 实测。"
+        ],
         "target_scope": "team",
         "stacking": {
           "kind": "independent"

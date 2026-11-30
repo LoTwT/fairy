@@ -1219,7 +1219,7 @@
         "source_text_hash": "e6b4fe371b6d1d8edf22994f2ba43482152769ac0ca098e75eb4c45d2047c845",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "暂以转模前局内精通连续结算。余烬附伤、燃点及触发间隔留给招式与战斗流程。"
+          "ZZZ-HP 按局内精通连续结算，zzz_calculator 按 floor(x/10) 整档，待 P0 实测。余烬附伤、燃点及触发间隔留给招式与战斗流程。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2211,7 +2211,7 @@
         "source_text_hash": "db533f039955a3eaa458b3a6d66ef5ae1a79d3891a40faea1c6d3720bb2da6e1",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2259,7 +2259,7 @@
         "source_text_hash": "db533f039955a3eaa458b3a6d66ef5ae1a79d3891a40faea1c6d3720bb2da6e1",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2307,7 +2307,7 @@
         "source_text_hash": "6838a70a7cc11ceef9039a5747bed17d35f42ee5729d49f3796694222a13a4c8",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2355,7 +2355,7 @@
         "source_text_hash": "6838a70a7cc11ceef9039a5747bed17d35f42ee5729d49f3796694222a13a4c8",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2403,7 +2403,7 @@
         "source_text_hash": "c8db2dba9b5c99d5b4244c1ee263ff3c28d21a6b50ff4ad3c45702a639a7e77f",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2451,7 +2451,7 @@
         "source_text_hash": "c8db2dba9b5c99d5b4244c1ee263ff3c28d21a6b50ff4ad3c45702a639a7e77f",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2499,7 +2499,7 @@
         "source_text_hash": "dbf65d443c8ff356e6ea7c6960bb29d4cdd78c47a49af4d9dbaf90f24826ba79",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2547,7 +2547,7 @@
         "source_text_hash": "dbf65d443c8ff356e6ea7c6960bb29d4cdd78c47a49af4d9dbaf90f24826ba79",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2595,7 +2595,7 @@
         "source_text_hash": "328fd69fe4b7d066d419f07eec1c6117da1df0ac6bbccda88ac477974df33d14",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -2643,7 +2643,7 @@
         "source_text_hash": "328fd69fe4b7d066d419f07eec1c6117da1df0ac6bbccda88ac477974df33d14",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "按本地对照连续转模，10 点回能显示单位对应 0.1/s；余烬间隔与取整留待实测。"
+          "ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.8)*10) 整档，待 P0 实测；余烬间隔与取整留待实测。"
         ],
         "target_scope": "self",
         "stacking": {

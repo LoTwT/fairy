@@ -678,9 +678,9 @@
       "effect": {
         "id": "nicole.ether",
         "source_text_hash": "6b445365b402d5e1f275d9470f17ec4194b013cf1eb600281b0aaf22727d69b7",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [
-          "临时减益持续期间由开关指定。增伤乘区按 NGA 口径。"
+          "临时减益持续期间由开关指定。增伤乘区已获 NGA、ZZZ-HP 与 zzz_calculator 三方一致确认。"
         ],
         "target_scope": "team",
         "stacking": {

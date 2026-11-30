@@ -22,7 +22,7 @@
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "七档文本同值。沿用既有连续转模，百分之一回能的取整待实测。"
+          "七档文本同值。ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.2)/0.01) 整档，待 P0 实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -66,7 +66,7 @@
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "七档文本同值。沿用既有连续转模，百分之一回能的取整待实测。"
+          "七档文本同值。ZZZ-HP 按初始回能连续转模，zzz_calculator 按 floor((x-1.2)/0.01) 整档，待 P0 实测。"
         ],
         "target_scope": "self",
         "stacking": {
@@ -144,9 +144,9 @@
       "effect": {
         "id": "velina.erosion_turbulence",
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [
-          "核心初始档按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测；其他档位见 anomalies_2x3x.json。"
+          "核心初始档与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区；其他档位见 anomalies_2x3x.json。"
         ],
         "target_scope": "self",
         "stacking": {

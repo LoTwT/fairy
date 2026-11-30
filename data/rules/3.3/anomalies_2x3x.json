@@ -171,7 +171,7 @@
         "id": "alice.additional.proficiency",
         "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
         "evidence": "needs_verify",
-        "ignored_clauses": ["转模读取局内转模前异常掌控；入场剑仪与紊乱回剑仪由战斗流程管理。"],
+        "ignored_clauses": ["转模读取局内转模前异常掌控；ZZZ-HP 连续换算，zzz_calculator 按 floor(max(floor(x)-140,0)*1.6) 双取整，待 P0 实测。入场剑仪与紊乱回剑仪由战斗流程管理。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]},
@@ -1481,8 +1481,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c1",
         "source_text_hash": "d725cd116bc9aac78543796ed935c1d473d790d3019ff34052c184c90bcb96ed",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1499,8 +1498,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c2",
         "source_text_hash": "e10866b5b49a3ed387050bb7207e71cfcf27c113c547d5fec7d7129ab1c22b21",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1517,8 +1515,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c3",
         "source_text_hash": "6f22832199fb4f06dd7ea4386f78dc57dadfa4eea07da0cfa76badd9f8606561",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1535,8 +1532,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c4",
         "source_text_hash": "07637ef07590ae1abdfd01676982fccaea0b7fcad0272483877be64afd5b821b",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1553,8 +1549,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c5",
         "source_text_hash": "b5eae0dfaddbf69d098e98e33efd6d9d6d4b0a6960c8f4499884b8e9012a8951",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1571,8 +1566,7 @@
       "effect": {
         "id": "velina.core.erosion_turbulence.c6",
         "source_text_hash": "8c1b2f9eab47fe1a0288a794c3dc79d74c35f1833e31608b6caac79cea29d82b",
-        "evidence": "needs_verify",
-        "ignored_clauses": ["按双 P1 共识（ZZZ-HP、zzz_calculator）计入乱流基础倍率加算区，待 P0 实测。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
         "target_scope": "self",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
@@ -1694,7 +1688,7 @@
         "id": "velina.m1.weathering_penetration",
         "source_text_hash": "4ef3989d1de059d19e5b437345e9280afc270f4c1564d270a432ccd4eb01e2d6",
         "evidence": "needs_verify",
-        "ignored_clauses": ["按原文仅对风化生效；ZZZ-HP 另覆盖风异放，待实测。"],
+        "ignored_clauses": ["按原文与 zzz_calculator 仅对风化生效；ZZZ-HP 另覆盖风异放，待 P0 实测。"],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]},
@@ -2427,7 +2421,7 @@
       "effect": {
         "id": "pheony.core.crit_rate",
         "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2444,8 +2438,7 @@
       "effect": {
         "id": "pheony.core.crit_conversion",
         "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
-        "evidence": "needs_verify",
-        "ignored_clauses": [],
+        "evidence": "consensus", "ignored_clauses": ["灼蚀异常暴击覆盖属性异常/异放/乱流且不覆盖紊乱已获 P0 确认；155 门槛与 0.7%/点与 zzz_calculator 一致，阈值边界待 P0 补测。"],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
         "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
@@ -2461,7 +2454,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c0",
         "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2479,7 +2472,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c1",
         "source_text_hash": "479b88937e80884b3712252dd91fd8bceb06dc137322fecfb06525199ca4a2cc",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2497,7 +2490,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c2",
         "source_text_hash": "42adaa4fcab1f49d55ca4df4403bf6ad13c641a0e216c5b3b6dba7cce92248e9",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2515,7 +2508,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c3",
         "source_text_hash": "3130ac79eea37da0e87baa6afc99b12f47868446749fa5f21affcd5349f0b67c",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2533,7 +2526,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c4",
         "source_text_hash": "d1e4caa1286fd7ccff8a3f586a85009b54e05657205c851ff0bf6a60e7c77d5b",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2551,7 +2544,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c5",
         "source_text_hash": "1746597d7b894cfe79de987a36b77008298237d9f290fe64297c38cdda93ddb6",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2569,7 +2562,7 @@
       "effect": {
         "id": "pheony.core.crit_damage.c6",
         "source_text_hash": "351097e442c8f5bc13d76e7c483d7e8f325b9d93f27b584d4ceeedd0ea03335b",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2587,7 +2580,7 @@
       "effect": {
         "id": "pheony.additional.crit_damage",
         "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": [],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
@@ -2604,7 +2597,7 @@
       "effect": {
         "id": "pheony.m1.crit_damage",
         "source_text_hash": "3f5300690b55f4180358398b1051ac666cf91e1d0d19475c83dc5d1787ec9163",
-        "evidence": "needs_verify",
+        "evidence": "consensus",
         "ignored_clauses": ["入场升变和燃烧攻击的燔焰获取效率提升15%留作战斗资源记录。"],
         "target_scope": "team",
         "stacking": {"kind": "independent"},
