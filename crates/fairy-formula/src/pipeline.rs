@@ -118,6 +118,12 @@ pub struct ToggleDelta {
     pub relative_damage_percent: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct PreCombatPanelSnapshot {
+    pub base: StatSheet,
+    pub pre_combat: StatSheet,
+}
+
 pub struct Engine<'a> {
     pub catalog: &'a NormalizedCatalog,
     pub rules: &'a RuleCatalog,
@@ -125,6 +131,68 @@ pub struct Engine<'a> {
 }
 
 impl Engine<'_> {
+    pub fn evaluate_pre_combat_panel(
+        &self,
+        build: &AgentBuildInput,
+    ) -> Result<PreCombatPanelSnapshot> {
+        ensure!(
+            self.catalog.version == self.rules.version,
+            "规则与数据版本不匹配"
+        );
+        let team = TeamInput {
+            first: build.clone(),
+            second: None,
+            third: None,
+            bangboo: None,
+        };
+        let enemy = EnemySpec::Custom(EnemyParameters {
+            level: 60,
+            hp: 1.0,
+            defense: 1.0,
+            weakness: Vec::new(),
+            damage_resistance: BTreeMap::new(),
+            anomaly_resistance: BTreeMap::new(),
+            daze_resistance: BTreeMap::new(),
+            anomaly_thresholds: BTreeMap::new(),
+            stun_threshold: 1.0,
+            stun_duration_seconds: 10.0,
+            damage_taken: 1.0,
+            direct_damage_taken: 0.0,
+            indirect_damage_taken: 0.0,
+            stunned_multiplier: 1.5,
+            unstunned_multiplier: 1.0,
+        });
+        let party = panel::prepare(&team, &enemy, self.catalog)?;
+        let groups = effects::expand(
+            &party,
+            None,
+            self.catalog,
+            self.rules,
+            &BuffControlOverride::default(),
+            self.registry,
+        )?;
+        let agent = party.agent(AgentSlot::First)?;
+        let skill = EntityId(0);
+        let event = Event {
+            skill: &skill,
+            attribution: HitAttribution {
+                owner: AgentSlot::First,
+                anomaly_provider: None,
+                anomaly_trigger: None,
+            },
+            damage_type: DamageType::RegularDirect,
+            element: agent.record.element,
+            tags: &[],
+            state_tags: &[],
+            target_stunned: false,
+            target_hp_ratio: None,
+        };
+        let resolution = effects::resolve(&party, &groups, event, self.registry, false)?;
+        let base = resolution.base.agents[0].context("单人局外面板缺少基础属性")?;
+        let pre_combat = resolution.pre_combat.agents[0].context("单人局外面板缺少计算结果")?;
+        Ok(PreCombatPanelSnapshot { base, pre_combat })
+    }
+
     pub fn evaluate_combo(&self, input: &CalculationInput) -> Result<TracePath> {
         self.compile(input)?.evaluate_combo()
     }

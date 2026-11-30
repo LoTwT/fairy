@@ -5,7 +5,7 @@ use fairy_formula::pipeline::FastPath;
 use fairy_schema::{AgentBuild, GoldenCase};
 use fairy_solver::{
     analysis::AnalysisReport,
-    import::{ImportResult, ImportedAgent},
+    import::{ImportResult, ImportedAgent, ReconciliationStatus},
     optimizer::{InventoryDisc, OptimizeReport},
 };
 use serde_json::{Value, json};
@@ -163,5 +163,260 @@ fn imports_showcase_and_optimizes_with_real_offline_33_bundle() -> Result<()> {
     assert_eq!(optimized.baseline, Some(optimized.results[0].totals));
     assert_eq!(analyzed.baseline, totals);
     assert_eq!(optimized.baseline, Some(totals));
+    Ok(())
+}
+
+#[test]
+fn imports_and_reconciles_sanitized_33_miyoushe_screenshot_drafts_offline() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !root.join("data/raw/nanoka/3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let temporary = tempfile::tempdir()?;
+    let bundle = temporary.path().join("bundle.json");
+    let draft_path = temporary.path().join("drafts.json");
+    let bad_draft_path = temporary.path().join("bad-draft.json");
+    let missing_root = temporary.path().join("missing");
+
+    run(cli(&root)
+        .args(["data", "bundle", "3.3", "-o"])
+        .arg(&bundle))?;
+
+    // Sanitized 3.3 Attack builds without any account PII.
+    let drafts = json!({
+        "format": "fairy-screenshot-draft",
+        "drafts": [
+            {
+                "source": "miyoushe",
+                "agent": {
+                    "name": "零号·安比", "level": 60, "mindscape": 2, "core": "07",
+                    "skills": { "basic": 12, "dodge": 12, "assist": 12, "special": 12, "chain": 12 }
+                },
+                "w_engine": { "name": "牺牲洁纯", "level": 60, "refinement": 1 },
+                "panel": {
+                    "生命值": { "total": 10446, "base": 7673, "bonus": 2773 },
+                    "攻击力": { "total": 2992, "base": 1642, "bonus": 1350 },
+                    "防御力": { "total": 826, "base": 612, "bonus": 214 },
+                    "冲击力": 93,
+                    "暴击率": "67.4%",
+                    "暴击伤害": "194.0%",
+                    "异常掌控": 94,
+                    "异常精通": 102,
+                    "穿透率": "32.0%",
+                    "能量自动回复": 1.20,
+                    "穿透值": 36,
+                    "电属性伤害加成": "0.0%"
+                },
+                "discs": [
+                    {
+                        "slot": 1, "set": "河豚电音[1]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "生命值", "value": "2200" },
+                        "sub_stats": [
+                            { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                            { "stat": "穿透值", "value": "9" },
+                            { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                            { "stat": "暴击率", "value": "2.4%" }
+                        ]
+                    },
+                    {
+                        "slot": 2, "set": "如影相随[2]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "攻击力", "value": "316" },
+                        "sub_stats": [
+                            { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                            { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                            { "stat": "穿透值", "value": "9" },
+                            { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 }
+                        ]
+                    },
+                    {
+                        "slot": 3, "set": "如影相随[3]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "防御力", "value": "184" },
+                        "sub_stats": [
+                            { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                            { "stat": "生命值", "value": "3%" },
+                            { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                            { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 }
+                        ]
+                    },
+                    {
+                        "slot": 4, "set": "如影相随[4]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "暴击率", "value": "24%" },
+                        "sub_stats": [
+                            { "stat": "防御力", "value": "30", "upgrade_count": 1 },
+                            { "stat": "生命值", "value": "112" },
+                            { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                            { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 }
+                        ]
+                    },
+                    {
+                        "slot": 5, "set": "如影相随[5]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "穿透率", "value": "24%" },
+                        "sub_stats": [
+                            { "stat": "暴击率", "value": "2.4%" },
+                            { "stat": "攻击力", "value": "3%" },
+                            { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                            { "stat": "穿透值", "value": "18", "upgrade_count": 1 }
+                        ]
+                    },
+                    {
+                        "slot": 6, "set": "河豚电音[6]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "攻击力", "value": "30%" },
+                        "sub_stats": [
+                            { "stat": "异常精通", "value": "9" },
+                            { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 },
+                            { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                            { "stat": "生命值", "value": "3%" }
+                        ]
+                    }
+                ]
+            },
+            {
+                "source": "miyoushe",
+                "agent": {
+                    "name": "叶瞬光", "level": 60, "mindscape": 2, "core": "07",
+                    "skills": { "basic": 12, "dodge": 11, "assist": 11, "special": 12, "chain": 12 }
+                },
+                "w_engine": { "name": "云霓孤光", "level": 60, "refinement": 1 },
+                "panel": {
+                    "生命值": { "total": 10558, "base": 7673, "bonus": 2885 },
+                    "攻击力": { "total": 3482, "base": 1681, "bonus": 1801 },
+                    "防御力": { "total": 848, "base": 606, "bonus": 242 },
+                    "冲击力": 83,
+                    "暴击率": "50.6%",
+                    "暴击伤害": "208.4%",
+                    "异常掌控": 94,
+                    "异常精通": 102,
+                    "穿透率": "0.0%",
+                    "能量自动回复": 1.20,
+                    "穿透值": 9,
+                    "物理伤害加成": "40.0%"
+                },
+                "discs": [
+                    {
+                        "slot": 1, "set": "沧浪行歌[1]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "生命值", "value": "2200" },
+                        "sub_stats": [
+                            { "stat": "生命值", "value": "3%" },
+                            { "stat": "攻击力", "value": "19" },
+                            { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                            { "stat": "攻击力", "value": "9%", "upgrade_count": 2 }
+                        ]
+                    },
+                    {
+                        "slot": 2, "set": "沧浪行歌[2]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "攻击力", "value": "316" },
+                        "sub_stats": [
+                            { "stat": "生命值", "value": "3%" },
+                            { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                            { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                            { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 }
+                        ]
+                    },
+                    {
+                        "slot": 3, "set": "沧浪行歌[3]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "防御力", "value": "184" },
+                        "sub_stats": [
+                            { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                            { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                            { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                            { "stat": "穿透值", "value": "9" }
+                        ]
+                    },
+                    {
+                        "slot": 4, "set": "静听嘉音[4]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "暴击伤害", "value": "48%" },
+                        "sub_stats": [
+                            { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                            { "stat": "攻击力", "value": "12%", "upgrade_count": 3 },
+                            { "stat": "防御力", "value": "9.6%", "upgrade_count": 1 },
+                            { "stat": "攻击力", "value": "19" }
+                        ]
+                    },
+                    {
+                        "slot": 5, "set": "静听嘉音[5]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "物理伤害加成", "value": "30%" },
+                        "sub_stats": [
+                            { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                            { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 },
+                            { "stat": "攻击力", "value": "19" },
+                            { "stat": "暴击率", "value": "9.6%", "upgrade_count": 3 }
+                        ]
+                    },
+                    {
+                        "slot": 6, "set": "沧浪行歌[6]", "rarity": "S", "level": 15,
+                        "main_stat": { "stat": "攻击力", "value": "30%" },
+                        "sub_stats": [
+                            { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 },
+                            { "stat": "生命值", "value": "224", "upgrade_count": 1 },
+                            { "stat": "异常精通", "value": "9" },
+                            { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 }
+                        ]
+                    }
+                ]
+            }
+        ]
+    });
+    fs::write(&draft_path, serde_json::to_vec(&drafts)?)?;
+
+    let imported: ImportResult = serde_json::from_slice(&run(cli(&root)
+        .arg("--cache-root")
+        .arg(&missing_root)
+        .arg("--rules-root")
+        .arg(&missing_root)
+        .args(["import", "--format", "screenshot-draft", "--bundle"])
+        .arg(&bundle)
+        .arg("--input")
+        .arg(&draft_path))?)?;
+
+    assert_eq!(imported.agents.len(), 2);
+    assert_eq!(imported.inventory.len(), 12);
+    assert_eq!(imported.reports.len(), 2);
+    for report in &imported.reports {
+        assert_eq!(
+            report.status,
+            ReconciliationStatus::Verified,
+            "{}: row_issues={:?}, panel_checks={:?}",
+            report.agent,
+            report.row_issues,
+            report
+                .panel_checks
+                .iter()
+                .filter(|c| !c.matched)
+                .collect::<Vec<_>>()
+        );
+        assert!(report.row_issues.is_empty());
+        assert!(report.panel_checks.iter().all(|check| check.matched));
+        assert!(report.review_items.iter().any(|item| item.contains("精炼")));
+    }
+    assert!(
+        imported.reports[0]
+            .review_items
+            .iter()
+            .any(|item| item.contains("潜能"))
+    );
+
+    // Mutate 1 roll of Crit Rate on slot 1 of the first build and verify detection.
+    let mut bad = drafts["drafts"][0].clone();
+    bad["discs"][0]["sub_stats"][3] =
+        json!({ "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 });
+    fs::write(&bad_draft_path, serde_json::to_vec(&bad)?)?;
+    let mismatch: ImportResult = serde_json::from_slice(&run(cli(&root)
+        .arg("--cache-root")
+        .arg(&missing_root)
+        .arg("--rules-root")
+        .arg(&missing_root)
+        .args(["import", "--format", "auto", "--bundle"])
+        .arg(&bundle)
+        .arg("--input")
+        .arg(&bad_draft_path))?)?;
+    assert_eq!(mismatch.reports[0].status, ReconciliationStatus::Mismatch);
+    assert!(mismatch.reports[0].panel_checks.iter().any(|check| {
+        !check.matched
+            && check
+                .hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains("1 档暴击率副词条"))
+    }));
     Ok(())
 }

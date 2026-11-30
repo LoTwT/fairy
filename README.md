@@ -51,7 +51,7 @@ cargo run -p fairy-cli -- data bundle 3.3 -o data/raw/bundle-3.3.json
 cargo run -p fairy-cli -- calc --bundle data/raw/bundle-3.3.json --input data/raw/zhuyuan.json
 ```
 
-导入 Enka.Network ZZZ 展柜、`zzz_calculator` 备份或通用驱动盘 JSON 后，`inventory.json` 可直接交给 `optimize --inventory`。支持格式、字段与 WASM 用法见[外部 JSON 导入](docs/specs/user-input.md#外部-json-导入)。
+导入 Enka.Network ZZZ 展柜、`zzz_calculator` 备份、通用驱动盘 JSON 或米游社截图草稿（`screenshot-draft`）后，`inventory.json` 可直接交给 `optimize --inventory`。支持格式、对账字段与 WASM 用法见[外部 JSON 导入](docs/specs/user-input.md#外部-json-导入)。
 
 ```sh
 cargo run -p fairy-cli -- import --input showcase.json --bundle data/raw/bundle-3.3.json --inventory-output inventory.json --agents-output agents.json

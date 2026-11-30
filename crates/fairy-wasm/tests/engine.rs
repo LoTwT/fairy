@@ -348,4 +348,30 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
             .unwrap_err()
             .contains("导入 JSON 解析失败")
     );
+
+    let draft = json!({
+        "format": "fairy-screenshot-draft",
+        "agent": {
+            "id": 1, "level": 1, "promotion": 0, "mindscape": 0, "core": "01",
+            "skills": { "basic": 1, "dodge": 1, "assist": 1, "special": 1, "chain": 1 }
+        },
+        "panel": { "生命值": 2200, "暴击率": "4.8%" },
+        "discs": [{
+            "slot": 1, "set": "测试盘", "rarity": "S", "level": 15,
+            "main_stat": { "stat": "生命值", "value": "2200" },
+            "sub_stats": [{ "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 }]
+        }]
+    });
+    let drafted: ImportResult = serde_json::from_str(
+        &engine
+            .import_json_rust(&draft.to_string(), "screenshot-draft")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(drafted.agents.len(), 1);
+    assert_eq!(drafted.reports.len(), 1);
+    assert_eq!(
+        drafted.reports[0].status,
+        fairy_solver::import::ReconciliationStatus::Verified
+    );
 }

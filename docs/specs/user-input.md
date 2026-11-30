@@ -14,13 +14,17 @@
 ## 外部 JSON 导入
 
 ```sh
-cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs] [--version 3.3] [--bundle <BUNDLE>] [--inventory-output <FILE>] [--agents-output <FILE>]
+cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|screenshot-draft] [--version 3.3] [--bundle <BUNDLE>] [--inventory-output <FILE>] [--agents-output <FILE>]
 ```
 
-默认 `auto` 识别展柜或背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录。省略两个输出参数时，stdout 返回包含 `agents`、`inventory` 和 `warnings` 的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
+默认 `auto` 识别展柜、截图草稿或背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录（导入 `screenshot-draft` 且未用 `--bundle` 时同步加载 `--rules-root` 以执行局外面板对账）。省略两个输出参数时，stdout 返回包含 `agents`、`inventory`、`warnings`（以及截图草稿模式下的 `reports`）的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
 
 - `enka` 接受 `PlayerInfo.ShowcaseDetail.AvatarList`，保留展柜中的角色养成和装备。驱动盘由原始套装及属性 ID 识别，百分比词条使用原始万分值，副词条按基础值和档数计算。无法识别的角色、音擎或驱动盘会跳过相应条目并报告提示。[Enka.Network ZZZ API](https://github.com/EnkaNetwork/API-docs/blob/master/docs/zzz/api.md)
 - `drive-discs` 接受 Fairy 原生 `InventoryDisc[]`、`zzz_calculator` v1 个人备份或驱动盘导出，以及数组、`{ "discs": [...] }`、`{ "driveDiscs": [...] }` 形式的通用备份。个人备份读取当前账号的驱动盘。驱动盘可用游戏套装 ID 或 3.3 中文套装名。非法盘件会报告行号和原因并终止导入。
+- `screenshot-draft` 接受从米游社战绩卡片等截图提取的单份对象、数组或 `{ "format": "fairy-screenshot-draft", "drafts": [...] }`。支持 3.3 中文代理人/音擎/套装名、米游社核心技编号（`"01"` 至 `"07"` 或 `"A"` 至 `"F"`，对应内部 `core_level` `0..=6`）、带 `%` 数值字符串区分同名百分比/固定词条、副词条可选 `upgrade_count`（`+1`/`+2`/`+3` 强化徽章）以及可选的顶部局外面板 `panel`（支持 `{ "total", "base", "bonus" }` 拆分）。
+  - **隐私脱敏**：草稿格式不定义也不保留 `uid`、`nickname` 等账号字段；若输入误带此类键，导入器会自动忽略并给出提示。
+  - **行级校验与面板交叉对账**：有驱动盘时逐行核对 S 级 15 级主词条与副词条档位步长/`+N` 徽章一致性；若同时提供 `panel` 并加载了规则引擎，会用 `Engine::evaluate_pre_combat_panel` 计算局外面板（含 2 件套与局外转模）做分属性容差对账，并在边界等级（10/20/30/40/50 级）自动反推唯一匹配的突破档位。因游戏对白值取整而 Fairy 保留浮点白值，生命/攻击/防御按倍率自适应容差（仍远小于单档副词条步长），暴击/暴伤/穿透率/属伤等采用严格容差，失配时输出 `reports[].panel_checks` 与单档/2 件套排查提示。
+  - **不可观测项与面板降级**：音擎精炼星标不影响局外面板、潜能不展示在卡片上，均在 `reports[].review_items` 与 `warnings` 显式提醒人工确认。若截图仅含面板而无驱动盘（`discs` 为空），会降级输出 `AgentBuild::Panel`（带可选 `equipped_set_counts`），可直接用于 `calc` 与 `analyze`。多模态读图流程见 [skills/miyoushe-screenshot/SKILL.md](../../skills/miyoushe-screenshot/SKILL.md)。
 
 通用行使用 `id`（可选）、`setId` 或 `setName`、`slot`、`rarity`、`level`、`mainStat`、`subStats`。槽位为 1 至 6，品级为 B、A、S 或对应的 2、3、4。词条可用 `{ "stat": "Crit Rate", "value": "24%" }` 或 `{ "暴击率": "24%" }`。普通数字采用 Fairy 的单位，`0.24` 表示 24%，`mode: "pct"` 时数字 `24` 表示 24%。生命、攻击和防御的百分比词条可用 `HP%` 等词条名、带百分号的数值或显式 `mode: "pct"` 区分。
 

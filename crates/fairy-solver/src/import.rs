@@ -2,13 +2,20 @@
 
 mod drive_discs;
 mod enka;
+mod screenshot_draft;
 
 use std::{collections::BTreeMap, str::FromStr};
 
 use anyhow::{Context, Result, bail, ensure};
+use fairy_formula::pipeline::Engine;
 use fairy_schema::{AgentBuildInput, EntityId, NormalizedCatalog, StatKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub use screenshot_draft::{
+    DiscRowIssue, PanelStatCheck, ReconciliationStatus, ScreenshotImportMode,
+    ScreenshotImportReport,
+};
 
 use crate::{analysis::SUBSTATS, optimizer::InventoryDisc};
 
@@ -18,6 +25,7 @@ pub enum ImportFormat {
     Auto,
     Enka,
     DriveDiscs,
+    ScreenshotDraft,
 }
 
 impl FromStr for ImportFormat {
@@ -28,7 +36,8 @@ impl FromStr for ImportFormat {
             "auto" => Ok(Self::Auto),
             "enka" => Ok(Self::Enka),
             "drive-discs" => Ok(Self::DriveDiscs),
-            _ => bail!("未知导入格式 {format}，可选 auto、enka、drive-discs"),
+            "screenshot-draft" => Ok(Self::ScreenshotDraft),
+            _ => bail!("未知导入格式 {format}，可选 auto、enka、drive-discs、screenshot-draft"),
         }
     }
 }
@@ -38,6 +47,8 @@ pub struct ImportResult {
     pub agents: Vec<ImportedAgent>,
     pub inventory: Vec<InventoryDisc>,
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<ScreenshotImportReport>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -46,16 +57,57 @@ pub struct ImportedAgent {
     pub build: AgentBuildInput,
 }
 
+pub fn detect_import_format(json: &str, requested: ImportFormat) -> Result<ImportFormat> {
+    if requested != ImportFormat::Auto {
+        return Ok(requested);
+    }
+    let value: Value = serde_json::from_str(json).context("导入 JSON 解析失败")?;
+    Ok(resolve_auto_format(&value))
+}
+
 pub fn import_external_json(
     catalog: &NormalizedCatalog,
     json: &str,
     format: ImportFormat,
 ) -> Result<ImportResult> {
     let value: Value = serde_json::from_str(json).context("导入 JSON 解析失败")?;
-    match format {
-        ImportFormat::Auto if value.get("PlayerInfo").is_some() => enka::import(catalog, &value),
-        ImportFormat::Enka => enka::import(catalog, &value),
-        ImportFormat::Auto | ImportFormat::DriveDiscs => drive_discs::import(catalog, &value),
+    import_external_value(catalog, None, &value, format)
+}
+
+pub fn import_external_json_with_engine(
+    engine: &Engine<'_>,
+    json: &str,
+    format: ImportFormat,
+) -> Result<ImportResult> {
+    let value: Value = serde_json::from_str(json).context("导入 JSON 解析失败")?;
+    import_external_value(engine.catalog, Some(engine), &value, format)
+}
+
+fn resolve_auto_format(value: &Value) -> ImportFormat {
+    if value.get("PlayerInfo").is_some() {
+        ImportFormat::Enka
+    } else if screenshot_draft::looks_like_screenshot_draft(value) {
+        ImportFormat::ScreenshotDraft
+    } else {
+        ImportFormat::DriveDiscs
+    }
+}
+
+fn import_external_value(
+    catalog: &NormalizedCatalog,
+    engine: Option<&Engine<'_>>,
+    value: &Value,
+    format: ImportFormat,
+) -> Result<ImportResult> {
+    let resolved = match format {
+        ImportFormat::Auto => resolve_auto_format(value),
+        explicit => explicit,
+    };
+    match resolved {
+        ImportFormat::Enka => enka::import(catalog, value),
+        ImportFormat::DriveDiscs => drive_discs::import(catalog, value),
+        ImportFormat::ScreenshotDraft => screenshot_draft::import(catalog, engine, value),
+        ImportFormat::Auto => unreachable!("自动格式已解析"),
     }
 }
 

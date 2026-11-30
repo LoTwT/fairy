@@ -42,7 +42,7 @@ struct ExternalDisc {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum ExternalStat {
+pub(super) enum ExternalStat {
     Named {
         #[serde(alias = "name")]
         stat: String,
@@ -54,14 +54,14 @@ enum ExternalStat {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum StatValue {
+pub(super) enum StatValue {
     Number(f64),
     Text(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum StatMode {
+pub(super) enum StatMode {
     Flat,
     #[serde(alias = "percent")]
     Pct,
@@ -206,7 +206,7 @@ fn convert_disc(
     })
 }
 
-fn resolve_set(
+pub(super) fn resolve_set(
     catalog: &NormalizedCatalog,
     set_id: Option<&ExternalId>,
     set_name: Option<&str>,
@@ -248,7 +248,7 @@ fn resolve_set(
     by_id.or(by_name).context("缺少驱动盘套装 ID 或名称")
 }
 
-fn convert_stat(stat: ExternalStat) -> Result<DiscStat> {
+pub(super) fn convert_stat(stat: ExternalStat) -> Result<DiscStat> {
     let (name, value, mode) = match stat {
         ExternalStat::Named { stat, value, mode } => (stat, value, mode),
         ExternalStat::Label(values) => {

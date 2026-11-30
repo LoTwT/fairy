@@ -14,7 +14,9 @@ use fairy_data::{
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{AgentSlot, GoldenCase, RuntimeBundle};
 use fairy_solver::analysis::{self, AnalysisRequest};
-use fairy_solver::import::{ImportFormat, import_external_json};
+use fairy_solver::import::{
+    ImportFormat, detect_import_format, import_external_json, import_external_json_with_engine,
+};
 use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
 
 #[derive(Parser)]
@@ -58,11 +60,11 @@ enum Command {
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
         rolls: u16,
     },
-    /// 从展柜或驱动盘备份导入代理人配装及背包。
+    /// 从展柜、驱动盘备份或截图草稿导入代理人配装及背包。
     Import {
         #[arg(long)]
         input: PathBuf,
-        #[arg(long, default_value = "auto", value_parser = ["auto", "enka", "drive-discs"])]
+        #[arg(long, default_value = "auto", value_parser = ["auto", "enka", "drive-discs", "screenshot-draft"])]
         format: String,
         #[command(flatten)]
         source: RuntimeSource,
@@ -325,11 +327,16 @@ fn main() -> Result<()> {
         } => {
             let payload = fs::read_to_string(&input)
                 .with_context(|| format!("读取导入文件 {}", input.display()))?;
-            let catalog = match &source.bundle {
-                Some(path) => load_runtime_bundle(path, &source.version)?.catalog,
-                None => normalizer::normalize(&cache_root, &source.version)?,
+            let requested = format.parse::<ImportFormat>()?;
+            let resolved = detect_import_format(&payload, requested)?;
+            let result = if source.bundle.is_some() || resolved == ImportFormat::ScreenshotDraft {
+                with_engine(&cache_root, &rules_root, &source, |engine| {
+                    import_external_json_with_engine(engine, &payload, resolved)
+                })?
+            } else {
+                let catalog = normalizer::normalize(&cache_root, &source.version)?;
+                import_external_json(&catalog, &payload, resolved)?
             };
-            let result = import_external_json(&catalog, &payload, format.parse::<ImportFormat>()?)?;
             if inventory_output.is_none() && agents_output.is_none() {
                 let mut stdout = io::stdout().lock();
                 serde_json::to_writer_pretty(&mut stdout, &result)?;
