@@ -11,7 +11,7 @@ use crate::{
     analysis::{AnalysisReport, MainStatComparison},
     import::{ImportResult, ReconciliationStatus, ScreenshotImportMode},
     optimizer::OptimizeReport,
-    preset::AgentPresetCatalog,
+    preset::{AgentPresetCatalog, FieldPresetCatalog},
 };
 
 pub fn format_import_markdown(result: &ImportResult, catalog: &NormalizedCatalog) -> String {
@@ -479,6 +479,69 @@ pub fn format_preset_list_markdown(catalog: &AgentPresetCatalog) -> String {
             damage_type_label(skill.damage_type),
             skill.total_multiplier * 100.0
         );
+    }
+    out
+}
+
+pub fn format_field_preset_list_markdown(catalog: &FieldPresetCatalog) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "# 3.3 场地预设清单（{} 期）\n", catalog.presets.len());
+    if catalog.presets.is_empty() {
+        let _ = writeln!(out, "未匹配到符合条件的场地预设。");
+        return out;
+    }
+    for preset in &catalog.presets {
+        let mode = match preset.mode {
+            fairy_schema::FieldMode::DeadlyAssault => "危局强袭战",
+            fairy_schema::FieldMode::Shiyu => "式舆防卫战",
+            fairy_schema::FieldMode::SimulatedBattle => "拟真激战",
+        };
+        let period = match (preset.starts_at.as_deref(), preset.ends_at.as_deref()) {
+            (Some(start), Some(end)) => format!("（{start} ~ {end}）"),
+            (Some(start), None) => format!("（{start}）"),
+            _ => String::new(),
+        };
+        let rule_tag = if preset.has_structured_rules {
+            "已绑定结构化规则"
+        } else {
+            "仅目录敌人/文本"
+        };
+        let _ = writeln!(out, "## `{}` · {mode}{period}\n", preset.id);
+        let _ = writeln!(out, "- 规则状态：{rule_tag}\n");
+        let _ = writeln!(
+            out,
+            "| 阶段 ID | 名称 | 默认首领（Lv / 防御） | 可选 / 可切换增益 |"
+        );
+        let _ = writeln!(out, "| --- | --- | --- | --- |");
+        for stage in &preset.stages {
+            let stage_name = stage.name.as_deref().unwrap_or("-");
+            let boss = stage
+                .default_enemy
+                .as_ref()
+                .map(|enc| format!("{}（Lv.{} / 防御 {:.1}）", enc.name, enc.level, enc.defense))
+                .unwrap_or_else(|| "-".to_owned());
+            let buffs = if stage.buff_groups.is_empty() {
+                "-".to_owned()
+            } else {
+                stage
+                    .buff_groups
+                    .iter()
+                    .map(|g| {
+                        let tag = if g.selectable {
+                            "[三选一]"
+                        } else if g.default_enabled {
+                            "[默认]"
+                        } else {
+                            "[状态]"
+                        };
+                        format!("{tag}`{}` {}", g.short_id, g.name)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("；")
+            };
+            let _ = writeln!(out, "| `{}` | {stage_name} | {boss} | {buffs} |", stage.id);
+        }
+        let _ = writeln!(out);
     }
     out
 }

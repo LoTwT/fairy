@@ -89,6 +89,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
                     team: team.clone(),
                     enemy: Some("boss-70".to_owned()),
                     field: None,
+                    field_buffs: Vec::new(),
                     target_stunned: None,
                 },
             )?;
@@ -408,6 +409,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: None,
             enemy: Some("boss-70-weak".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -432,6 +434,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: None,
             enemy: Some("30000:11154".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: Some(false),
         },
     )?;
@@ -464,6 +467,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("remiel-lumen-anomaly".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -498,6 +502,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("fioni-velina-turbulence".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -524,6 +529,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("velina-fioni-turbulence".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -547,6 +553,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("vivian-yanagi-abloom".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -573,6 +580,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("remiel-lumen-anomaly".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     );
@@ -629,6 +637,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             team: Some("remiel-lumen-anomaly".to_owned()),
             enemy: Some("boss-70".to_owned()),
             field: None,
+            field_buffs: Vec::new(),
             target_stunned: None,
         },
     )?;
@@ -640,6 +649,113 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             .iter()
             .any(|id| id == "third/pheony.core.charred")
     );
+
+    // 4. Field presets (--list-fields, --field, --field-stage, --field-buff, auto stage boss).
+    let all_fields = preset::list_field_presets(&bundle.catalog, &bundle.rules, None)?;
+    assert_eq!(all_fields.presets.len(), 12);
+    let da_fields_md = String::from_utf8(run(offline()
+        .args(["preset", "--list-fields", "690501", "--bundle"])
+        .arg(&bundle_path))?)?;
+    assert!(da_fields_md.contains("`deadly-assault/690501`"));
+    assert!(da_fields_md.contains("库萨里库"));
+    assert!(da_fields_md.contains("[三选一]`69015003` 极魄"));
+
+    // CLI calc --agent with Deadly Assault 690501 + boss name stage + 3-choose-1 buff auto-links stage boss!
+    let da_calc_md = String::from_utf8(run(offline()
+        .args([
+            "calc",
+            "--agent",
+            duo_agents_path.to_str().unwrap(),
+            "--agent-name",
+            "蕾米埃尔",
+            "--team",
+            "remiel-lumen-anomaly",
+            "--field",
+            "690501",
+            "--field-stage",
+            "库萨里库",
+            "--field-buff",
+            "极魄",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path))?)?;
+    assert!(da_calc_md.contains("场地：危局强袭战 690501 · 库萨里库"));
+    assert!(da_calc_md.contains("敌人：关卡首领 库萨里库"));
+
+    // Verify Shiyu 62062 stage + selectable/toggleable buff and that enabling field buff changes damage!
+    let da_no_buff = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1581),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("remiel-lumen-anomaly".to_owned()),
+            enemy: None,
+            field: Some(fairy_schema::FieldSpec::Preset(fairy_schema::Preset {
+                id: "deadly-assault/690501".to_owned(),
+                overrides: fairy_schema::FieldOverrides {
+                    stage: Some("69050102".to_owned()),
+                    ..Default::default()
+                },
+            })),
+            field_buffs: Vec::new(),
+            target_stunned: None,
+        },
+    )?;
+    let da_with_buff = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1581),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("remiel-lumen-anomaly".to_owned()),
+            enemy: None,
+            field: Some(fairy_schema::FieldSpec::Preset(fairy_schema::Preset {
+                id: "deadly-assault/690501".to_owned(),
+                overrides: fairy_schema::FieldOverrides {
+                    stage: Some("69050102".to_owned()),
+                    ..Default::default()
+                },
+            })),
+            field_buffs: vec!["69015003".to_owned()],
+            target_stunned: None,
+        },
+    )?;
+    assert!(
+        da_with_buff
+            .enabled_buffs
+            .iter()
+            .any(|id| id == "field/deadly_assault.690501.69050102.selectable.69015003")
+    );
+    assert!(
+        engine.evaluate_fast(&da_with_buff.input)?.damage
+            > engine.evaluate_fast(&da_no_buff.input)?.damage
+    );
+
+    // Invalid --field-buff without --field fails with a clear Chinese error.
+    let err = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1581),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: None,
+            enemy: None,
+            field: None,
+            field_buffs: vec!["极魄".to_owned()],
+            target_stunned: None,
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("同时指定 --field"));
 
     // O2 regression: middle-dot variant in --agent-name resolves cleanly
     let dot_md = String::from_utf8(run(offline()

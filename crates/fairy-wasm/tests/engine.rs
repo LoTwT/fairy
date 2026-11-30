@@ -381,6 +381,10 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
     assert!(!listed.rotations.is_empty());
     assert_eq!(listed.skills.len(), 1);
 
+    let listed_fields: fairy_solver::preset::FieldPresetCatalog =
+        serde_json::from_str(&engine.list_field_presets_rust(None).unwrap()).unwrap();
+    assert!(listed_fields.presets.is_empty());
+
     let preset_req = json!({
         "first": drafted.agents[0].build,
         "rotation": "auto",

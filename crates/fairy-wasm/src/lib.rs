@@ -71,6 +71,11 @@ impl FairyEngine {
     pub fn list_agent_presets(&self, agent_id: u64) -> Result<String, JsValue> {
         self.list_agent_presets_rust(agent_id).map_err(to_js_error)
     }
+
+    pub fn list_field_presets(&self, filter: Option<String>) -> Result<String, JsValue> {
+        self.list_field_presets_rust(filter.as_deref())
+            .map_err(to_js_error)
+    }
 }
 
 impl FairyEngine {
@@ -154,6 +159,12 @@ impl FairyEngine {
             EntityId(agent_id),
         )
         .map_err(|error| format!("{error:#}"))?;
+        serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
+    }
+
+    pub fn list_field_presets_rust(&self, filter: Option<&str>) -> Result<String, String> {
+        let output = preset::list_field_presets(&self.bundle.catalog, &self.bundle.rules, filter)
+            .map_err(|error| format!("{error:#}"))?;
         serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
     }
 

@@ -13,8 +13,8 @@ use fairy_data::{
 };
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{
-    AgentBuildInput, AgentSlot, CalculationInput, EntityId, GoldenCase, NormalizedCatalog,
-    RuntimeBundle,
+    AgentBuildInput, AgentSlot, CalculationInput, EntityId, FieldOverrides, FieldSpec, GoldenCase,
+    NormalizedCatalog, Preset, RuntimeBundle,
 };
 use fairy_solver::analysis::{self, AnalysisRequest};
 use fairy_solver::import::{
@@ -80,14 +80,26 @@ enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
         output_format: OutputFormat,
     },
-    /// 按 3.3 排轴与首领预设生成 CalculationInput，或查看代理人可用招式与排轴。
+    /// 按 3.3 排轴、配队、场地与首领预设生成 CalculationInput，或查看代理人/场地可用预设。
     Preset {
         /// 导入结果（ImportResult）、代理人数组或单个 AgentBuildInput JSON 文件。
-        #[arg(long, required_unless_present = "list", conflicts_with = "list")]
+        #[arg(
+            long,
+            required_unless_present_any = ["list", "list_fields"],
+            conflicts_with_all = ["list", "list_fields"]
+        )]
         agent: Option<PathBuf>,
-        /// 列出指定代理人（名称或 ID）的可用排轴预设与已录入招式。
-        #[arg(long, conflicts_with = "agent")]
+        /// 列出指定代理人（名称或 ID）的可用排轴预设、推荐 3 人配队与已录入招式。
+        #[arg(long, conflicts_with_all = ["agent", "list_fields"])]
         list: Option<String>,
+        /// 列出 3.3 危局强袭战 / 式舆防卫战场地预设、首领与三选一增益；可附筛选词（如 690501、deadly-assault、shiyu、库萨里库）。
+        #[arg(
+            long,
+            num_args = 0..=1,
+            default_missing_value = "",
+            conflicts_with_all = ["agent", "list"]
+        )]
+        list_fields: Option<String>,
         #[command(flatten)]
         preset: PresetTargetArgs,
         #[command(flatten)]
@@ -166,9 +178,18 @@ struct PresetTargetArgs {
     /// 3 人配队预设：省略则按单人计算；可填 auto 或专属配队预设 ID（优先匹配导入文件中的同名队友）。
     #[arg(long)]
     team: Option<String>,
-    /// 敌人预设：boss-70、boss-70-weak、boss-70-resist 或目录敌人 ID。
-    #[arg(long, default_value = "boss-70")]
-    enemy: String,
+    /// 敌人预设：省略时若指定 --field 则自动联动该阶段首领，否则用 boss-70；可显式填 boss-70、boss-70-weak、boss-70-resist、stage 或目录敌人 ID。
+    #[arg(long)]
+    enemy: Option<String>,
+    /// 危局强袭战或式舆防卫战场地预设 ID（如 deadly-assault/690501、690501、shiyu/62062）。
+    #[arg(long)]
+    field: Option<String>,
+    /// 场地阶段 ID、尾段编号或首领名称（如 1001/690501/69050102、69050102、库萨里库）；省略时取首个含敌人的阶段。
+    #[arg(long)]
+    field_stage: Option<String>,
+    /// 启用场地三选一或状态增益（可多次传入，支持短 ID 如 69015001、中文名如 掠霜 或完整组 ID）。
+    #[arg(long = "field-buff")]
+    field_buffs: Vec<String>,
     /// 强制全部招式处于失衡窗口内。
     #[arg(long)]
     stunned: bool,
@@ -462,13 +483,31 @@ fn main() -> Result<()> {
         Command::Preset {
             agent,
             list,
+            list_fields,
             preset,
             source,
             output,
             output_format,
         } => {
             with_engine(&cache_root, &rules_root, &source, |engine| {
-                if let Some(query) = list {
+                if let Some(query) = list_fields {
+                    let filter = (!query.trim().is_empty()).then_some(query.as_str());
+                    let catalog = preset::list_field_presets(engine.catalog, engine.rules, filter)?;
+                    let mut stdout = io::stdout().lock();
+                    match output_format {
+                        OutputFormat::Json => {
+                            serde_json::to_writer_pretty(&mut stdout, &catalog)?;
+                            stdout.write_all(b"\n")?;
+                        }
+                        OutputFormat::Markdown => {
+                            write!(
+                                stdout,
+                                "{}",
+                                report::format_field_preset_list_markdown(&catalog)
+                            )?;
+                        }
+                    }
+                } else if let Some(query) = list {
                     let agent_id = resolve_agent_id_by_query(engine.catalog, &query)?;
                     let catalog =
                         preset::list_agent_presets(engine.catalog, engine.rules, agent_id)?;
@@ -487,17 +526,18 @@ fn main() -> Result<()> {
                     let built = build_preset_from_agent_file(engine, agent_path, &preset)?;
                     if let Some(path) = output {
                         write_import_file(&path, &built.input)?;
+                        let mut parts = vec![built.agent.clone(), built.rotation_name.clone()];
                         if let Some(team_name) = &built.team_name {
-                            eprintln!(
-                                "已生成预设输入：{} · {} · {}（{}）",
-                                built.agent, built.rotation_name, team_name, built.enemy_label
-                            );
-                        } else {
-                            eprintln!(
-                                "已生成预设输入：{} · {}（{}）",
-                                built.agent, built.rotation_name, built.enemy_label
-                            );
+                            parts.push(team_name.clone());
                         }
+                        if let Some(field_label) = &built.field_label {
+                            parts.push(field_label.clone());
+                        }
+                        eprintln!(
+                            "已生成预设输入：{}（{}）",
+                            parts.join(" · "),
+                            built.enemy_label
+                        );
                     } else {
                         let mut stdout = io::stdout().lock();
                         serde_json::to_writer_pretty(&mut stdout, &built.input)?;
@@ -644,9 +684,14 @@ fn resolve_calculation_input(
     } else {
         String::new()
     };
+    let field_segment = built
+        .field_label
+        .as_deref()
+        .map(|label| format!("｜场地：{label}"))
+        .unwrap_or_default();
     let banner = format!(
-        "> 排轴预设：`{}`（{}）{}｜敌人：{}",
-        built.rotation_id, built.rotation_name, team_segment, built.enemy_label
+        "> 排轴预设：`{}`（{}）{}{}｜敌人：{}",
+        built.rotation_id, built.rotation_name, team_segment, field_segment, built.enemy_label
     );
     Ok((built.input, Some(banner)))
 }
@@ -679,6 +724,27 @@ fn build_preset_from_agent_file(
     } else {
         (None, None)
     };
+    let field = match preset
+        .field
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        Some(field_id) => Some(FieldSpec::Preset(Preset {
+            id: field_id.to_owned(),
+            overrides: FieldOverrides {
+                stage: preset.field_stage.clone(),
+                ..Default::default()
+            },
+        })),
+        None => {
+            ensure!(
+                preset.field_stage.is_none(),
+                "指定 --field-stage 时须同时指定 --field 场地预设"
+            );
+            None
+        }
+    };
     preset::build_calculation_input(
         engine,
         &PresetRequest {
@@ -688,8 +754,9 @@ fn build_preset_from_agent_file(
             bangboo: None,
             rotation: Some(preset.rotation.clone()),
             team: preset.team.clone(),
-            enemy: Some(preset.enemy.clone()),
-            field: None,
+            enemy: preset.enemy.clone(),
+            field,
+            field_buffs: preset.field_buffs.clone(),
             target_stunned: preset.stunned.then_some(true),
         },
     )

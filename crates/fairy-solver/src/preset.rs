@@ -10,9 +10,10 @@ use fairy_formula::{anomaly, direct::enemy_defense, pipeline::Engine};
 use fairy_schema::{
     AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AgentTraining, BangbooInput,
     BuffControlOverride, CalculationInput, ComboEntry, DamageSegment, DamageType, Element,
-    EnemyOverrides, EnemyParameters, EnemySpec, EntityId, FieldSpec, FormulaPolicy, HitAttribution,
-    HitContext, NormalizedCatalog, PanelInput, Preset, RadianceSample, RuleCatalog, RuleSource,
-    SkillComboSpec, SkillSpec, SkillTag, Specialty, StatKey, StatSheet, TeamInput,
+    EnemyOverrides, EnemyParameters, EnemySpec, EntityId, FieldBuffAvailability, FieldMode,
+    FieldOverrides, FieldPreset, FieldSpec, FieldStage, FormulaPolicy, HitAttribution, HitContext,
+    NormalizedCatalog, PanelInput, Preset, RadianceSample, RuleCatalog, RuleSource, SkillComboSpec,
+    SkillSpec, SkillTag, Specialty, StatKey, StatSheet, TeamInput,
 };
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +39,8 @@ pub struct PresetRequest {
     #[serde(default)]
     pub field: Option<FieldSpec>,
     #[serde(default)]
+    pub field_buffs: Vec<String>,
+    #[serde(default)]
     pub target_stunned: Option<bool>,
 }
 
@@ -56,8 +59,55 @@ pub struct PresetOutput {
     pub team_members: Vec<TeamMemberSummary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enabled_buffs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_label: Option<String>,
     pub enemy_label: String,
     pub input: CalculationInput,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FieldPresetCatalog {
+    pub presets: Vec<FieldPresetSummary>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FieldPresetSummary {
+    pub id: String,
+    pub mode: FieldMode,
+    pub name: Option<String>,
+    pub starts_at: Option<String>,
+    pub ends_at: Option<String>,
+    pub has_structured_rules: bool,
+    pub stages: Vec<FieldStageSummary>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FieldStageSummary {
+    pub id: String,
+    pub name: Option<String>,
+    pub level: u16,
+    pub default_enemy: Option<FieldEncounterSummary>,
+    pub buff_groups: Vec<FieldBuffGroupSummary>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FieldEncounterSummary {
+    pub enemy_preset_id: String,
+    pub name: String,
+    pub level: u16,
+    pub hp: f64,
+    pub defense: f64,
+    pub weakness: Vec<Element>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FieldBuffGroupSummary {
+    pub group_id: String,
+    pub short_id: String,
+    pub name: String,
+    pub label: String,
+    pub selectable: bool,
+    pub default_enabled: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -879,18 +929,78 @@ pub fn build_calculation_input(
         );
     }
 
-    let enemy_key = request
+    let mut field_label = None;
+    let mut stage_default_enemy: Option<FieldEncounterSummary> = None;
+    let resolved_field = match &request.field {
+        Some(FieldSpec::Preset(spec)) => {
+            let resolved = resolve_field_preset_spec(
+                engine.catalog,
+                engine.rules,
+                &spec.id,
+                spec.overrides.stage.as_deref(),
+                &spec.overrides,
+            )?;
+            for buff_query in &request.field_buffs {
+                let group_id = resolve_field_buff_group(
+                    engine.rules,
+                    &resolved.field_id,
+                    &resolved.stage_id,
+                    resolved.stage_buffs,
+                    buff_query,
+                )?;
+                if buffs.groups.insert(group_id.clone(), true).is_none() {
+                    enabled_buffs.push(group_id);
+                }
+            }
+            field_label = Some(resolved.label);
+            stage_default_enemy = resolved.default_enemy;
+            Some(resolved.spec)
+        }
+        Some(FieldSpec::Custom(custom)) => {
+            ensure!(
+                request.field_buffs.is_empty(),
+                "自定义场地不支持 --field-buff 预设增益筛选"
+            );
+            field_label = Some(format!("自定义场地 · {}", custom.name));
+            Some(FieldSpec::Custom(custom.clone()))
+        }
+        None => {
+            ensure!(
+                request.field_buffs.is_empty(),
+                "指定 --field-buff 时须同时指定 --field 场地预设"
+            );
+            None
+        }
+    };
+
+    let explicit_enemy = request
         .enemy
         .as_deref()
         .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .unwrap_or(DEFAULT_ENEMY);
-    let (enemy, enemy_label) = build_enemy(enemy_key, effective_res_element)?;
+        .filter(|text| !text.is_empty());
+    let (enemy, enemy_label) = match explicit_enemy {
+        None | Some("stage") if stage_default_enemy.is_some() => {
+            let enc = stage_default_enemy.unwrap();
+            (
+                EnemySpec::Preset(Preset {
+                    id: enc.enemy_preset_id.clone(),
+                    overrides: EnemyOverrides::default(),
+                }),
+                format!(
+                    "关卡首领 {}（Lv.{}，防御 {:.1}，{}）",
+                    enc.name, enc.level, enc.defense, enc.enemy_preset_id
+                ),
+            )
+        }
+        Some("stage") => bail!("使用 --enemy stage 须同时指定包含敌人的 --field 场地阶段"),
+        Some(key) => build_enemy(key, effective_res_element)?,
+        None => build_enemy(DEFAULT_ENEMY, effective_res_element)?,
+    };
 
     let input = CalculationInput {
         team,
         enemy,
-        field: request.field.clone(),
+        field: resolved_field,
         buffs,
         policy: FormulaPolicy::default(),
         combo: SkillComboSpec {
@@ -911,6 +1021,7 @@ pub fn build_calculation_input(
         team_name,
         team_members,
         enabled_buffs,
+        field_label,
         enemy_label,
         input,
     })
@@ -1779,4 +1890,395 @@ fn build_enemy(enemy_key: &str, res_element: Element) -> Result<(EnemySpec, Stri
             ))
         }
     }
+}
+
+struct ResolvedFieldPreset<'a> {
+    field_id: String,
+    stage_id: String,
+    stage_buffs: &'a [fairy_schema::FieldBuff],
+    label: String,
+    default_enemy: Option<FieldEncounterSummary>,
+    spec: FieldSpec,
+}
+
+/// List available Deadly Assault / Shiyu field presets, stages, primary room bosses,
+/// and toggleable/selectable buff groups for CLI and WASM selectors.
+pub fn list_field_presets(
+    catalog: &NormalizedCatalog,
+    rules: &RuleCatalog,
+    filter: Option<&str>,
+) -> Result<FieldPresetCatalog> {
+    let structured: BTreeSet<&str> = rules
+        .effects
+        .iter()
+        .filter_map(|bound| match &bound.source {
+            RuleSource::Field { preset, .. } => Some(preset.as_str()),
+            _ => None,
+        })
+        .collect();
+    let trimmed = filter.map(str::trim).filter(|text| !text.is_empty());
+    let mut matched: Vec<&FieldPreset> = match trimmed {
+        None => catalog
+            .field_presets
+            .iter()
+            .filter(|preset| structured.contains(preset.id.as_str()))
+            .collect(),
+        Some(query) => match query.to_ascii_lowercase().as_str() {
+            "all" => catalog.field_presets.iter().collect(),
+            "deadly-assault" | "deadly_assault" | "危局" | "危局强袭战" => catalog
+                .field_presets
+                .iter()
+                .filter(|preset| {
+                    preset.mode == FieldMode::DeadlyAssault
+                        && structured.contains(preset.id.as_str())
+                })
+                .collect(),
+            "shiyu" | "式舆" | "式舆防卫战" => catalog
+                .field_presets
+                .iter()
+                .filter(|preset| {
+                    preset.mode == FieldMode::Shiyu && structured.contains(preset.id.as_str())
+                })
+                .collect(),
+            normalized => catalog
+                .field_presets
+                .iter()
+                .filter(|preset| {
+                    preset.id.to_ascii_lowercase() == normalized
+                        || preset
+                            .id
+                            .to_ascii_lowercase()
+                            .ends_with(&format!("/{normalized}"))
+                        || preset.id.to_ascii_lowercase().contains(normalized)
+                        || preset
+                            .name
+                            .as_deref()
+                            .is_some_and(|name| name.contains(query))
+                        || preset.stages.iter().any(|stage| {
+                            stage.id.to_ascii_lowercase().contains(normalized)
+                                || stage
+                                    .name
+                                    .as_deref()
+                                    .is_some_and(|name| name.contains(query))
+                                || stage.rooms.iter().any(|room| {
+                                    room.monsters
+                                        .iter()
+                                        .any(|monster| monster.name.contains(query))
+                                })
+                        })
+                })
+                .collect(),
+        },
+    };
+    matched.sort_by(|left, right| {
+        right
+            .starts_at
+            .cmp(&left.starts_at)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    let presets = matched
+        .into_iter()
+        .map(|preset| FieldPresetSummary {
+            id: preset.id.clone(),
+            mode: preset.mode,
+            name: preset.name.clone(),
+            starts_at: preset.starts_at.clone(),
+            ends_at: preset.ends_at.clone(),
+            has_structured_rules: structured.contains(preset.id.as_str()),
+            stages: preset
+                .stages
+                .iter()
+                .filter(|stage| {
+                    !stage.rooms.is_empty()
+                        || !stage_buff_group_summaries(rules, &preset.id, &stage.id, &stage.buffs)
+                            .is_empty()
+                })
+                .map(|stage| FieldStageSummary {
+                    id: stage.id.clone(),
+                    name: stage.name.clone().filter(|name| !name.is_empty()),
+                    level: stage.level,
+                    default_enemy: primary_stage_encounter(&preset.id, stage),
+                    buff_groups: stage_buff_group_summaries(
+                        rules,
+                        &preset.id,
+                        &stage.id,
+                        &stage.buffs,
+                    ),
+                })
+                .collect(),
+        })
+        .collect();
+    Ok(FieldPresetCatalog { presets })
+}
+
+fn field_mode_label(mode: FieldMode) -> &'static str {
+    match mode {
+        FieldMode::DeadlyAssault => "危局强袭战",
+        FieldMode::Shiyu => "式舆防卫战",
+        FieldMode::SimulatedBattle => "拟真激战",
+    }
+}
+
+fn primary_stage_encounter(field_id: &str, stage: &FieldStage) -> Option<FieldEncounterSummary> {
+    stage
+        .rooms
+        .iter()
+        .flat_map(|room| {
+            room.monsters
+                .iter()
+                .map(move |monster| (room.id.as_str(), monster))
+        })
+        .max_by(|(_, left), (_, right)| left.hp.total_cmp(&right.hp))
+        .map(|(room_id, monster)| FieldEncounterSummary {
+            enemy_preset_id: format!("{field_id}#{}#{room_id}#{}", stage.id, monster.variant_id.0),
+            name: monster.name.clone(),
+            level: monster.level,
+            hp: monster.hp,
+            defense: monster.defense,
+            weakness: monster.weakness.clone(),
+        })
+}
+
+fn stage_buff_group_summaries(
+    rules: &RuleCatalog,
+    field_id: &str,
+    stage_id: &str,
+    stage_buffs: &[fairy_schema::FieldBuff],
+) -> Vec<FieldBuffGroupSummary> {
+    let mut by_group: BTreeMap<String, (String, bool, bool)> = BTreeMap::new();
+    for bound in &rules.effects {
+        let RuleSource::Field { preset, stage } = &bound.source else {
+            continue;
+        };
+        if preset != field_id || stage.as_deref().is_some_and(|s| s != stage_id) {
+            continue;
+        }
+        let is_info = matches!(
+            bound.effect.payload,
+            fairy_schema::EffectPayload::Informational
+        );
+        let entry = by_group
+            .entry(bound.group.clone())
+            .or_insert_with(|| (bound.label.clone(), bound.defaults.enabled, !is_info));
+        entry.1 |= bound.defaults.enabled;
+        entry.2 |= !is_info;
+    }
+    by_group
+        .into_iter()
+        .filter(|(_, (_, _, actionable))| *actionable)
+        .map(|(group, (label, default_enabled, _))| {
+            let matched_buff = stage_buffs.iter().find(|buff| {
+                group.ends_with(&format!(".{}", buff.id))
+                    || group.contains(&format!(".{}.", buff.id))
+            });
+            let short_id = if let Some((_, tail)) = group.rsplit_once(".selectable.") {
+                tail.to_owned()
+            } else if let Some(buff) = matched_buff {
+                if let Some((_, suffix)) = group.rsplit_once(&format!(".{}.", buff.id)) {
+                    format!("{}.{suffix}", buff.id)
+                } else {
+                    buff.id.clone()
+                }
+            } else {
+                group.rsplit('.').next().unwrap_or(&group).to_owned()
+            };
+            let selectable = group.contains(".selectable.")
+                || matched_buff.is_some_and(|buff| {
+                    matches!(buff.availability, FieldBuffAvailability::Selectable)
+                });
+            let has_sub_group =
+                matched_buff.is_some_and(|buff| group.contains(&format!(".{}.", buff.id)));
+            let name = if has_sub_group {
+                label.clone()
+            } else {
+                matched_buff
+                    .map(|buff| buff.effect.name.as_str())
+                    .filter(|name| !name.is_empty() && !name.ends_with("_Title"))
+                    .unwrap_or(&label)
+                    .to_owned()
+            };
+            FieldBuffGroupSummary {
+                group_id: format!("field/{group}"),
+                short_id,
+                name,
+                label,
+                selectable,
+                default_enabled,
+            }
+        })
+        .collect()
+}
+
+fn resolve_field_preset_spec<'a>(
+    catalog: &'a NormalizedCatalog,
+    rules: &RuleCatalog,
+    field_query: &str,
+    stage_query: Option<&str>,
+    overrides: &FieldOverrides,
+) -> Result<ResolvedFieldPreset<'a>> {
+    let trimmed = field_query.trim();
+    let preset = catalog
+        .field_presets
+        .iter()
+        .find(|entry| entry.id == trimmed)
+        .or_else(|| {
+            let matches: Vec<&FieldPreset> = catalog
+                .field_presets
+                .iter()
+                .filter(|entry| entry.id.ends_with(&format!("/{trimmed}")))
+                .collect();
+            (matches.len() == 1).then_some(matches[0])
+        })
+        .with_context(|| {
+            format!("找不到场地预设 \"{trimmed}\"（可用 `preset --list-fields` 查看期数 ID）")
+        })?;
+
+    let stage = if let Some(sq) = stage_query.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(exact) = preset.stages.iter().find(|stage| stage.id == sq) {
+            exact
+        } else {
+            let suffix: Vec<&FieldStage> = preset
+                .stages
+                .iter()
+                .filter(|stage| stage.id.ends_with(&format!("/{sq}")))
+                .collect();
+            if suffix.len() == 1 {
+                suffix[0]
+            } else {
+                let by_name: Vec<&FieldStage> = preset
+                    .stages
+                    .iter()
+                    .filter(|stage| {
+                        stage.name.as_deref() == Some(sq)
+                            || stage
+                                .rooms
+                                .iter()
+                                .any(|room| room.monsters.iter().any(|monster| monster.name == sq))
+                    })
+                    .collect();
+                let by_substring: Vec<&FieldStage> = if by_name.len() == 1 {
+                    Vec::new()
+                } else {
+                    preset
+                        .stages
+                        .iter()
+                        .filter(|stage| {
+                            stage.name.as_deref().is_some_and(|name| name.contains(sq))
+                                || stage.rooms.iter().any(|room| {
+                                    room.monsters
+                                        .iter()
+                                        .any(|monster| monster.name.contains(sq))
+                                })
+                        })
+                        .collect()
+                };
+                if by_name.len() == 1 {
+                    by_name[0]
+                } else if by_substring.len() == 1 {
+                    by_substring[0]
+                } else {
+                    let available: Vec<String> = preset
+                        .stages
+                        .iter()
+                        .filter(|stage| !stage.rooms.is_empty())
+                        .map(
+                            |stage| match stage.name.as_deref().filter(|n| !n.is_empty()) {
+                                Some(name) => format!("{}（{name}）", stage.id),
+                                None => stage.id.clone(),
+                            },
+                        )
+                        .collect();
+                    bail!(
+                        "场地 {} 中未找到唯一阶段 \"{sq}\"，可选：{}",
+                        preset.id,
+                        available.join("、")
+                    );
+                }
+            }
+        }
+    } else {
+        preset
+            .stages
+            .iter()
+            .find(|stage| {
+                !stage.rooms.is_empty()
+                    && !stage_buff_group_summaries(rules, &preset.id, &stage.id, &stage.buffs)
+                        .is_empty()
+            })
+            .or_else(|| preset.stages.iter().find(|stage| !stage.rooms.is_empty()))
+            .or_else(|| preset.stages.first())
+            .with_context(|| format!("场地预设 {} 不含任何阶段", preset.id))?
+    };
+
+    let stage_name = stage
+        .name
+        .as_deref()
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("{name}（{}）", stage.id))
+        .unwrap_or_else(|| stage.id.clone());
+    let label = format!(
+        "{} {} · {stage_name}",
+        field_mode_label(preset.mode),
+        preset.source_id.0
+    );
+    let mut resolved_overrides = overrides.clone();
+    resolved_overrides.stage = Some(stage.id.clone());
+    Ok(ResolvedFieldPreset {
+        field_id: preset.id.clone(),
+        stage_id: stage.id.clone(),
+        stage_buffs: &stage.buffs,
+        label,
+        default_enemy: primary_stage_encounter(&preset.id, stage),
+        spec: FieldSpec::Preset(Preset {
+            id: preset.id.clone(),
+            overrides: resolved_overrides,
+        }),
+    })
+}
+
+fn resolve_field_buff_group(
+    rules: &RuleCatalog,
+    field_id: &str,
+    stage_id: &str,
+    stage_buffs: &[fairy_schema::FieldBuff],
+    buff_query: &str,
+) -> Result<String> {
+    let trimmed = buff_query.trim();
+    ensure!(!trimmed.is_empty(), "--field-buff 不能为空");
+    let groups = stage_buff_group_summaries(rules, field_id, stage_id, stage_buffs);
+    ensure!(
+        !groups.is_empty(),
+        "场地 {field_id} 阶段 {stage_id} 暂无已绑定的结构化增益规则"
+    );
+
+    let find_unique = |predicate: &dyn Fn(&FieldBuffGroupSummary) -> bool| -> Option<String> {
+        let matched: Vec<&FieldBuffGroupSummary> = groups.iter().filter(|g| predicate(g)).collect();
+        (matched.len() == 1).then(|| matched[0].group_id.clone())
+    };
+
+    if let Some(found) = find_unique(&|g| {
+        g.group_id == trimmed || g.group_id.strip_prefix("field/") == Some(trimmed)
+    }) {
+        return Ok(found);
+    }
+    if let Some(found) =
+        find_unique(&|g| g.short_id == trimmed || g.group_id.ends_with(&format!(".{trimmed}")))
+    {
+        return Ok(found);
+    }
+    if let Some(found) = find_unique(&|g| g.name == trimmed || g.label == trimmed) {
+        return Ok(found);
+    }
+    if let Some(found) = find_unique(&|g| g.name.contains(trimmed) || g.label.contains(trimmed)) {
+        return Ok(found);
+    }
+
+    let available: Vec<String> = groups
+        .iter()
+        .map(|g| format!("{}（{}）", g.short_id, g.name))
+        .collect();
+    bail!(
+        "场地 {field_id} 阶段 {stage_id} 中未找到唯一增益 \"{trimmed}\"，可选：{}",
+        available.join("、")
+    )
 }
