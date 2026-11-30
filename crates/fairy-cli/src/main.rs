@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use fairy_data::{
     nanoka, normalizer,
@@ -12,12 +12,18 @@ use fairy_data::{
     rules,
 };
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{AgentSlot, GoldenCase, RuntimeBundle};
+use fairy_schema::{
+    AgentBuildInput, AgentSlot, CalculationInput, EntityId, GoldenCase, NormalizedCatalog,
+    RuntimeBundle,
+};
 use fairy_solver::analysis::{self, AnalysisRequest};
 use fairy_solver::import::{
-    ImportFormat, detect_import_format, import_external_json, import_external_json_with_engine,
+    ImportFormat, ImportResult, ImportedAgent, detect_import_format, import_external_json,
+    import_external_json_with_engine,
 };
 use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
+use fairy_solver::preset::{self, PresetRequest};
+use fairy_solver::report;
 
 #[derive(Parser)]
 #[command(about = "Fairy Nanoka 快照与目录工具")]
@@ -41,24 +47,56 @@ enum Command {
         command: Data,
     },
     Calc {
-        #[arg(long)]
-        input: PathBuf,
+        #[arg(long, required_unless_present = "agent", conflicts_with = "agent")]
+        input: Option<PathBuf>,
+        /// 直接从导入的代理人文件按预设排轴组装计算输入。
+        #[arg(long, conflicts_with = "input")]
+        agent: Option<PathBuf>,
+        #[command(flatten)]
+        preset: PresetTargetArgs,
         #[command(flatten)]
         source: RuntimeSource,
         #[arg(long, conflicts_with = "toggle_group")]
         toggle_diff: Option<String>,
         #[arg(long)]
         toggle_group: Option<String>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        output_format: OutputFormat,
     },
     Analyze {
-        #[arg(long)]
-        input: PathBuf,
+        #[arg(long, required_unless_present = "agent", conflicts_with = "agent")]
+        input: Option<PathBuf>,
+        /// 直接从导入的代理人文件按预设排轴组装分析输入。
+        #[arg(long, conflicts_with = "input")]
+        agent: Option<PathBuf>,
+        #[command(flatten)]
+        preset: PresetTargetArgs,
         #[command(flatten)]
         source: RuntimeSource,
         #[arg(long, value_enum, default_value_t = AnalyzeSlot::First)]
         slot: AnalyzeSlot,
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..))]
         rolls: u16,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        output_format: OutputFormat,
+    },
+    /// 按 3.3 排轴与首领预设生成 CalculationInput，或查看代理人可用招式与排轴。
+    Preset {
+        /// 导入结果（ImportResult）、代理人数组或单个 AgentBuildInput JSON 文件。
+        #[arg(long, required_unless_present = "list", conflicts_with = "list")]
+        agent: Option<PathBuf>,
+        /// 列出指定代理人（名称或 ID）的可用排轴预设与已录入招式。
+        #[arg(long, conflicts_with = "agent")]
+        list: Option<String>,
+        #[command(flatten)]
+        preset: PresetTargetArgs,
+        #[command(flatten)]
+        source: RuntimeSource,
+        /// 将生成的 CalculationInput 写入新文件。
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Markdown)]
+        output_format: OutputFormat,
     },
     /// 从展柜、驱动盘备份或截图草稿导入代理人配装及背包。
     Import {
@@ -74,6 +112,8 @@ enum Command {
         /// 将代理人数组写入新文件。
         #[arg(long)]
         agents_output: Option<PathBuf>,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        output_format: OutputFormat,
     },
     Optimize {
         #[arg(long)]
@@ -94,6 +134,8 @@ enum Command {
         max_evaluations: Option<usize>,
         #[arg(long)]
         no_pruning: bool,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        output_format: OutputFormat,
     },
     VerifyGolden {
         #[arg(long, default_value = "data/golden")]
@@ -108,6 +150,31 @@ struct RuntimeSource {
     /// 加载已审计的静态运行包。
     #[arg(long)]
     bundle: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct PresetTargetArgs {
+    /// 当导入文件包含多名代理人时，按名称筛选（优先于 --agent-index）。
+    #[arg(long)]
+    agent_name: Option<String>,
+    /// 当导入文件包含多名代理人时，按 0 起始索引选择。
+    #[arg(long, default_value_t = 0)]
+    agent_index: usize,
+    /// 排轴预设名称：auto、standard 或角色专属预设 ID。
+    #[arg(long, default_value = "auto")]
+    rotation: String,
+    /// 敌人预设：boss-70、boss-70-weak、boss-70-resist 或目录敌人 ID。
+    #[arg(long, default_value = "boss-70")]
+    enemy: String,
+    /// 强制全部招式处于失衡窗口内。
+    #[arg(long)]
+    stunned: bool,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum OutputFormat {
+    Json,
+    Markdown,
 }
 
 #[derive(Subcommand)]
@@ -278,45 +345,174 @@ fn main() -> Result<()> {
         }
         Command::Calc {
             input,
+            agent,
+            preset,
             source,
             toggle_diff,
             toggle_group,
+            output_format,
         } => {
-            let input = read_json(&input)?;
-            let output = io::stdout().lock();
             with_engine(&cache_root, &rules_root, &source, |engine| {
+                let (calc_input, banner) =
+                    resolve_calculation_input(engine, input.as_deref(), agent.as_deref(), &preset)?;
+                let mut stdout = io::stdout().lock();
                 match (toggle_diff, toggle_group) {
-                    (Some(id), _) => serde_json::to_writer_pretty(
-                        output,
-                        &engine.evaluate_entry_toggle_delta(&input, &id)?,
-                    ),
-                    (_, Some(id)) => serde_json::to_writer_pretty(
-                        output,
-                        &engine.evaluate_group_toggle_delta(&input, &id)?,
-                    ),
-                    _ => serde_json::to_writer_pretty(output, &engine.evaluate_combo(&input)?),
-                }?;
+                    (Some(id), _) => {
+                        let diff = engine.evaluate_entry_toggle_delta(&calc_input, &id)?;
+                        match output_format {
+                            OutputFormat::Json => {
+                                serde_json::to_writer_pretty(&mut stdout, &diff)?;
+                                stdout.write_all(b"\n")?;
+                            }
+                            OutputFormat::Markdown => {
+                                if let Some(banner) = banner {
+                                    writeln!(stdout, "{banner}\n")?;
+                                }
+                                write!(stdout, "{}", report::format_toggle_diff_markdown(&diff))?;
+                            }
+                        }
+                    }
+                    (_, Some(id)) => {
+                        let diff = engine.evaluate_group_toggle_delta(&calc_input, &id)?;
+                        match output_format {
+                            OutputFormat::Json => {
+                                serde_json::to_writer_pretty(&mut stdout, &diff)?;
+                                stdout.write_all(b"\n")?;
+                            }
+                            OutputFormat::Markdown => {
+                                if let Some(banner) = banner {
+                                    writeln!(stdout, "{banner}\n")?;
+                                }
+                                write!(stdout, "{}", report::format_toggle_diff_markdown(&diff))?;
+                            }
+                        }
+                    }
+                    _ => {
+                        let trace = engine.evaluate_combo(&calc_input)?;
+                        match output_format {
+                            OutputFormat::Json => {
+                                serde_json::to_writer_pretty(&mut stdout, &trace)?;
+                                stdout.write_all(b"\n")?;
+                            }
+                            OutputFormat::Markdown => {
+                                if let Some(banner) = banner {
+                                    writeln!(stdout, "{banner}\n")?;
+                                }
+                                write!(
+                                    stdout,
+                                    "{}",
+                                    report::format_calc_markdown(
+                                        &trace,
+                                        &calc_input,
+                                        engine.catalog
+                                    )
+                                )?;
+                            }
+                        }
+                    }
+                }
                 Ok(())
             })?;
-            println!();
         }
         Command::Analyze {
             input,
+            agent,
+            preset,
             source,
             slot,
             rolls,
+            output_format,
         } => {
-            let request = AnalysisRequest {
-                input: read_json(&input)?,
-                target_slot: slot.into(),
-                substat_rolls: rolls,
-            };
             with_engine(&cache_root, &rules_root, &source, |engine| {
-                let report = analysis::analyze(engine, &request)?;
-                serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+                let (calc_input, banner) =
+                    resolve_calculation_input(engine, input.as_deref(), agent.as_deref(), &preset)?;
+                let request = AnalysisRequest {
+                    input: calc_input,
+                    target_slot: slot.into(),
+                    substat_rolls: rolls,
+                };
+                let report_data = analysis::analyze(engine, &request)?;
+                let mut stdout = io::stdout().lock();
+                match output_format {
+                    OutputFormat::Json => {
+                        serde_json::to_writer_pretty(&mut stdout, &report_data)?;
+                        stdout.write_all(b"\n")?;
+                    }
+                    OutputFormat::Markdown => {
+                        if let Some(banner) = banner {
+                            writeln!(stdout, "{banner}\n")?;
+                        }
+                        write!(
+                            stdout,
+                            "{}",
+                            report::format_analysis_markdown(
+                                &report_data,
+                                &request.input,
+                                engine.catalog
+                            )
+                        )?;
+                    }
+                }
                 Ok(())
             })?;
-            println!();
+        }
+        Command::Preset {
+            agent,
+            list,
+            preset,
+            source,
+            output,
+            output_format,
+        } => {
+            with_engine(&cache_root, &rules_root, &source, |engine| {
+                if let Some(query) = list {
+                    let agent_id = resolve_agent_id_by_query(engine.catalog, &query)?;
+                    let catalog =
+                        preset::list_agent_presets(engine.catalog, engine.rules, agent_id)?;
+                    let mut stdout = io::stdout().lock();
+                    match output_format {
+                        OutputFormat::Json => {
+                            serde_json::to_writer_pretty(&mut stdout, &catalog)?;
+                            stdout.write_all(b"\n")?;
+                        }
+                        OutputFormat::Markdown => {
+                            write!(stdout, "{}", report::format_preset_list_markdown(&catalog))?;
+                        }
+                    }
+                } else {
+                    let agent_path = agent.as_deref().context("请提供 --agent 或 --list")?;
+                    let first = load_agent_build_from_file(
+                        agent_path,
+                        preset.agent_name.as_deref(),
+                        preset.agent_index,
+                    )?;
+                    let built = preset::build_calculation_input(
+                        engine,
+                        &PresetRequest {
+                            first,
+                            second: None,
+                            third: None,
+                            bangboo: None,
+                            rotation: Some(preset.rotation.clone()),
+                            enemy: Some(preset.enemy.clone()),
+                            field: None,
+                            target_stunned: preset.stunned.then_some(true),
+                        },
+                    )?;
+                    if let Some(path) = output {
+                        write_import_file(&path, &built.input)?;
+                        eprintln!(
+                            "已生成预设输入：{} · {}（{}）",
+                            built.agent, built.rotation_name, built.enemy_label
+                        );
+                    } else {
+                        let mut stdout = io::stdout().lock();
+                        serde_json::to_writer_pretty(&mut stdout, &built.input)?;
+                        stdout.write_all(b"\n")?;
+                    }
+                }
+                Ok(())
+            })?;
         }
         Command::Import {
             input,
@@ -324,36 +520,53 @@ fn main() -> Result<()> {
             source,
             inventory_output,
             agents_output,
+            output_format,
         } => {
             let payload = fs::read_to_string(&input)
                 .with_context(|| format!("读取导入文件 {}", input.display()))?;
             let requested = format.parse::<ImportFormat>()?;
             let resolved = detect_import_format(&payload, requested)?;
-            let result = if source.bundle.is_some() || resolved == ImportFormat::ScreenshotDraft {
+            let emit_result = |result: ImportResult, catalog: &NormalizedCatalog| -> Result<()> {
+                if inventory_output.is_none() && agents_output.is_none() {
+                    let mut stdout = io::stdout().lock();
+                    match output_format {
+                        OutputFormat::Json => {
+                            serde_json::to_writer_pretty(&mut stdout, &result)?;
+                            stdout.write_all(b"\n")?;
+                        }
+                        OutputFormat::Markdown => {
+                            write!(
+                                stdout,
+                                "{}",
+                                report::format_import_markdown(&result, catalog)
+                            )?;
+                        }
+                    }
+                } else {
+                    if let (Some(inventory), Some(agents)) = (&inventory_output, &agents_output) {
+                        ensure!(inventory != agents, "背包和代理人输出路径须不同");
+                    }
+                    if let Some(path) = &inventory_output {
+                        write_import_file(path, &result.inventory)?;
+                    }
+                    if let Some(path) = &agents_output {
+                        write_import_file(path, &result.agents)?;
+                    }
+                    for warning in result.warnings {
+                        eprintln!("导入提示：{warning}");
+                    }
+                }
+                Ok(())
+            };
+            if source.bundle.is_some() || resolved == ImportFormat::ScreenshotDraft {
                 with_engine(&cache_root, &rules_root, &source, |engine| {
-                    import_external_json_with_engine(engine, &payload, resolved)
-                })?
+                    let result = import_external_json_with_engine(engine, &payload, resolved)?;
+                    emit_result(result, engine.catalog)
+                })?;
             } else {
                 let catalog = normalizer::normalize(&cache_root, &source.version)?;
-                import_external_json(&catalog, &payload, resolved)?
-            };
-            if inventory_output.is_none() && agents_output.is_none() {
-                let mut stdout = io::stdout().lock();
-                serde_json::to_writer_pretty(&mut stdout, &result)?;
-                stdout.write_all(b"\n")?;
-            } else {
-                if let (Some(inventory), Some(agents)) = (&inventory_output, &agents_output) {
-                    ensure!(inventory != agents, "背包和代理人输出路径须不同");
-                }
-                if let Some(path) = inventory_output {
-                    write_import_file(&path, &result.inventory)?;
-                }
-                if let Some(path) = agents_output {
-                    write_import_file(&path, &result.agents)?;
-                }
-                for warning in result.warnings {
-                    eprintln!("导入提示：{warning}");
-                }
+                let result = import_external_json(&catalog, &payload, resolved)?;
+                emit_result(result, &catalog)?;
             }
         }
         Command::Optimize {
@@ -366,6 +579,7 @@ fn main() -> Result<()> {
             objective,
             max_evaluations,
             no_pruning,
+            output_format,
         } => {
             let request = OptimizeRequest {
                 input: read_json(&input)?,
@@ -387,15 +601,136 @@ fn main() -> Result<()> {
                 },
             };
             with_engine(&cache_root, &rules_root, &source, |engine| {
-                let report = optimizer::optimize(engine, &request)?;
-                serde_json::to_writer_pretty(io::stdout().lock(), &report)?;
+                let report_data = optimizer::optimize(engine, &request)?;
+                let mut stdout = io::stdout().lock();
+                match output_format {
+                    OutputFormat::Json => {
+                        serde_json::to_writer_pretty(&mut stdout, &report_data)?;
+                        stdout.write_all(b"\n")?;
+                    }
+                    OutputFormat::Markdown => {
+                        write!(
+                            stdout,
+                            "{}",
+                            report::format_optimize_markdown(&report_data, engine.catalog)
+                        )?;
+                    }
+                }
                 Ok(())
             })?;
-            println!();
         }
         Command::VerifyGolden { cases } => verify_golden(&cases, &cache_root, &rules_root)?,
     }
     Ok(())
+}
+
+fn resolve_calculation_input(
+    engine: &Engine<'_>,
+    input: Option<&Path>,
+    agent: Option<&Path>,
+    preset: &PresetTargetArgs,
+) -> Result<(CalculationInput, Option<String>)> {
+    if let Some(path) = input {
+        return Ok((read_json(path)?, None));
+    }
+    let agent_path = agent.context("请提供 --input 或 --agent")?;
+    let first =
+        load_agent_build_from_file(agent_path, preset.agent_name.as_deref(), preset.agent_index)?;
+    let built = preset::build_calculation_input(
+        engine,
+        &PresetRequest {
+            first,
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some(preset.rotation.clone()),
+            enemy: Some(preset.enemy.clone()),
+            field: None,
+            target_stunned: preset.stunned.then_some(true),
+        },
+    )?;
+    let banner = format!(
+        "> 排轴预设：`{}`（{}）｜敌人：{}",
+        built.rotation_id, built.rotation_name, built.enemy_label
+    );
+    Ok((built.input, Some(banner)))
+}
+
+fn load_agent_build_from_file(
+    path: &Path,
+    agent_name: Option<&str>,
+    agent_index: usize,
+) -> Result<AgentBuildInput> {
+    let raw: serde_json::Value = read_json(path)?;
+    if raw
+        .get("agents")
+        .and_then(serde_json::Value::as_array)
+        .is_some()
+    {
+        let imported: ImportResult =
+            serde_json::from_value(raw).context("解析导入结果 ImportResult 失败")?;
+        return select_imported_agent(imported.agents, agent_name, agent_index);
+    }
+    if raw.is_array() {
+        let agents: Vec<ImportedAgent> =
+            serde_json::from_value(raw).context("解析代理人数组 Vec<ImportedAgent> 失败")?;
+        return select_imported_agent(agents, agent_name, agent_index);
+    }
+    if raw.get("build").is_some() && raw.get("name").is_some() {
+        let imported: ImportedAgent =
+            serde_json::from_value(raw).context("解析 ImportedAgent 失败")?;
+        return select_imported_agent(vec![imported], agent_name, agent_index);
+    }
+    serde_json::from_value(raw).context("解析 AgentBuildInput 失败")
+}
+
+fn normalize_agent_query(name: &str) -> String {
+    name.trim().replace(['•', '・', '.', '∙'], "·")
+}
+
+fn select_imported_agent(
+    agents: Vec<ImportedAgent>,
+    agent_name: Option<&str>,
+    agent_index: usize,
+) -> Result<AgentBuildInput> {
+    ensure!(!agents.is_empty(), "导入文件中没有可用的代理人记录");
+    if let Some(wanted) = agent_name.map(str::trim).filter(|name| !name.is_empty()) {
+        let normalized = normalize_agent_query(wanted);
+        let found = agents
+            .into_iter()
+            .find(|entry| normalize_agent_query(&entry.name) == normalized)
+            .with_context(|| format!("导入文件中未找到代理人 \"{wanted}\""))?;
+        return Ok(found.build);
+    }
+    let count = agents.len();
+    agents
+        .into_iter()
+        .nth(agent_index)
+        .with_context(|| format!("代理人索引 {agent_index} 超出范围（共 {count} 名）"))
+        .map(|entry| entry.build)
+}
+
+fn resolve_agent_id_by_query(catalog: &NormalizedCatalog, query: &str) -> Result<EntityId> {
+    let trimmed = query.trim();
+    if let Ok(id) = trimmed.parse::<u64>() {
+        ensure!(
+            catalog.agents.iter().any(|entry| entry.id.0 == id),
+            "目录中不存在代理人 ID {id}"
+        );
+        return Ok(EntityId(id));
+    }
+    let normalized = normalize_agent_query(trimmed);
+    let mut matches = catalog
+        .agents
+        .iter()
+        .filter(|entry| normalize_agent_query(&entry.name) == normalized);
+    let found = matches
+        .next()
+        .with_context(|| format!("目录中未找到代理人 \"{trimmed}\""))?;
+    if matches.next().is_some() {
+        bail!("代理人名称 \"{trimmed}\" 不唯一，请使用数字 ID");
+    }
+    Ok(found.id.clone())
 }
 
 fn write_bundle(

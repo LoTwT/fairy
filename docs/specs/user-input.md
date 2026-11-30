@@ -28,7 +28,18 @@ cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|
 
 通用行使用 `id`（可选）、`setId` 或 `setName`、`slot`、`rarity`、`level`、`mainStat`、`subStats`。槽位为 1 至 6，品级为 B、A、S 或对应的 2、3、4。词条可用 `{ "stat": "Crit Rate", "value": "24%" }` 或 `{ "暴击率": "24%" }`。普通数字采用 Fairy 的单位，`0.24` 表示 24%，`mode: "pct"` 时数字 `24` 表示 24%。生命、攻击和防御的百分比词条可用 `HP%` 等词条名、带百分号的数值或显式 `mode: "pct"` 区分。
 
-`inventory` 使用[配装求解的背包格式](analysis-and-optimizer.md#背包配装求解)。`agents` 每项含 `name` 和 `build`，把 `build` 放入 `calc` 或 `analyze` 输入的 `team.first`、`team.second` 或 `team.third`，再指定敌人与招式。WASM 可调用 `FairyEngine.import_json(payload_json, format)`，返回同样的结果 JSON。
+`inventory` 使用[配装求解的背包格式](analysis-and-optimizer.md#背包配装求解)。`agents` 每项含 `name` 和 `build`，可手动放入 `team.first` / `second` / `third`，也可直接通过 `fairy-cli preset` 或 `calc --agent` / `analyze --agent` 按 3.3 排轴与敌人预设一键组装 `CalculationInput`：
+
+```sh
+cargo run -p fairy-cli -- preset --list 零号·安比 --bundle data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- preset --agent agents.json --rotation auto --enemy boss-70 --bundle data/raw/bundle-3.3.json -o calc-input.json
+cargo run -p fairy-cli -- analyze --agent agents.json --bundle data/raw/bundle-3.3.json --output-format markdown
+```
+
+- `--agent` 兼容 `import` 完整输出（`ImportResult`）、`--agents-output` 数组、单个 `ImportedAgent` 或 `AgentBuildInput`；多名代理人时可用 `--agent-name` 或 `--agent-index` 选择。
+- `--rotation` 默认 `auto`（零号·安比、叶瞬光、仪玄、星见雅、伊芙琳、朱鸢使用专属爆发轴，其余全部 62 名代理人自动按目录选取最高倍率直伤/贯穿/锐化招式构成 `standard` 循环，流明单人自动补齐以太抗性对照）。
+- `--enemy` 默认 `boss-70`（70 级标准首领，防御 952.8、0% 抗性、失衡 150%），可选 `boss-70-weak`（-20% 抗性）、`boss-70-resist`（+20% 抗性）或任意目录敌人 ID。
+- `calc`、`analyze`、`optimize`、`import` 均支持 `--output-format json|markdown`（默认 `json` 保持脚本兼容；`markdown` 输出中文摘要表）。WASM 对应提供 `FairyEngine.import_json`、`FairyEngine.build_preset_input` 与 `FairyEngine.list_agent_presets`。
 
 ## 敌人和场地
 

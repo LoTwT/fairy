@@ -1,0 +1,427 @@
+use std::{collections::BTreeMap, fs, path::Path, process::Command};
+
+use anyhow::{Result, ensure};
+use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
+use fairy_schema::{
+    AgentBuild, AgentBuildInput, AgentTraining, DiscBuildInput, Element, EnemySpec, EntityId,
+    RuntimeBundle,
+};
+use fairy_solver::preset::{self, PresetRequest};
+use serde_json::json;
+
+fn cli(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fairy-cli"));
+    command.current_dir(root);
+    command
+}
+
+fn run(command: &mut Command) -> Result<Vec<u8>> {
+    let output = command.output()?;
+    ensure!(
+        output.status.success(),
+        "{command:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(output.stdout)
+}
+
+#[test]
+fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_reports() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !root.join("data/raw/nanoka/3.3").try_exists()? {
+        eprintln!("跳过：本机没有 Nanoka 3.3 快照");
+        return Ok(());
+    }
+    let temporary = tempfile::tempdir()?;
+    let bundle_path = temporary.path().join("bundle.json");
+    let draft_path = temporary.path().join("drafts.json");
+    let agents_path = temporary.path().join("agents.json");
+    let inventory_path = temporary.path().join("inventory.json");
+    let calc_input_path = temporary.path().join("calc-input.json");
+    let missing_root = temporary.path().join("missing");
+
+    run(cli(&root)
+        .args(["data", "bundle", "3.3", "-o"])
+        .arg(&bundle_path))?;
+
+    // 1. Verify ALL 62 agents in 3.3 compile and evaluate cleanly under auto & standard presets.
+    let bundle = RuntimeBundle::from_json(&fs::read_to_string(&bundle_path)?)?;
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &bundle.catalog,
+        rules: &bundle.rules,
+        registry: &registry,
+    };
+    assert_eq!(bundle.catalog.agents.len(), 62);
+    let skill_levels: BTreeMap<String, u8> = ["basic", "dodge", "assist", "special", "chain"]
+        .into_iter()
+        .map(|group| (group.to_owned(), 12))
+        .collect();
+    for agent in &bundle.catalog.agents {
+        let build = AgentBuildInput {
+            agent: agent.id.clone(),
+            training: AgentTraining {
+                level: 60,
+                promotion: 5,
+                core_level: 6,
+                mindscape: 0,
+                potential: 0,
+                skill_levels: skill_levels.clone(),
+            },
+            engine: None,
+            build: AgentBuild::Disc(Box::new(DiscBuildInput {
+                discs: [const { None }; 6],
+            })),
+        };
+        for rotation in ["auto", "standard"] {
+            let built = preset::build_calculation_input(
+                &engine,
+                &PresetRequest {
+                    first: build.clone(),
+                    second: None,
+                    third: None,
+                    bangboo: None,
+                    rotation: Some(rotation.to_owned()),
+                    enemy: Some("boss-70".to_owned()),
+                    field: None,
+                    target_stunned: None,
+                },
+            )?;
+            let fast = engine.evaluate_fast(&built.input)?;
+            assert!(
+                fast.damage.is_finite() && fast.damage > 0.0,
+                "代理人 {}({}) 预设 {rotation} 计算异常：{fast:?}",
+                agent.name,
+                agent.id.0
+            );
+        }
+        let catalog_entry =
+            preset::list_agent_presets(&bundle.catalog, &bundle.rules, agent.id.clone())?;
+        assert!(!catalog_entry.rotations.is_empty());
+        assert!(!catalog_entry.skills.is_empty());
+    }
+
+    // 2. End-to-end CLI flow: import -> preset --list -> preset -> calc/analyze/optimize Markdown.
+    let drafts = json!({
+        "format": "fairy-screenshot-draft",
+        "drafts": [
+            {
+                "source": "miyoushe",
+                "agent": {
+                    "name": "零号·安比", "level": 60, "mindscape": 2, "core": "07",
+                    "skills": { "basic": 12, "dodge": 12, "assist": 12, "special": 12, "chain": 12 }
+                },
+                "w_engine": { "name": "牺牲洁纯", "level": 60, "refinement": 1 },
+                "panel": {
+                    "生命值": { "total": 10446, "base": 7673, "bonus": 2773 },
+                    "攻击力": { "total": 2992, "base": 1642, "bonus": 1350 },
+                    "防御力": { "total": 826, "base": 612, "bonus": 214 },
+                    "暴击率": "67.4%", "暴击伤害": "194.0%", "穿透率": "32.0%", "穿透值": 36
+                },
+                "discs": [
+                    { "slot": 1, "set": "河豚电音[1]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "生命值", "value": "2200" },
+                      "sub_stats": [
+                        { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                        { "stat": "穿透值", "value": "9" },
+                        { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                        { "stat": "暴击率", "value": "2.4%" }
+                      ] },
+                    { "slot": 2, "set": "如影相随[2]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "攻击力", "value": "316" },
+                      "sub_stats": [
+                        { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                        { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                        { "stat": "穿透值", "value": "9" },
+                        { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 }
+                      ] },
+                    { "slot": 3, "set": "如影相随[3]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "防御力", "value": "184" },
+                      "sub_stats": [
+                        { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                        { "stat": "生命值", "value": "3%" },
+                        { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                        { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 }
+                      ] },
+                    { "slot": 4, "set": "如影相随[4]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "暴击率", "value": "24%" },
+                      "sub_stats": [
+                        { "stat": "防御力", "value": "30", "upgrade_count": 1 },
+                        { "stat": "生命值", "value": "112" },
+                        { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                        { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 }
+                      ] },
+                    { "slot": 5, "set": "如影相随[5]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "穿透率", "value": "24%" },
+                      "sub_stats": [
+                        { "stat": "暴击率", "value": "2.4%" },
+                        { "stat": "攻击力", "value": "3%" },
+                        { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                        { "stat": "穿透值", "value": "18", "upgrade_count": 1 }
+                      ] },
+                    { "slot": 6, "set": "河豚电音[6]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "攻击力", "value": "30%" },
+                      "sub_stats": [
+                        { "stat": "异常精通", "value": "9" },
+                        { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 },
+                        { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                        { "stat": "生命值", "value": "3%" }
+                      ] }
+                ]
+            },
+            {
+                "source": "miyoushe",
+                "agent": {
+                    "name": "叶瞬光", "level": 60, "mindscape": 2, "core": "07",
+                    "skills": { "basic": 12, "dodge": 11, "assist": 11, "special": 12, "chain": 12 }
+                },
+                "w_engine": { "name": "云霓孤光", "level": 60, "refinement": 1 },
+                "panel": {
+                    "生命值": { "total": 10558, "base": 7673, "bonus": 2885 },
+                    "攻击力": { "total": 3482, "base": 1681, "bonus": 1801 },
+                    "防御力": { "total": 848, "base": 606, "bonus": 242 },
+                    "暴击率": "50.6%", "暴击伤害": "208.4%", "物理伤害加成": "40.0%"
+                },
+                "discs": [
+                    { "slot": 1, "set": "沧浪行歌[1]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "生命值", "value": "2200" },
+                      "sub_stats": [
+                        { "stat": "生命值", "value": "3%" }, { "stat": "攻击力", "value": "19" },
+                        { "stat": "暴击伤害", "value": "19.2%", "upgrade_count": 3 },
+                        { "stat": "攻击力", "value": "9%", "upgrade_count": 2 }
+                      ] },
+                    { "slot": 2, "set": "沧浪行歌[2]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "攻击力", "value": "316" },
+                      "sub_stats": [
+                        { "stat": "生命值", "value": "3%" },
+                        { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                        { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                        { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 }
+                      ] },
+                    { "slot": 3, "set": "沧浪行歌[3]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "防御力", "value": "184" },
+                      "sub_stats": [
+                        { "stat": "攻击力", "value": "9%", "upgrade_count": 2 },
+                        { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                        { "stat": "暴击伤害", "value": "14.4%", "upgrade_count": 2 },
+                        { "stat": "穿透值", "value": "9" }
+                      ] },
+                    { "slot": 4, "set": "静听嘉音[4]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "暴击伤害", "value": "48%" },
+                      "sub_stats": [
+                        { "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 },
+                        { "stat": "攻击力", "value": "12%", "upgrade_count": 3 },
+                        { "stat": "防御力", "value": "9.6%", "upgrade_count": 1 },
+                        { "stat": "攻击力", "value": "19" }
+                      ] },
+                    { "slot": 5, "set": "静听嘉音[5]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "物理伤害加成", "value": "30%" },
+                      "sub_stats": [
+                        { "stat": "攻击力", "value": "6%", "upgrade_count": 1 },
+                        { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 },
+                        { "stat": "攻击力", "value": "19" },
+                        { "stat": "暴击率", "value": "9.6%", "upgrade_count": 3 }
+                      ] },
+                    { "slot": 6, "set": "沧浪行歌[6]", "rarity": "S", "level": 15,
+                      "main_stat": { "stat": "攻击力", "value": "30%" },
+                      "sub_stats": [
+                        { "stat": "暴击伤害", "value": "9.6%", "upgrade_count": 1 },
+                        { "stat": "生命值", "value": "224", "upgrade_count": 1 },
+                        { "stat": "异常精通", "value": "9" },
+                        { "stat": "暴击率", "value": "7.2%", "upgrade_count": 2 }
+                      ] }
+                ]
+            }
+        ]
+    });
+    fs::write(&draft_path, serde_json::to_vec(&drafts)?)?;
+
+    let offline = || {
+        let mut command = cli(&root);
+        command
+            .arg("--cache-root")
+            .arg(&missing_root)
+            .arg("--rules-root")
+            .arg(&missing_root);
+        command
+    };
+
+    // Import Markdown summary
+    let import_md = String::from_utf8(run(offline()
+        .args([
+            "import",
+            "--format",
+            "screenshot-draft",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&draft_path))?)?;
+    assert!(import_md.contains("# 导入结果摘要"));
+    assert!(import_md.contains("通过（Verified）"));
+    assert!(import_md.contains("零号·安比"));
+    assert!(import_md.contains("叶瞬光"));
+
+    // Export agents + inventory for downstream commands
+    run(offline()
+        .args(["import", "--format", "screenshot-draft", "--bundle"])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&draft_path)
+        .arg("--agents-output")
+        .arg(&agents_path)
+        .arg("--inventory-output")
+        .arg(&inventory_path))?;
+
+    // Preset --list
+    let list_md = String::from_utf8(run(offline()
+        .args(["preset", "--list", "零号·安比", "--bundle"])
+        .arg(&bundle_path))?)?;
+    assert!(list_md.contains("aftershock-burst"));
+    assert!(list_md.contains("standard"));
+
+    // Direct analyze --agent --output-format markdown for both agents
+    let anby_md = String::from_utf8(run(offline()
+        .args([
+            "analyze",
+            "--agent",
+            agents_path.to_str().unwrap(),
+            "--agent-name",
+            "零号·安比",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path))?)?;
+    assert!(anby_md.contains("aftershock-burst"));
+    assert!(anby_md.contains("# 伤害与词条收益分析 · 零号·安比"));
+    assert!(anby_md.contains("## 副词条边际收益"));
+    assert!(anby_md.contains("## 4 / 5 / 6 号位主词条对比"));
+
+    let ysg_md = String::from_utf8(run(offline()
+        .args([
+            "analyze",
+            "--agent",
+            agents_path.to_str().unwrap(),
+            "--agent-name",
+            "叶瞬光",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path))?)?;
+    assert!(ysg_md.contains("mingxin-burst"));
+    assert!(ysg_md.contains("# 伤害与词条收益分析 · 叶瞬光"));
+
+    // Preset file -> calc & optimize Markdown
+    run(offline()
+        .args([
+            "preset",
+            "--agent",
+            agents_path.to_str().unwrap(),
+            "--agent-name",
+            "叶瞬光",
+            "--bundle",
+        ])
+        .arg(&bundle_path)
+        .arg("-o")
+        .arg(&calc_input_path))?;
+    let calc_md = String::from_utf8(run(offline()
+        .args(["calc", "--output-format", "markdown", "--bundle"])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&calc_input_path))?)?;
+    assert!(calc_md.contains("# 静态伤害计算报告 · 叶瞬光"));
+    assert!(calc_md.contains("## 招式伤害明细"));
+
+    let opt_md = String::from_utf8(run(offline()
+        .args(["optimize", "--output-format", "markdown", "--bundle"])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&calc_input_path)
+        .arg("--inventory")
+        .arg(&inventory_path))?)?;
+    assert!(opt_md.contains("# 驱动盘配装求解结果"));
+    assert!(opt_md.contains("沧浪行歌"));
+
+    // R1 regression: mismatched ratio stat delta is formatted in percentage points (+2.40%)
+    let bad_draft_path = temporary.path().join("bad-draft.json");
+    let mut bad = drafts["drafts"][0].clone();
+    bad["discs"][0]["sub_stats"][3] =
+        json!({ "stat": "暴击率", "value": "4.8%", "upgrade_count": 1 });
+    fs::write(&bad_draft_path, serde_json::to_vec(&bad)?)?;
+    let mismatch_md = String::from_utf8(run(offline()
+        .args([
+            "import",
+            "--format",
+            "screenshot-draft",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&bad_draft_path))?)?;
+    assert!(mismatch_md.contains("存在偏差（Mismatch）"));
+    assert!(mismatch_md.contains("+2.40%"), "{mismatch_md}");
+
+    // R2 regression: Lumen + non-Lumen teammate uses teammate's resistance element on boss-70-weak
+    let lumen = AgentBuildInput {
+        agent: EntityId(1581),
+        training: AgentTraining {
+            level: 60,
+            promotion: 5,
+            core_level: 6,
+            mindscape: 0,
+            potential: 0,
+            skill_levels: skill_levels.clone(),
+        },
+        engine: None,
+        build: AgentBuild::Disc(Box::new(DiscBuildInput {
+            discs: [const { None }; 6],
+        })),
+    };
+    let fire_teammate = AgentBuildInput {
+        agent: EntityId(1321),
+        ..lumen.clone()
+    };
+    let lumen_with_fire = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: lumen,
+            second: Some(fire_teammate),
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            enemy: Some("boss-70-weak".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    match &lumen_with_fire.input.enemy {
+        EnemySpec::Custom(params) => {
+            assert_eq!(params.weakness, vec![Element::Fire]);
+            assert_eq!(params.damage_resistance.get(&Element::Fire), Some(&-0.2));
+            assert!(!params.damage_resistance.contains_key(&Element::Ether));
+        }
+        other => panic!("应生成自定义弱点首领，实际 {other:?}"),
+    }
+
+    // O2 regression: middle-dot variant in --agent-name resolves cleanly
+    let dot_md = String::from_utf8(run(offline()
+        .args([
+            "analyze",
+            "--agent",
+            agents_path.to_str().unwrap(),
+            "--agent-name",
+            "零号•安比",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path))?)?;
+    assert!(dot_md.contains("# 伤害与词条收益分析 · 零号·安比"));
+    Ok(())
+}

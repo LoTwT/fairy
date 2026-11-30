@@ -3,8 +3,8 @@
 use std::fmt::Display;
 
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{RuntimeBundle, RuntimeBundleError};
-use fairy_solver::{analysis, import::import_external_json_with_engine, optimizer};
+use fairy_schema::{EntityId, RuntimeBundle, RuntimeBundleError};
+use fairy_solver::{analysis, import::import_external_json_with_engine, optimizer, preset};
 use serde::{Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
 
@@ -61,6 +61,15 @@ impl FairyEngine {
     pub fn import_json(&self, payload_json: &str, format: &str) -> Result<String, JsValue> {
         self.import_json_rust(payload_json, format)
             .map_err(to_js_error)
+    }
+
+    pub fn build_preset_input(&self, request_json: &str) -> Result<String, JsValue> {
+        self.build_preset_input_rust(request_json)
+            .map_err(to_js_error)
+    }
+
+    pub fn list_agent_presets(&self, agent_id: u64) -> Result<String, JsValue> {
+        self.list_agent_presets_rust(agent_id).map_err(to_js_error)
     }
 }
 
@@ -131,6 +140,20 @@ impl FairyEngine {
         };
         let output = import_external_json_with_engine(&engine, payload_json, format)
             .map_err(|error| format!("{error:#}"))?;
+        serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
+    }
+
+    pub fn build_preset_input_rust(&self, request_json: &str) -> Result<String, String> {
+        self.evaluate_json(request_json, preset::build_calculation_input)
+    }
+
+    pub fn list_agent_presets_rust(&self, agent_id: u64) -> Result<String, String> {
+        let output = preset::list_agent_presets(
+            &self.bundle.catalog,
+            &self.bundle.rules,
+            EntityId(agent_id),
+        )
+        .map_err(|error| format!("{error:#}"))?;
         serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
     }
 

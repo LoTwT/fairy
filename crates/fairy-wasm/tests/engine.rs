@@ -374,4 +374,26 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
         drafted.reports[0].status,
         fairy_solver::import::ReconciliationStatus::Verified
     );
+
+    let listed: fairy_solver::preset::AgentPresetCatalog =
+        serde_json::from_str(&engine.list_agent_presets_rust(1).unwrap()).unwrap();
+    assert_eq!(listed.agent_id, EntityId(1));
+    assert!(!listed.rotations.is_empty());
+    assert_eq!(listed.skills.len(), 1);
+
+    let preset_req = json!({
+        "first": drafted.agents[0].build,
+        "rotation": "auto",
+        "enemy": "boss-70"
+    });
+    let built: fairy_solver::preset::PresetOutput = serde_json::from_str(
+        &engine
+            .build_preset_input_rust(&preset_req.to_string())
+            .unwrap(),
+    )
+    .unwrap();
+    let calc_input = serde_json::to_string(&built.input).unwrap();
+    let evaluated: Value =
+        serde_json::from_str(&engine.evaluate_combo_rust(&calc_input).unwrap()).unwrap();
+    assert!(evaluated["totals"]["damage"].as_f64().unwrap() > 0.0);
 }
