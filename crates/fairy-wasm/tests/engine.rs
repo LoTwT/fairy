@@ -392,6 +392,8 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
             .unwrap(),
     )
     .unwrap();
+    assert_eq!(built.team_members.len(), 1);
+    assert!(built.team_id.is_none());
     let calc_input = serde_json::to_string(&built.input).unwrap();
     let evaluated: Value =
         serde_json::from_str(&engine.evaluate_combo_rust(&calc_input).unwrap()).unwrap();

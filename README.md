@@ -51,12 +51,12 @@ cargo run -p fairy-cli -- data bundle 3.3 -o data/raw/bundle-3.3.json
 cargo run -p fairy-cli -- calc --bundle data/raw/bundle-3.3.json --input data/raw/zhuyuan.json
 ```
 
-导入 Enka.Network ZZZ 展柜、`zzz_calculator` 备份、通用驱动盘 JSON 或米游社截图草稿（`screenshot-draft`）后，`inventory.json` 可直接交给 `optimize --inventory`，`agents.json` 可直接配合 `preset`、`calc --agent` 或 `analyze --agent` 按 3.3 内置排轴与首领预设一键分析（支持 `--output-format markdown` 输出中文摘要报告）。支持格式、对账字段、预设参数与 WASM 用法见[外部 JSON 导入](docs/specs/user-input.md#外部-json-导入)。
+导入 Enka.Network ZZZ 展柜、`zzz_calculator` 备份、通用驱动盘 JSON 或米游社截图草稿（`screenshot-draft`）后，`inventory.json` 可直接交给 `optimize --inventory`，`agents.json` 可直接配合 `preset`、`calc --agent` 或 `analyze --agent` 按 3.3 内置排轴（含直伤/贯穿/锐化与异常/耀变/乱流/异放/极性紊乱 15 套专属轴）、3 人配队预设（`--team auto|<team-id>`）与首领预设一键分析（支持 `--output-format markdown` 输出中文摘要报告）。支持格式、对账字段、预设参数与 WASM 用法见[外部 JSON 导入](docs/specs/user-input.md#外部-json-导入)。
 
 ```sh
 cargo run -p fairy-cli -- import --input showcase.json --bundle data/raw/bundle-3.3.json --inventory-output inventory.json --agents-output agents.json
-cargo run -p fairy-cli -- analyze --agent agents.json --bundle data/raw/bundle-3.3.json --output-format markdown
-cargo run -p fairy-cli -- preset --list 零号·安比 --bundle data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- analyze --agent agents.json --team auto --bundle data/raw/bundle-3.3.json --output-format markdown
+cargo run -p fairy-cli -- preset --list 蕾米埃尔 --bundle data/raw/bundle-3.3.json
 ```
 
 ```sh

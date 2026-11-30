@@ -163,6 +163,9 @@ struct PresetTargetArgs {
     /// 排轴预设名称：auto、standard 或角色专属预设 ID。
     #[arg(long, default_value = "auto")]
     rotation: String,
+    /// 3 人配队预设：省略则按单人计算；可填 auto 或专属配队预设 ID（优先匹配导入文件中的同名队友）。
+    #[arg(long)]
+    team: Option<String>,
     /// 敌人预设：boss-70、boss-70-weak、boss-70-resist 或目录敌人 ID。
     #[arg(long, default_value = "boss-70")]
     enemy: String,
@@ -481,30 +484,20 @@ fn main() -> Result<()> {
                     }
                 } else {
                     let agent_path = agent.as_deref().context("请提供 --agent 或 --list")?;
-                    let first = load_agent_build_from_file(
-                        agent_path,
-                        preset.agent_name.as_deref(),
-                        preset.agent_index,
-                    )?;
-                    let built = preset::build_calculation_input(
-                        engine,
-                        &PresetRequest {
-                            first,
-                            second: None,
-                            third: None,
-                            bangboo: None,
-                            rotation: Some(preset.rotation.clone()),
-                            enemy: Some(preset.enemy.clone()),
-                            field: None,
-                            target_stunned: preset.stunned.then_some(true),
-                        },
-                    )?;
+                    let built = build_preset_from_agent_file(engine, agent_path, &preset)?;
                     if let Some(path) = output {
                         write_import_file(&path, &built.input)?;
-                        eprintln!(
-                            "已生成预设输入：{} · {}（{}）",
-                            built.agent, built.rotation_name, built.enemy_label
-                        );
+                        if let Some(team_name) = &built.team_name {
+                            eprintln!(
+                                "已生成预设输入：{} · {} · {}（{}）",
+                                built.agent, built.rotation_name, team_name, built.enemy_label
+                            );
+                        } else {
+                            eprintln!(
+                                "已生成预设输入：{} · {}（{}）",
+                                built.agent, built.rotation_name, built.enemy_label
+                            );
+                        }
                     } else {
                         let mut stdout = io::stdout().lock();
                         serde_json::to_writer_pretty(&mut stdout, &built.input)?;
@@ -634,33 +627,75 @@ fn resolve_calculation_input(
         return Ok((read_json(path)?, None));
     }
     let agent_path = agent.context("请提供 --input 或 --agent")?;
-    let first =
-        load_agent_build_from_file(agent_path, preset.agent_name.as_deref(), preset.agent_index)?;
-    let built = preset::build_calculation_input(
-        engine,
-        &PresetRequest {
-            first,
-            second: None,
-            third: None,
-            bangboo: None,
-            rotation: Some(preset.rotation.clone()),
-            enemy: Some(preset.enemy.clone()),
-            field: None,
-            target_stunned: preset.stunned.then_some(true),
-        },
-    )?;
+    let built = build_preset_from_agent_file(engine, agent_path, preset)?;
+    let team_segment = if let Some(team_id) = &built.team_id {
+        let members = built
+            .team_members
+            .iter()
+            .map(|member| match member.source {
+                preset::TeamMemberSource::Provided => member.agent_name.clone(),
+                preset::TeamMemberSource::BaselineTemplate => {
+                    format!("{}（基线模板）", member.agent_name)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" + ");
+        format!("｜配队：`{team_id}`（{members}）")
+    } else {
+        String::new()
+    };
     let banner = format!(
-        "> 排轴预设：`{}`（{}）｜敌人：{}",
-        built.rotation_id, built.rotation_name, built.enemy_label
+        "> 排轴预设：`{}`（{}）{}｜敌人：{}",
+        built.rotation_id, built.rotation_name, team_segment, built.enemy_label
     );
     Ok((built.input, Some(banner)))
 }
 
-fn load_agent_build_from_file(
-    path: &Path,
-    agent_name: Option<&str>,
-    agent_index: usize,
-) -> Result<AgentBuildInput> {
+fn build_preset_from_agent_file(
+    engine: &Engine<'_>,
+    agent_path: &Path,
+    preset: &PresetTargetArgs,
+) -> Result<preset::PresetOutput> {
+    let all_agents = load_imported_agents_from_file(agent_path)?;
+    let (first, rest) = select_imported_agent_with_pool(
+        all_agents,
+        preset.agent_name.as_deref(),
+        preset.agent_index,
+    )?;
+    let (second, third) = if let Some(team_key) = preset
+        .team
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        let (second_id, third_id) =
+            preset::resolve_team_member_ids(engine.catalog, first.agent.clone(), team_key)?;
+        let find_imported = |wanted: &EntityId| {
+            rest.iter()
+                .find(|entry| &entry.build.agent == wanted)
+                .map(|entry| entry.build.clone())
+        };
+        (find_imported(&second_id), find_imported(&third_id))
+    } else {
+        (None, None)
+    };
+    preset::build_calculation_input(
+        engine,
+        &PresetRequest {
+            first,
+            second,
+            third,
+            bangboo: None,
+            rotation: Some(preset.rotation.clone()),
+            team: preset.team.clone(),
+            enemy: Some(preset.enemy.clone()),
+            field: None,
+            target_stunned: preset.stunned.then_some(true),
+        },
+    )
+}
+
+fn load_imported_agents_from_file(path: &Path) -> Result<Vec<ImportedAgent>> {
     let raw: serde_json::Value = read_json(path)?;
     if raw
         .get("agents")
@@ -669,45 +704,50 @@ fn load_agent_build_from_file(
     {
         let imported: ImportResult =
             serde_json::from_value(raw).context("解析导入结果 ImportResult 失败")?;
-        return select_imported_agent(imported.agents, agent_name, agent_index);
+        return Ok(imported.agents);
     }
     if raw.is_array() {
-        let agents: Vec<ImportedAgent> =
-            serde_json::from_value(raw).context("解析代理人数组 Vec<ImportedAgent> 失败")?;
-        return select_imported_agent(agents, agent_name, agent_index);
+        return serde_json::from_value(raw).context("解析代理人数组 Vec<ImportedAgent> 失败");
     }
     if raw.get("build").is_some() && raw.get("name").is_some() {
         let imported: ImportedAgent =
             serde_json::from_value(raw).context("解析 ImportedAgent 失败")?;
-        return select_imported_agent(vec![imported], agent_name, agent_index);
+        return Ok(vec![imported]);
     }
-    serde_json::from_value(raw).context("解析 AgentBuildInput 失败")
+    let build: AgentBuildInput =
+        serde_json::from_value(raw).context("解析 AgentBuildInput 失败")?;
+    Ok(vec![ImportedAgent {
+        name: build.agent.0.to_string(),
+        build,
+    }])
 }
 
 fn normalize_agent_query(name: &str) -> String {
     name.trim().replace(['•', '・', '.', '∙'], "·")
 }
 
-fn select_imported_agent(
-    agents: Vec<ImportedAgent>,
+fn select_imported_agent_with_pool(
+    mut agents: Vec<ImportedAgent>,
     agent_name: Option<&str>,
     agent_index: usize,
-) -> Result<AgentBuildInput> {
+) -> Result<(AgentBuildInput, Vec<ImportedAgent>)> {
     ensure!(!agents.is_empty(), "导入文件中没有可用的代理人记录");
     if let Some(wanted) = agent_name.map(str::trim).filter(|name| !name.is_empty()) {
         let normalized = normalize_agent_query(wanted);
-        let found = agents
-            .into_iter()
-            .find(|entry| normalize_agent_query(&entry.name) == normalized)
+        let pos = agents
+            .iter()
+            .position(|entry| normalize_agent_query(&entry.name) == normalized)
             .with_context(|| format!("导入文件中未找到代理人 \"{wanted}\""))?;
-        return Ok(found.build);
+        let selected = agents.remove(pos);
+        return Ok((selected.build, agents));
     }
     let count = agents.len();
-    agents
-        .into_iter()
-        .nth(agent_index)
-        .with_context(|| format!("代理人索引 {agent_index} 超出范围（共 {count} 名）"))
-        .map(|entry| entry.build)
+    ensure!(
+        agent_index < count,
+        "代理人索引 {agent_index} 超出范围（共 {count} 名）"
+    );
+    let selected = agents.remove(agent_index);
+    Ok((selected.build, agents))
 }
 
 fn resolve_agent_id_by_query(catalog: &NormalizedCatalog, query: &str) -> Result<EntityId> {

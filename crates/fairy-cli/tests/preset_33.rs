@@ -3,8 +3,8 @@ use std::{collections::BTreeMap, fs, path::Path, process::Command};
 use anyhow::{Result, ensure};
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{
-    AgentBuild, AgentBuildInput, AgentTraining, DiscBuildInput, Element, EnemySpec, EntityId,
-    RuntimeBundle,
+    AgentBuild, AgentBuildInput, AgentSlot, AgentTraining, DamageType, DiscBuildInput, Element,
+    EnemySpec, EntityId, RuntimeBundle,
 };
 use fairy_solver::preset::{self, PresetRequest};
 use serde_json::json;
@@ -73,7 +73,11 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
                 discs: [const { None }; 6],
             })),
         };
-        for rotation in ["auto", "standard"] {
+        for (rotation, team) in [
+            ("auto", None),
+            ("standard", None),
+            ("auto", Some("auto".to_owned())),
+        ] {
             let built = preset::build_calculation_input(
                 &engine,
                 &PresetRequest {
@@ -82,15 +86,21 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
                     third: None,
                     bangboo: None,
                     rotation: Some(rotation.to_owned()),
+                    team: team.clone(),
                     enemy: Some("boss-70".to_owned()),
                     field: None,
                     target_stunned: None,
                 },
             )?;
+            if team.is_some() {
+                assert_eq!(built.team_members.len(), 3);
+                assert!(built.input.team.second.is_some());
+                assert!(built.input.team.third.is_some());
+            }
             let fast = engine.evaluate_fast(&built.input)?;
             assert!(
                 fast.damage.is_finite() && fast.damage > 0.0,
-                "代理人 {}({}) 预设 {rotation} 计算异常：{fast:?}",
+                "代理人 {}({}) 预设 {rotation}/{team:?} 计算异常：{fast:?}",
                 agent.name,
                 agent.id.0
             );
@@ -395,6 +405,7 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
             third: None,
             bangboo: None,
             rotation: Some("auto".to_owned()),
+            team: None,
             enemy: Some("boss-70-weak".to_owned()),
             field: None,
             target_stunned: None,
@@ -413,11 +424,12 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
     let solo_lumen_dullahan = preset::build_calculation_input(
         &engine,
         &PresetRequest {
-            first: lumen,
+            first: lumen.clone(),
             second: None,
             third: None,
             bangboo: None,
             rotation: Some("auto".to_owned()),
+            team: None,
             enemy: Some("30000:11154".to_owned()),
             field: None,
             target_stunned: Some(false),
@@ -433,6 +445,201 @@ fn presets_compile_and_evaluate_for_all_62_agents_and_render_cli_markdown_report
     );
     let solo_trace = engine.evaluate_combo(&solo_lumen_dullahan.input)?;
     assert!((solo_trace.hits[0].segments[0].zones.resistance - 1.0).abs() < 1e-12);
+
+    // 3. Deep anomaly/radiance/turbulence/release team presets verification.
+    let make_build = |id: u64| AgentBuildInput {
+        agent: EntityId(id),
+        ..lumen.clone()
+    };
+
+    // 3a. Remiel 3-Anomaly Radiance team (1581 + 1641 + 1331)
+    let remiel_team = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1581),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("remiel-lumen-anomaly".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    assert_eq!(remiel_team.rotation_id, "radiance-burst");
+    assert_eq!(remiel_team.team_id.as_deref(), Some("remiel-lumen-anomaly"));
+    let radiance_hit = remiel_team
+        .input
+        .combo
+        .hits
+        .iter()
+        .find(|hit| hit.skill == EntityId(20015810))
+        .expect("含垂虹耀变段");
+    assert_eq!(radiance_hit.context.radiance_samples.len(), 2);
+    assert!(
+        remiel_team
+            .enabled_buffs
+            .iter()
+            .any(|id| id == "second/pheony.core.charred")
+    );
+    let remiel_trace = engine.evaluate_combo(&remiel_team.input)?;
+    assert!(remiel_trace.totals.damage > solo_trace.totals.damage);
+
+    // 3b. Fioni + Velina Turbulence team (1641 + 1561 + 1331): both Burn and Turbulence crit via Charred!
+    let fioni_team = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1641),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("fioni-velina-turbulence".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    let fioni_trace = engine.evaluate_combo(&fioni_team.input)?;
+    let turb_hit = fioni_trace
+        .hits
+        .iter()
+        .find(|hit| hit.damage_type == DamageType::Turbulence)
+        .expect("菲欧妮+维琳娜队含乱流段");
+    assert!(
+        turb_hit.segments[0].zones.crit.expected() > 1.0,
+        "乱流应享受菲欧妮灼蚀暴击"
+    );
+
+    // 3c. Velina + Fioni Turbulence team (1561 + 1641 + 1411)
+    let velina_team = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1561),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("velina-fioni-turbulence".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    let velina_trace = engine.evaluate_combo(&velina_team.input)?;
+    let velina_turb = velina_trace
+        .hits
+        .iter()
+        .find(|hit| hit.damage_type == DamageType::Turbulence)
+        .expect("维琳娜队含乱流段");
+    assert!(velina_turb.segments[0].zones.crit.expected() > 1.0);
+
+    // 3d. Vivian + Yanagi Abloom team (1331 + 1221 + 1311): dynamically picks Electric Abloom (20013311)
+    let vivian_team = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1331),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("vivian-yanagi-abloom".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    assert!(
+        vivian_team
+            .input
+            .combo
+            .hits
+            .iter()
+            .any(|hit| hit.skill == EntityId(20013311)
+                && hit.attribution.anomaly_provider == Some(AgentSlot::Second))
+    );
+    assert!(engine.evaluate_fast(&vivian_team.input)?.damage > 0.0);
+
+    // 3e. Mismatched --team returns clear Chinese error
+    let bad_team = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1381),
+            second: None,
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("remiel-lumen-anomaly".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    );
+    assert!(bad_team.unwrap_err().to_string().contains("与当前代理人"));
+
+    // 3f. CLI preset --list 蕾米埃尔 displays team table, and multi-agent CLI --team reuses imported teammate!
+    let remiel_list_md = String::from_utf8(run(offline()
+        .args(["preset", "--list", "蕾米埃尔", "--bundle"])
+        .arg(&bundle_path))?)?;
+    assert!(remiel_list_md.contains("## 推荐 3 人配队预设"));
+    assert!(remiel_list_md.contains("`remiel-lumen-anomaly`"));
+
+    let duo_agents_path = temporary.path().join("remiel-fioni.json");
+    let duo_agents = vec![
+        fairy_solver::import::ImportedAgent {
+            name: "蕾米埃尔".to_owned(),
+            build: make_build(1581),
+        },
+        fairy_solver::import::ImportedAgent {
+            name: "菲欧妮".to_owned(),
+            build: make_build(1641),
+        },
+    ];
+    fs::write(&duo_agents_path, serde_json::to_vec_pretty(&duo_agents)?)?;
+    let team_calc_md = String::from_utf8(run(offline()
+        .args([
+            "calc",
+            "--agent",
+            duo_agents_path.to_str().unwrap(),
+            "--agent-name",
+            "蕾米埃尔",
+            "--team",
+            "remiel-lumen-anomaly",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path))?)?;
+    assert!(team_calc_md.contains("配队：`remiel-lumen-anomaly`"));
+    assert!(
+        team_calc_md.contains("蕾米埃尔 + 菲欧妮 + 薇薇安（基线模板）"),
+        "{team_calc_md}"
+    );
+
+    // 3g. Partial teammate provided in slot 2 matching plan.third does not duplicate slot 3.
+    let swapped = preset::build_calculation_input(
+        &engine,
+        &PresetRequest {
+            first: make_build(1581),
+            second: Some(make_build(1331)),
+            third: None,
+            bangboo: None,
+            rotation: Some("auto".to_owned()),
+            team: Some("remiel-lumen-anomaly".to_owned()),
+            enemy: Some("boss-70".to_owned()),
+            field: None,
+            target_stunned: None,
+        },
+    )?;
+    assert_eq!(swapped.input.team.second.as_ref().unwrap().agent.0, 1331);
+    assert_eq!(swapped.input.team.third.as_ref().unwrap().agent.0, 1641);
+    assert!(
+        swapped
+            .enabled_buffs
+            .iter()
+            .any(|id| id == "third/pheony.core.charred")
+    );
 
     // O2 regression: middle-dot variant in --agent-name resolves cleanly
     let dot_md = String::from_utf8(run(offline()

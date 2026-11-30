@@ -448,6 +448,25 @@ pub fn format_preset_list_markdown(catalog: &AgentPresetCatalog) -> String {
         }
         let _ = writeln!(out);
     }
+    if !catalog.teams.is_empty() {
+        let _ = writeln!(out, "## 推荐 3 人配队预设\n");
+        let _ = writeln!(out, "| 配队 ID | 名称 | 默认排轴 | 成员 | 说明 |");
+        let _ = writeln!(out, "| --- | --- | --- | --- | --- |");
+        for team in &catalog.teams {
+            let members = team
+                .members
+                .iter()
+                .map(|member| member.agent_name.as_str())
+                .collect::<Vec<_>>()
+                .join(" + ");
+            let _ = writeln!(
+                out,
+                "| `{}` | {} | `{}` | {} | {} |",
+                team.id, team.name, team.rotation_id, members, team.description
+            );
+        }
+        let _ = writeln!(out);
+    }
     let _ = writeln!(out, "## 全部已录入招式（{} 项）\n", catalog.skills.len());
     let _ = writeln!(out, "| 技能 ID | 名称 | 类型 | 基础倍率合计(Lv1) |");
     let _ = writeln!(out, "| ---: | --- | --- | ---: |");

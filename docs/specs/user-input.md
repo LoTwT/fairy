@@ -31,13 +31,14 @@ cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|
 `inventory` 使用[配装求解的背包格式](analysis-and-optimizer.md#背包配装求解)。`agents` 每项含 `name` 和 `build`，可手动放入 `team.first` / `second` / `third`，也可直接通过 `fairy-cli preset` 或 `calc --agent` / `analyze --agent` 按 3.3 排轴与敌人预设一键组装 `CalculationInput`：
 
 ```sh
-cargo run -p fairy-cli -- preset --list 零号·安比 --bundle data/raw/bundle-3.3.json
-cargo run -p fairy-cli -- preset --agent agents.json --rotation auto --enemy boss-70 --bundle data/raw/bundle-3.3.json -o calc-input.json
-cargo run -p fairy-cli -- analyze --agent agents.json --bundle data/raw/bundle-3.3.json --output-format markdown
+cargo run -p fairy-cli -- preset --list 蕾米埃尔 --bundle data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- preset --agent agents.json --rotation auto --team auto --enemy boss-70 --bundle data/raw/bundle-3.3.json -o calc-input.json
+cargo run -p fairy-cli -- analyze --agent agents.json --team auto --bundle data/raw/bundle-3.3.json --output-format markdown
 ```
 
 - `--agent` 兼容 `import` 完整输出（`ImportResult`）、`--agents-output` 数组、单个 `ImportedAgent` 或 `AgentBuildInput`；多名代理人时可用 `--agent-name` 或 `--agent-index` 选择。
-- `--rotation` 默认 `auto`（零号·安比、叶瞬光、仪玄、星见雅、伊芙琳、朱鸢使用专属爆发轴，其余全部 62 名代理人自动按目录选取最高倍率直伤/贯穿/锐化招式构成 `standard` 循环；流明单人按 P0 实测回落 0% 中立抗性）。
+- `--rotation` 默认 `auto`：包含 15 套专属爆发/异常轴——直伤/贯穿/锐化（零号·安比、叶瞬光、仪玄、星见雅、伊芙琳、朱鸢、克拉蕾）以及异常/耀变/乱流/异放/极性紊乱（蕾米埃尔、菲欧妮、维琳娜、薇薇安、月城柳、简、爱丽丝、爱芮）；其余代理人自动按目录选取最高倍率招式构成 `standard` 循环。流明单人按 P0 实测回落 0% 中立抗性。
+- `--team` 可选（省略则按单人计算）：填入 `auto` 或专属 3 人配队预设 ID（如 `remiel-lumen-anomaly`、`fioni-velina-turbulence`、`velina-fioni-turbulence`、`vivian-yanagi-abloom`、`yanagi-vivian-disorder`、`jane-burnice-assault`、`silver-anby-aftershock`、`yixuan-sheer-team`、`miyabi-frost-team`、`yeshunguang-verdict-team`）。CLI 优先复用导入文件中已存在的对应队友配装，缺失槽位自动补齐 60 级核心 F 的标准化基线队友模板，并按角色已解锁条件启用核心配队增益组（含耀变双虚曜样本、薇薇安动态元素异放、维琳娜显式基准乱流段）。未设专属配队的代理人用 `--team auto` 自动搭配通用双支援队。
 - `--enemy` 默认 `boss-70`（70 级标准首领，防御 952.8、0% 抗性、失衡 150%），可选 `boss-70-weak`（-20% 抗性）、`boss-70-resist`（+20% 抗性）或任意目录敌人 ID。
 - `calc`、`analyze`、`optimize`、`import` 均支持 `--output-format json|markdown`（默认 `json` 保持脚本兼容；`markdown` 输出中文摘要表）。WASM 对应提供 `FairyEngine.import_json`、`FairyEngine.build_preset_input` 与 `FairyEngine.list_agent_presets`。
 
