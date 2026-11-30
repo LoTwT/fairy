@@ -66,4 +66,10 @@ cargo test --workspace
 cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
 ```
 
+本地打包发布产物（`fairy-cli`、`fairy-wasm` 与 `SHA256SUMS.txt`，可选附带本地快照生成的离线运行包）：
+
+```sh
+./scripts/package-release.sh --with-bundle 3.3
+```
+
 项目规范从[文档索引](docs/index.md)进入。
