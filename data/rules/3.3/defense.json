@@ -7959,9 +7959,9 @@
       "effect": {
         "id": "zhao.cohesion",
         "source_text_hash": "404860b6ee54bee8499bb5650bda430a959728fb548458b32028af419cb22d52",
-        "evidence": "needs_verify",
+        "evidence": "verified_in_game",
         "ignored_clauses": [
-          "Fairy 与 zzz_calculator 按 floor((x-15000)/400) 整档换算，ZZZ-HP 按连续比率换算，待 P0 实测。"
+          "3.3 玩家 P0 实测确认按初始最大生命值连续换算（10759/15371/15433 三组 0 误差复算），非 400 点整档。"
         ],
         "target_scope": "team",
         "stacking": {
@@ -8003,7 +8003,6 @@
             "threshold": 15000,
             "ratio": 2.5e-05,
             "absolute_cap": 0.4,
-            "step_size": 400,
             "scaling": {
               "offset": 0.1
             }

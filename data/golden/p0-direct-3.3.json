@@ -136,5 +136,311 @@
       "noncritical_displayed_damage": 228,
       "tolerance": 1e-8
     }
+  },
+  {
+    "name": "维琳娜携 0 影照（10759 生命）普通 E 对 70 级杜拉罕（A1）",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。60 级核心技 F、1 影画、11 级特殊技维琳娜（无音擎无驱动盘，攻击 872）与 60 级核心技 F、0 影画照（局外生命 10759，以太帷幕·涌泉生效，全队攻击 +1000、基础增伤 +10%），对训练场 70 级杜拉罕（30000:11154）未失衡，普通特殊技「风切变·激浊」未暴击跳字 1074（1073.4533 ceil）。",
+    "version": "3.3",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1561,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 1,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            }
+          }
+        },
+        "second": {
+          "agent": 1341,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 10759
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "buffs": {
+        "groups": {
+          "second/zhao.spring": true
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1561002,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 1100.2896666666666,
+      "displayed_damage": 1100.85,
+      "noncritical_displayed_damage": 1074,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "维琳娜携 0 影照（15371 生命）普通 E 对 70 级杜拉罕（A2）",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。同 A1 配置，照局外生命调至 15371（低于 15400 整档线），未暴击跳字 1083（连续换算 10.9275% 增伤得 1082.5045 ceil；整档 floor 口径误算 1074），实锤照「凝聚力」为连续换算。",
+    "version": "3.3",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1561,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 1,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            }
+          }
+        },
+        "second": {
+          "agent": 1341,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 15371
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "buffs": {
+        "groups": {
+          "second/zhao.spring": true
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1561002,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 1109.5671090833332,
+      "displayed_damage": 1110.05,
+      "noncritical_displayed_damage": 1083,
+      "tolerance": 1e-8
+    }
+  },
+  {
+    "name": "维琳娜携 0 影照（15433 生命）普通 E 对 70 级杜拉罕（A3）",
+    "evidence": "verified_in_game",
+    "reference": "3.3 玩家 P0 实测。同 A1 配置，照局外生命调至 15433（跨过 15400 线），未暴击跳字 1085（连续换算 11.0825% 增伤得 1084.0171 ceil；同时复证跳字向上取整），与 A1/A2 三组全部 0 误差。",
+    "version": "3.3",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1561,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 1,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "disc",
+            "input": {
+              "discs": [
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            }
+          }
+        },
+        "second": {
+          "agent": 1341,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 11,
+              "dodge": 11,
+              "assist": 11,
+              "special": 11,
+              "chain": 11
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 15433
+              },
+              "equipped_set_counts": {}
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "buffs": {
+        "groups": {
+          "second/zhao.spring": true
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1561002,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 1111.1175172499998,
+      "displayed_damage": 1112.1,
+      "noncritical_displayed_damage": 1085,
+      "tolerance": 1e-8
+    }
   }
 ]

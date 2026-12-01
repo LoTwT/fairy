@@ -71,8 +71,9 @@ fn real_initial_stat_conversions_match_between_panel_and_discs() -> Result<()> {
         rules: &audit.catalog,
         registry: &registry,
     };
-    let [case, ..]: [GoldenCase; 2] =
+    let cases: Vec<GoldenCase> =
         serde_json::from_slice(&fs::read(root.join("data/golden/p0-direct-3.3.json"))?)?;
+    let case = cases.into_iter().next().unwrap();
     let mut request = AnalysisRequest {
         input: case.input,
         target_slot: AgentSlot::First,
