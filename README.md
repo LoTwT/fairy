@@ -9,7 +9,9 @@
 | `fairy-solver` | 伤害分析、词条对比、背包配装求解与外部 JSON 导入，支持 WebAssembly |
 | `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
 | `fairy-cli` | 本地命令行入口 |
-| `fairy-wasm` | 从静态运行包提供 WebAssembly JSON 接口，支持计算、开关差值、分析、配装求解和导入 |
+| `fairy-wasm` | 从静态运行包提供 WebAssembly JSON 接口，支持字节加载、目录索引、计算、开关差值、分析、配装求解、导入与预设 |
+
+Web 静态工作台位于 `web/`（基于 Vue 3 + Vite + TypeScript + `fairy-wasm`，全量本地离线计算），开发与 Cloudflare Pages 部署见 [web/README.md](web/README.md)。
 
 从仓库根目录运行以下命令。
 
@@ -64,6 +66,8 @@ cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
+./scripts/build-web-wasm.sh --dev --with-local-bundle 3.3
+pnpm --dir web typecheck && pnpm --dir web test
 ```
 
 本地打包发布产物（`fairy-cli`、`fairy-wasm` 与 `SHA256SUMS.txt`，可选附带本地快照生成的离线运行包）：

@@ -19,7 +19,7 @@ cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|
 
 默认 `auto` 识别展柜、截图草稿或背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录（导入 `screenshot-draft` 且未用 `--bundle` 时同步加载 `--rules-root` 以执行局外面板对账）。省略两个输出参数时，stdout 返回包含 `agents`、`inventory`、`warnings`（以及截图草稿模式下的 `reports`）的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
 
-- `enka` 接受 `PlayerInfo.ShowcaseDetail.AvatarList`，保留展柜中的角色养成和装备。驱动盘由原始套装及属性 ID 识别，百分比词条使用原始万分值，副词条按基础值和档数计算。无法识别的角色、音擎或驱动盘会跳过相应条目并报告提示。[Enka.Network ZZZ API](https://github.com/EnkaNetwork/API-docs/blob/master/docs/zzz/api.md)
+- `enka` 接受 `PlayerInfo.ShowcaseDetail.AvatarList`，保留展柜中的角色养成和装备。驱动盘由原始套装及属性 ID 识别，百分比词条使用原始万分值，副词条按基础值和档数计算；账号 UID 在生成盘 ID 前执行确定性不可逆 SHA-256 短哈希（`enka:acct-<12位十六进制>:<equip_uid>`），全链路不落盘明文 UID。无法识别的角色、音擎或驱动盘会跳过相应条目并报告提示。[Enka.Network ZZZ API](https://github.com/EnkaNetwork/API-docs/blob/master/docs/zzz/api.md)
 - `drive-discs` 接受 Fairy 原生 `InventoryDisc[]`、`zzz_calculator` v1 个人备份或驱动盘导出，以及数组、`{ "discs": [...] }`、`{ "driveDiscs": [...] }` 形式的通用备份。个人备份读取当前账号的驱动盘。驱动盘可用游戏套装 ID 或 3.3 中文套装名。非法盘件会报告行号和原因并终止导入。
 - `screenshot-draft` 接受从米游社战绩卡片等截图提取的单份对象、数组或 `{ "format": "fairy-screenshot-draft", "drafts": [...] }`。支持 3.3 中文代理人/音擎/套装名、米游社核心技编号（`"01"` 至 `"07"` 或 `"A"` 至 `"F"`，对应内部 `core_level` `0..=6`）、带 `%` 数值字符串区分同名百分比/固定词条、副词条可选 `upgrade_count`（`+1`/`+2`/`+3` 强化徽章）以及可选的顶部局外面板 `panel`（支持 `{ "total", "base", "bonus" }` 拆分）。
   - **隐私脱敏**：草稿格式不定义也不保留 `uid`、`nickname` 等账号字段；若输入误带此类键，导入器会自动忽略并给出提示。
@@ -39,7 +39,7 @@ cargo run -p fairy-cli -- analyze --agent agents.json --team auto --field 690501
 
 - `--agent` 兼容 `import` 完整输出（`ImportResult`）、`--agents-output` 数组、单个 `ImportedAgent` 或 `AgentBuildInput`；多名代理人时可用 `--agent-name` 或 `--agent-index` 选择。
 - `--rotation` 默认 `auto`：包含 15 套专属爆发/异常轴——直伤/贯穿/锐化（零号·安比、叶瞬光、仪玄、星见雅、伊芙琳、朱鸢、克拉蕾）以及异常/耀变/乱流/异放/极性紊乱（蕾米埃尔、菲欧妮、维琳娜、薇薇安、月城柳、简、爱丽丝、爱芮）；其余代理人自动按目录选取最高倍率招式构成 `standard` 循环。流明单人按 P0 实测回落 0% 中立抗性。
-- `--team` 可选（省略则按单人计算）：填入 `auto` 或专属 3 人配队预设 ID（如 `remiel-lumen-anomaly`、`fioni-velina-turbulence`、`velina-fioni-turbulence`、`vivian-yanagi-abloom`、`yanagi-vivian-disorder`、`jane-burnice-assault`、`silver-anby-aftershock`、`yixuan-sheer-team`、`miyabi-frost-team`、`yeshunguang-verdict-team`）。CLI 优先复用导入文件中已存在的对应队友配装，缺失槽位自动补齐 60 级核心 F 的标准化基线队友模板，并按角色已解锁条件启用核心配队增益组（含耀变双虚曜样本、薇薇安动态元素异放、维琳娜显式基准乱流段）。未设专属配队的代理人用 `--team auto` 自动搭配通用双支援队。
+- `--team` 可选（省略则按单人计算）：填入 `auto` 或专属 3 人配队预设 ID（如 `remiel-lumen-anomaly`、`fioni-velina-turbulence`、`velina-fioni-turbulence`、`vivian-yanagi-abloom`、`yanagi-vivian-disorder`、`jane-burnice-assault`、`silver-anby-aftershock`、`yixuan-sheer-team`、`miyabi-frost-team`、`yeshunguang-verdict-team`）。CLI 优先复用导入文件中已存在的对应队友配装，缺失槽位自动补齐 60 级核心 F 的标准化基线队友模板，并按角色已解锁条件启用核心配队增益组（含耀变双虚曜样本、薇薇安动态元素异放含风属性 `20013315`、维琳娜双 P1 基准乱流段）。未设专属配队的代理人用 `--team auto` 自动搭配通用双支援队。
 - `--field` / `--field-stage` / `--field-buff`（可多次传入）：一键挂载 3.1–3.3 危局强袭战或式舆防卫战场地预设、指定房间/首领阶段与三选一或状态增益（支持短 ID 如 `690501` / `69015003` 或中文名如 `库萨里库` / `极魄`）。指定 `--field` 且省略 `--enemy` 时自动联动该阶段主首领（实际等级、血量、防御与抗性）；用 `preset --list-fields [筛选词]` 可查看已绑定结构化规则的 12 期场地、首领与增益。
 - `--enemy` 默认在未指定 `--field` 时取 `boss-70`（70 级标准首领，防御 952.8、0% 抗性、失衡 150%），可选 `boss-70-weak`（-20% 抗性）、`boss-70-resist`（+20% 抗性）、`stage` 或任意目录敌人 ID。
 - `calc`、`analyze`、`optimize`、`import` 均支持 `--output-format json|markdown`（默认 `json` 保持脚本兼容；`markdown` 输出中文摘要表）。WASM 对应提供 `FairyEngine.import_json`、`FairyEngine.build_preset_input`、`FairyEngine.list_agent_presets` 与 `FairyEngine.list_field_presets`。
@@ -56,4 +56,4 @@ cargo run -p fairy-cli -- analyze --agent agents.json --team auto --field 690501
 
 命中的 `context.target_hp_ratio` 可指定目标当前生命值占最大生命值的比例，范围为 0 至 1。省略时，依赖目标血量的条目条件不成立。
 
-组合只评估用户指定的状态与次数。招式引起的延迟或附带事件拥有独立结算类型和继承规则，最终与父招式合计。已录入的技能可按 ID 使用，其他技能由 `custom_skills` 提供段数据并标记待核对。用 `context` 填写异常剩余秒数、阈值、有效积蓄贡献与虚曜样本。邦布贡献使用空槽位，需在队伍中选择实际邦布。缺少乱流倍率表时，调用者须提供基础倍率、补偿周期和每周期倍率。
+组合只评估用户指定的状态与次数。招式引起的延迟或附带事件拥有独立结算类型和继承规则，最终与父招式合计。已录入的技能可按 ID 使用，其他技能由 `custom_skills` 提供段数据并标记待核对。用 `context` 填写异常剩余秒数、阈值、有效积蓄贡献、虚曜样本或可选的 `turbulence_coefficients` 覆写（6 种非风非流明元素未显式提供时采用双 P1 默认乱流表）。邦布贡献使用空槽位，需在队伍中选择实际邦布。

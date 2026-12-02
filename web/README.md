@@ -7,7 +7,8 @@
 在仓库根目录执行：
 
 ```sh
-# 1. 编译 fairy-wasm 并从本地 Nanoka 3.3 快照生成 web/.local-bundle/（含 bundle-manifest.json）
+# 1. 编译 fairy-wasm 并从本地 Nanoka 3.3 快照生成 web/.local-bundle/（含 bundle-manifest.json；
+#    若检测到 data/rules/、data/raw/ 或 crates/ 比缓存更新会自动重建运行包）
 ./scripts/build-web-wasm.sh --dev --with-local-bundle 3.3
 
 # 2. 安装前端依赖

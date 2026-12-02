@@ -8,7 +8,7 @@
 
 柳的下弦分段使用独立 ID，现有额外能力的积蓄判定仍按真实 ID 匹配。保留既有计算对照用到的技能条目，原表另有非零积蓄时提供同名「含积蓄」变体。席德的 `1416004` 包含自动衔接的崩坠一、二式。希格莉德的 `1591002` 可计算三段敛枪式连用，三段共用该条目的逐命中状态。叶瞬光的招式登记为物理，开启 `yeshunguang.verdict` 后由现有规则转换为凛刃。飞光按单点青溟剑势结算时，按记录内提示以 `distance_multiplier` 输入原表比例 `1/6`。
 
-真实快照集成测试逐个核对 62 名代理人的伤害参数行，并检查 4,612 条效果中出现的每个 `SkillIs` 引用均可解析且持有者一致。同一动作的伤害和失衡展示表可能重复同一参数行，覆盖检查按动作、行 ID 和系数去重。
+真实快照集成测试逐个核对 62 名代理人的伤害参数行，并检查全部 5,250 条效果中出现的每个 `SkillIs` 引用均可解析且持有者一致。同一动作的伤害和失衡展示表可能重复同一参数行，覆盖检查按动作、行 ID 和系数去重。
 
 ## 离线静态运行包
 
@@ -18,7 +18,7 @@
 
 `calc`、`analyze` 和 `optimize` 加上 `--bundle <path>` 后直接用包内数据构建引擎，跳过读取本地快照和审计规则。包的游戏版本须与 `--version` 一致，默认是 3.3。省略 `--bundle` 时，命令继续从 `--cache-root` 和 `--rules-root` 加载。
 
-`fairy-wasm` 的 `FairyEngine.from_bundle_json` 接受运行包 JSON 字符串。引擎可重复使用，`version()` 返回游戏版本，`summary_json()` 返回版本、快照摘要和目录计数。计算与两种开关差值接口接收 `CalculationInput` JSON，`analyze` 和 `optimize` 分别接收 [`AnalysisRequest` 和 `OptimizeRequest`](analysis-and-optimizer.md) JSON。结果返回 JSON 字符串，失败会抛出包含错误消息的 JavaScript 字符串。原生 Rust 可调用对应的 `_rust` 方法。
+`fairy-wasm` 的 `FairyEngine.from_bundle_json` 与 `from_bundle_bytes` 分别接受运行包 JSON 字符串或 UTF-8 字节切片。引擎可重复使用，`version()` 返回游戏版本，`summary_json()` 返回版本、快照摘要和目录计数，`catalog_index_json()` 返回前端下拉目录轻量索引。计算与两种开关差值接口接收 `CalculationInput` JSON，`analyze` 和 `optimize` 分别接收 [`AnalysisRequest` 和 `OptimizeRequest`](analysis-and-optimizer.md) JSON；另提供 `import_json`、`build_preset_input`、`list_agent_presets` 与 `list_field_presets`。结果返回 JSON 字符串，失败会抛出包含错误消息的 JavaScript 字符串。原生 Rust 可调用对应的 `_rust` 方法。
 
 ## 人工签收清单
 
@@ -44,7 +44,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 - 凯撒的荣光之盾攻击与潘引壶的通窍各选一个实际受益槽位。赛斯可分别记录自己的匪石之盾及持盾的入场队友。凯撒的战意激昂要求其他队友拥有招架支援或同阵营。
 - 战意激昂和气绝绑定当前敌人，按本地 ZZZ-HP 对照加入通用增伤区。赛斯的意气风发降低目标所有属性桶的异常积蓄抗性。
-- 本的初始防御转初始攻击属于局外面板。照的暴率在局内连续读取初始生命计算，M6 将同一转化提高至 125%。凝聚力在 15000 初始生命之上每满 400 点加 1% 增伤，连同基础 10% 上限为 40%。
+- 本的初始防御转初始攻击属于局外面板。照的暴率在局内连续读取初始生命计算，M6 将同一转化提高至 125%。凝聚力经 3.3 游戏内 P0 实测确认为连续线性换算：在 15000 初始生命之上按 `(初始生命 − 15000) / 40000` 连续增加增伤（非每满 400 点整档），连同基础 10% 上限为 40%。
 - 照、卢西娅和伊德海莉的涌泉共用 `ether_veil.wellspring.hp`，全队最大生命只增加一次。涌泉授予通用帷幕状态 `ether_veil.active` 和涌泉专属状态 `ether_veil.wellspring.active`。伊德海莉 M4 读取专属状态。千夏、南宫羽和爱芮的妄想重奏共用 `ether_veil.delusion.atk`，全队攻击只加一次 50，并只授予通用状态。照的涌泉攻击可在帷幕结束后用 `zhao.spring_linger` 表示尚在持续的快照。其他已生效的帷幕可用 `zhao.other_veil` 表示。
 - 凯撒 M6 的主要目标增伤默认启用，计算次要目标时可关闭 `caesar.m6.primary` 条目。招式施加后的暴率与暴伤使用独立快照开关。附带伤害和资源条款保留在原文和忽略条款中。
 
@@ -56,7 +56,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 橘福福的虎啸从初始攻击 2800 起按超出部分连续转模，每 100 点对应 5% 暴伤，3400 达到额外 30% 上限。 [ZZZ-HP 转模实现](https://github.com/Nie7bai/ZZZ-HP/blob/d22699a7e1b8d25fab5ad1531055e9d58523a03c/zzz-hp/src/utils/buffEffect.ts#L567-L578)
 - 琉音 M2 的恶意投诉同时提高失衡易伤和通用增伤。南宫羽的核心与 M4 精通记入局内，掌控转冲击读取初始面板。南宫羽的可爱地雷飞天撞使用逐命中标记 `nangongyu.landmine`，精准蓄力另加 `nangongyu.perfect_charge`。
 - 诺姆的 `norma.barrage` 同时控制等级攻击和全队增伤。等级攻击按 `44 + 14 × (等级 − 1)` 结算，60 级为 870。精准制导暂读取转模前局内贯穿力。技术鸿沟在 M0–M1 每层 3%，在 M2 起每层 6%。M6 以 `norma.armor_piercing` 和 `norma.high_explosive` 区分破甲弹头和高爆弹头。
-- 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性。该条使用 Nanoka 的 8% 直伤易伤，乘区待实测。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
+- 洛克茜的热夜初拥按 ZZZ-HP 对照读取初始回能和初始暴率。用 `roxy.imbue_bonus.<元素>` 标记实际生效的浸染或净化属性，可同时指定多个属性，风伤只领取一次。锋御仅获得锐暴伤，其他角色获得普通暴伤。`roxy.weathered_imbue.<元素>` 标记风化目标当前浸染属性，写入独立浸染增伤区 `combat_direct_imbue_damage_bonus`（`+8%`），与基础浸染开关（`roxy.imbue` 默认 `+10%`，同队风角色互斥防双算）区内置加合计 `18%`。用 `roxy.wind_chill` 和 `roxy.giant_whirl` 指定小心风寒与巨型风旋的实际命中。
 
 ## 2.x–3.x 异常规则
 
@@ -77,7 +77,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 耀嘉音的追发震音攻击加成按槽位开关指定当前持有者。开启自身及实际入场队友的对应条目。
 - 丽娜 M1 的穿透增益为原值的 130%，上限 39%。潜能常驻穿透率为局外 1.6%，人偶增益期间再按潜能档位转模全队攻防。
 - 柚叶 M6 的每层 105% 加到紊乱基础倍率。M1 提高额外能力的异常和紊乱增伤，积蓄效率仍为原值。
-- 妮可额外能力按 Nanoka 原文录入 25% 以太增伤，当前乘区保留待实测标记。
+- 妮可额外能力按 Nanoka 原文与双 P1 共识录入 25% 以太增伤（`Consensus`）。
 
 3.3 的 103 件音擎均绑定精炼 1 至 5 的原文，共 515 个字段。天赋数值按各档 Nanoka 独立录入，在局内阶段结算。条件和层数读取当前快照。一次性回能、盾量、未建模的附带伤害及计时保留在对应条目的 `ignored_clauses`。音擎的“能量获得效率”与“能量自动回复”分开：前者进入效果追踪或忽略条款，后者才进入回能面板。13011 与 13101 的受击、闪反或支援攻击回能效率保留在对应条目的 `ignored_clauses`，不写入局外回能转模。
 
@@ -91,7 +91,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 - 朱鸢、丽娜、妮可演示强化武装、跨人穿透、敌方减防、以太增伤与两套摇摆爵士四件套去重。规则覆盖丽娜和妮可核心技各档及防暴者Ⅵ型精炼各档。
 - 仪玄演示贯穿力、音擎白值、云岿如我两件套与四件套满层联动。
-- 简演示啮咬、强击异常暴击与影画。柳、薇薇安、维琳娜演示极性紊乱、异放、乱流与浸染。乱流通用表仍需实测，浸染增伤可传入已签收的数值。
+- 简演示啮咬、强击异常暴击与影画。柳、薇薇安、维琳娜演示极性紊乱、异放、乱流与浸染。乱流未显式覆写时采用双 P1 一致的 6 属性基准表（待 P0 终验），基础浸染默认 `+10%` 并覆盖全部 3 名风属性代理人（`velina`/`roxy`/`severian` 互斥防双算，仍支持通过 `bonus` 参数覆写）。
 - 克拉蕾演示初始暴伤转暴率、残痕、毁伤与影画倍率。蕾米埃尔演示多份虚曜、异化及注册的本人耀变路径。
 - 真实伤害在解析对照中通过显式基础项验证。
 
@@ -109,8 +109,8 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 - 安比的 `anby.after_basic_third` 标记第三段后衔接，已有快速特技 ID 可直接识别。M6 的 `anby.charge_spent` 标记本次命中消耗充能。
 - 珂蕾妲潜能版消耗熔炉升温时，全队固定增伤 35%。使用 `koleda.enhanced_basic_second` 标记第二段，每消耗一层再给该段 +10% 增伤和 +20% 失衡。莱卡恩潜能的非冰 +30% 归入目标侧通用增伤，烈霜沿用冰桶；围猎离场招式可标记 `lycaon.off_field_hunt`。
-- 莱卡恩 M6 每层 10% 按 NGA 导论 §1.2 归入通用增伤。本地 ZZZ-HP 归入易伤，规则标为 `NeedsVerify`。用固定招式和目标交叉对照层数、通用增伤及易伤以验证加乘关系。详见[待确认项](open-questions.md#静态规则包待补证)。
-- 莱特按取得昂扬时的局内转模前冲击计算。超过 170 的部分暂按每满 10 点计算，单层为 1.25% 加每档 0.25%，再按有效层数相乘并截断总量。M0–M1 上限 75%，M2+ 为 90%。阶段和取整见[待确认项](open-questions.md#静态规则包待补证)。
+- 莱卡恩 M6 每层 10% 按 NGA 导论 §1.2 归入通用增伤。本地 ZZZ-HP 归入易伤，规则标为 `NeedsVerify`。用固定招式和目标交叉对照层数、通用增伤及易伤以验证加乘关系。详见[待确认项](open-questions.md)。
+- 莱特按取得昂扬时的局内转模前冲击计算。超过 170 的部分暂按每满 10 点计算，单层为 1.25% 加每档 0.25%，再按有效层数相乘并截断总量。M0–M1 上限 75%，M2+ 为 90%。阶段和取整见[待确认项](open-questions.md)。
 - 青衣的羁服层数同时驱动失衡易伤、太平令增伤和 M2 满层失衡增益。波可娜的困迹在 M0–M5 检查追加攻击标签，M6 扩展到常规伤害。`pulchra.nightmare` 区分噩梦袭影。
 
 ## 1.x 异常规则
@@ -141,7 +141,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 - 希希芙的核心 M0 与 M1 无视防御档互斥。命中标签 `cissia.corrosion` 标记蚀骨，冷血由终结技后的快照开关单独控制。佩洛伊斯的耀斑能量获得效率进入效果追踪，M6 绑定快照的「影画效果未揭示」。
 - 希格莉德使用 `imbued` 标记浸染目标，`sigrid.spear_tip_fourth` 标记具备出枪式判定的普攻第四段，`sigrid.after_parry` 标记格挡后的敛枪式。赛维里安按其他风属性队友确定增伤档，额外能力的转模最多计入 100% 暴率。
 
-未签收的独立附伤、动作替换与资源时序保留在相应 `ignored_clauses`。阶段、取整与帷幕待测项见[待确认项](open-questions.md#静态规则包待补证)。
+未签收的独立附伤、动作替换与资源时序保留在相应 `ignored_clauses`。阶段、取整与帷幕待测项见[待确认项](open-questions.md)。
 
 ## 场地规则
 
@@ -161,7 +161,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 耀变含多份虚曜时，`radiance_samples` 按输入顺序记录每份样本实际使用的面板及效果。样本关联 `segments` 中左闭右开的段索引。顶层记录招式本身的触发上下文。
 
-`verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整期望伤害、期望显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。`expected.noncritical_displayed_damage` 独立核对未暴击跳字，要求整数精确匹配。安比首段普攻（`p0-direct-3.3.json`）与蕾米埃尔垂虹耀变（`p0-radiance-3.3.json`）记录游戏内 P0 跳字，期望伤害来自解析复算。
+`verify-golden` 读取 `data/golden/` 下的 JSON 用例数组，对照未取整期望伤害、期望显示伤害和可选的失衡或积蓄。用例附 `version`、`evidence`、`reference`、`input`、`expected`，并指定误差容限。`expected.noncritical_displayed_damage` 独立核对未暴击跳字，要求整数精确匹配。安比首段普攻与照凝聚力三档生命对比（`p0-direct-3.3.json`）及蕾米埃尔垂虹耀变四组样本（`p0-radiance-3.3.json`）记录游戏内 P0 跳字，期望伤害来自解析复算。
 
 音擎白值与核心技乘算基数的 P0 样本位于 `data/golden/panel/`，由真实快照集成测试核对。面板精度容差见[公式规范](formulas-3.3.md#数值与结算单位)。
 
@@ -171,4 +171,4 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 伤害和失衡倍率及两者的等级成长均以万分比读取。异常积蓄使用原始 `attribute_infliction` 单位。有明确重复次数的独立倍率保留各段。源表只提供合计值的行按原表结算，逐击跳字仍需实测。每秒及可延长阶段由组合显式给出次数。丽娜「晨间清扫」原文同时列出物理和电伤，参数表未逐段对应，当前条目标记 `NeedsVerify`。
 
-追加攻击由 `Aftershock` 招式标签或效果授予的 `attack.aftershock` 状态判定。如影相随两件套与波可娜困迹均支持这两个入口。如影相随也适用于冲刺攻击。希格莉德的浸染增伤接受维琳娜授予的 `imbued` 状态或单次命中的同名标签。
+追加攻击由 `Aftershock` 招式标签或效果授予的 `attack.aftershock` 状态判定。如影相随两件套与波可娜困迹均支持这两个入口。如影相随也适用于冲刺攻击。希格莉德的浸染增伤接受风属性队友（维琳娜/洛克茜/赛维里安）授予的 `imbued` 状态或单次命中的同名标签。
