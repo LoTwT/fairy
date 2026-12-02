@@ -1,4 +1,10 @@
 /data/raw/
 /target/
+/web/node_modules/
+/web/dist/
+/web/src/wasm/
+/web/.local-bundle/
+/web/public/bundle-*.json*
+/web/.wrangler/
 .DS_Store
 *.log
