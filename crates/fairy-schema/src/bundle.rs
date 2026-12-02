@@ -86,6 +86,12 @@ impl RuntimeBundle {
         Ok(bundle)
     }
 
+    pub fn from_json_slice(bytes: &[u8]) -> Result<Self, RuntimeBundleError> {
+        let bundle: Self = serde_json::from_slice(bytes).map_err(RuntimeBundleError::Decode)?;
+        bundle.validate()?;
+        Ok(bundle)
+    }
+
     pub fn to_json(&self) -> Result<String, RuntimeBundleError> {
         self.validate()?;
         serde_json::to_string(self).map_err(RuntimeBundleError::Encode)

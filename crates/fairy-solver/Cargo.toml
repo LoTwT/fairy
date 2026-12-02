@@ -10,6 +10,7 @@ fairy-formula.workspace = true
 fairy-schema.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 
 [lints]
 workspace = true

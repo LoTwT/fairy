@@ -3,10 +3,76 @@
 use std::fmt::Display;
 
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{EntityId, RuntimeBundle, RuntimeBundleError};
+use fairy_schema::{Element, EntityId, RuntimeBundle, RuntimeBundleError, Specialty};
 use fairy_solver::{analysis, import::import_external_json_with_engine, optimizer, preset};
 use serde::{Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
+
+#[derive(Debug, Serialize)]
+struct CatalogIndex<'a> {
+    schema_version: u32,
+    game_version: &'a str,
+    snapshot_sha256: &'a str,
+    agents: Vec<AgentIndexItem<'a>>,
+    w_engines: Vec<WEngineIndexItem<'a>>,
+    drive_discs: Vec<DriveDiscIndexItem<'a>>,
+    bangboos: Vec<BangbooIndexItem<'a>>,
+    boss_presets: Vec<BossPresetIndexItem<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+struct AgentIndexItem<'a> {
+    id: &'a EntityId,
+    name: &'a str,
+    element: Element,
+    specialty: Specialty,
+    faction: &'a str,
+    rarity: u8,
+    max_potential: u8,
+}
+
+#[derive(Debug, Serialize)]
+struct WEngineIndexItem<'a> {
+    id: &'a EntityId,
+    name: &'a str,
+    specialty: Specialty,
+    rarity: u8,
+}
+
+#[derive(Debug, Serialize)]
+struct DriveDiscIndexItem<'a> {
+    id: &'a EntityId,
+    name: &'a str,
+}
+
+#[derive(Debug, Serialize)]
+struct BangbooIndexItem<'a> {
+    id: &'a EntityId,
+    name: &'a str,
+    rarity: u8,
+}
+
+#[derive(Debug, Serialize)]
+struct BossPresetIndexItem<'a> {
+    id: &'a EntityId,
+    name: &'a str,
+    field_id: &'a str,
+    encounters: Vec<BossEncounterIndexItem<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+struct BossEncounterIndexItem<'a> {
+    enemy_preset_id: String,
+    stage_id: &'a str,
+    room: &'a str,
+    name: &'a str,
+    level: u16,
+    hp: f64,
+    defense: f64,
+    stun_threshold: f64,
+    weakness: &'a [Element],
+    resistant: &'a [Element],
+}
 
 #[wasm_bindgen]
 pub struct FairyEngine {
@@ -20,12 +86,20 @@ impl FairyEngine {
         Self::from_bundle_json_rust(bundle_json).map_err(to_js_error)
     }
 
+    pub fn from_bundle_bytes(bytes: &[u8]) -> Result<FairyEngine, JsValue> {
+        Self::from_bundle_bytes_rust(bytes).map_err(to_js_error)
+    }
+
     pub fn version(&self) -> String {
         self.bundle.game_version.clone()
     }
 
     pub fn summary_json(&self) -> Result<String, JsValue> {
         self.summary_json_rust().map_err(to_js_error)
+    }
+
+    pub fn catalog_index_json(&self) -> Result<String, JsValue> {
+        self.catalog_index_json_rust().map_err(to_js_error)
     }
 
     pub fn evaluate_combo(&self, input_json: &str) -> Result<String, JsValue> {
@@ -86,6 +160,13 @@ impl FairyEngine {
         })
     }
 
+    pub fn from_bundle_bytes_rust(bytes: &[u8]) -> Result<Self, RuntimeBundleError> {
+        Ok(Self {
+            bundle: RuntimeBundle::from_json_slice(bytes)?,
+            registry: CustomRuleRegistry::standard(),
+        })
+    }
+
     pub fn summary_json_rust(&self) -> Result<String, serde_json::Error> {
         let bundle = &self.bundle;
         serde_json::to_string(&serde_json::json!({
@@ -102,6 +183,87 @@ impl FairyEngine {
             "effects": bundle.rules.effects.len(),
             "skills": bundle.rules.skills.len(),
         }))
+    }
+
+    pub fn catalog_index_json_rust(&self) -> Result<String, serde_json::Error> {
+        let bundle = &self.bundle;
+        let catalog = &bundle.catalog;
+        let index = CatalogIndex {
+            schema_version: bundle.schema_version,
+            game_version: &bundle.game_version,
+            snapshot_sha256: &bundle.snapshot_sha256,
+            agents: catalog
+                .agents
+                .iter()
+                .map(|agent| AgentIndexItem {
+                    id: &agent.id,
+                    name: &agent.name,
+                    element: agent.element,
+                    specialty: agent.specialty,
+                    faction: &agent.faction,
+                    rarity: agent.rarity,
+                    max_potential: agent.potentials.len().min(usize::from(u8::MAX)) as u8,
+                })
+                .collect(),
+            w_engines: catalog
+                .w_engines
+                .iter()
+                .map(|engine| WEngineIndexItem {
+                    id: &engine.id,
+                    name: &engine.name,
+                    specialty: engine.specialty,
+                    rarity: engine.rarity,
+                })
+                .collect(),
+            drive_discs: catalog
+                .drive_discs
+                .iter()
+                .map(|disc| DriveDiscIndexItem {
+                    id: &disc.id,
+                    name: &disc.name,
+                })
+                .collect(),
+            bangboos: catalog
+                .bangboos
+                .iter()
+                .map(|bangboo| BangbooIndexItem {
+                    id: &bangboo.id,
+                    name: &bangboo.name,
+                    rarity: bangboo.rarity,
+                })
+                .collect(),
+            boss_presets: catalog
+                .boss_presets
+                .iter()
+                .map(|boss| BossPresetIndexItem {
+                    id: &boss.id,
+                    name: &boss.name,
+                    field_id: &boss.field_id,
+                    encounters: boss
+                        .encounters
+                        .iter()
+                        .map(|enc| BossEncounterIndexItem {
+                            enemy_preset_id: preset::stage_enemy_preset_id(
+                                &boss.field_id,
+                                &enc.stage_id,
+                                &enc.room,
+                                &enc.monster.variant_id,
+                            ),
+                            stage_id: &enc.stage_id,
+                            room: &enc.room,
+                            name: &enc.monster.name,
+                            level: enc.monster.level,
+                            hp: enc.monster.hp,
+                            defense: enc.monster.defense,
+                            stun_threshold: enc.monster.stun_threshold,
+                            weakness: &enc.monster.weakness,
+                            resistant: &enc.monster.resistant,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        };
+        serde_json::to_string(&index)
     }
 
     pub fn evaluate_combo_rust(&self, input_json: &str) -> Result<String, String> {

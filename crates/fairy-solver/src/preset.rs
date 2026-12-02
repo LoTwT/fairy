@@ -2019,6 +2019,15 @@ fn field_mode_label(mode: FieldMode) -> &'static str {
     }
 }
 
+pub fn stage_enemy_preset_id(
+    field_id: &str,
+    stage_id: &str,
+    room_id: &str,
+    variant_id: &EntityId,
+) -> String {
+    format!("{field_id}#{stage_id}#{room_id}#{}", variant_id.0)
+}
+
 fn primary_stage_encounter(field_id: &str, stage: &FieldStage) -> Option<FieldEncounterSummary> {
     stage
         .rooms
@@ -2030,7 +2039,12 @@ fn primary_stage_encounter(field_id: &str, stage: &FieldStage) -> Option<FieldEn
         })
         .max_by(|(_, left), (_, right)| left.hp.total_cmp(&right.hp))
         .map(|(room_id, monster)| FieldEncounterSummary {
-            enemy_preset_id: format!("{field_id}#{}#{room_id}#{}", stage.id, monster.variant_id.0),
+            enemy_preset_id: stage_enemy_preset_id(
+                field_id,
+                &stage.id,
+                room_id,
+                &monster.variant_id,
+            ),
             name: monster.name.clone(),
             level: monster.level,
             hp: monster.hp,

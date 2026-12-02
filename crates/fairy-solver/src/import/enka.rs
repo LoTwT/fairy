@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use anyhow::{Context, Result, bail, ensure};
 use fairy_schema::{
@@ -7,6 +8,7 @@ use fairy_schema::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::{
     ExternalId, ImportResult, ImportedAgent, insert_disc, is_ratio, max_disc_level, slot_index,
@@ -85,7 +87,9 @@ pub(super) fn import(catalog: &NormalizedCatalog, value: &Value) -> Result<Impor
         .context("Enka 展柜 UID 无效")?;
     let prefix = account
         .as_ref()
-        .map_or_else(|| "enka".to_owned(), |uid| format!("enka:{}", uid.text()));
+        .map(ExternalId::text)
+        .filter(|uid| !uid.is_empty())
+        .map_or_else(|| "enka".to_owned(), |uid| account_hash_prefix(&uid));
     let mut result = ImportResult::default();
     let mut disc_ids = BTreeMap::new();
     let mut agent_ids = BTreeSet::new();
@@ -166,6 +170,15 @@ pub(super) fn import(catalog: &NormalizedCatalog, value: &Value) -> Result<Impor
         result.warnings.push("Enka 展柜没有公开角色".to_owned());
     }
     Ok(result)
+}
+
+fn account_hash_prefix(uid: &str) -> String {
+    let digest = Sha256::digest(format!("fairy:enka:v1:{uid}").as_bytes());
+    let mut hex = String::with_capacity(12);
+    for byte in &digest[..6] {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    format!("enka:acct-{hex}")
 }
 
 fn training(avatar: &Avatar, record: &fairy_schema::AgentRecord) -> Result<AgentTraining> {

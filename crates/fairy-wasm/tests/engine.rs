@@ -403,3 +403,158 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
         serde_json::from_str(&engine.evaluate_combo_rust(&calc_input).unwrap()).unwrap();
     assert!(evaluated["totals"]["damage"].as_f64().unwrap() > 0.0);
 }
+
+#[test]
+fn loads_bundle_from_bytes_and_exports_catalog_index() {
+    let growth = GrowthRate {
+        hp: 0.0,
+        attack: 0.0,
+        defense: 0.0,
+    };
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    let catalog = NormalizedCatalog {
+        version: "3.3".into(),
+        snapshot_id: "b".repeat(64),
+        agents: vec![AgentRecord {
+            id: EntityId(1011),
+            name: "安比".into(),
+            rarity: 3,
+            specialty: Specialty::Stun,
+            element: Element::Electric,
+            special_element_description: None,
+            faction: "狡兔屋".into(),
+            has_parry_assist: true,
+            base_stats: StatSheet::default(),
+            growth_per_level: growth,
+            promotions: Default::default(),
+            core_upgrades: Default::default(),
+            core_effects: Vec::new(),
+            mindscapes: Default::default(),
+            potentials: [(
+                EntityId(1),
+                TextEffect {
+                    name: "潜能一".into(),
+                    description: text(),
+                },
+            )]
+            .into(),
+            skills: Vec::new(),
+            skill_groups: Vec::new(),
+        }],
+        w_engines: vec![WEngineRecord {
+            id: EntityId(12001),
+            name: "「月相」-望".into(),
+            specialty: Specialty::Attack,
+            rarity: 2,
+            base_attribute: AttributeValue {
+                stat: Some(StatKey::PreCombatAttack),
+                is_base: true,
+                name: "基础攻击力".into(),
+                raw_value: 32.0,
+                format: "{0}".into(),
+            },
+            advanced_attribute: AttributeValue {
+                stat: Some(StatKey::PreCombatAttackPercent),
+                is_base: false,
+                name: "攻击力".into(),
+                raw_value: 0.08,
+                format: "{0:0.0%}".into(),
+            },
+            level_curves: Default::default(),
+            promotion_curves: Default::default(),
+            refinements: Default::default(),
+        }],
+        drive_discs: vec![DriveDiscRecord {
+            id: EntityId(31000),
+            name: "啄木鸟电音".into(),
+            two_piece: text(),
+            four_piece: text(),
+        }],
+        bangboos: vec![BangbooRecord {
+            id: EntityId(53001),
+            name: "企鹅布".into(),
+            rarity: 3,
+            base_stats: StatSheet::default(),
+            growth_per_level: GrowthRate {
+                hp: 0.0,
+                attack: 0.0,
+                defense: 0.0,
+            },
+            promotions: Default::default(),
+            promotion_attributes: Default::default(),
+            skills: Default::default(),
+            skill_properties: Default::default(),
+        }],
+        monsters: Vec::new(),
+        boss_presets: vec![BossPreset {
+            id: EntityId(69001),
+            name: "试炼".into(),
+            field_id: "deadly-assault/69001".into(),
+            encounters: vec![BossEncounter {
+                stage_id: "1001/69001/6900101".into(),
+                room: "69001011".into(),
+                monster: Encounter {
+                    card_id: EntityId(30024),
+                    variant_id: EntityId(11818),
+                    name: "牲鬼·布林格".into(),
+                    weakness: vec![Element::Ice],
+                    resistant: vec![Element::Physical],
+                    level: 70,
+                    hp: 8_737_162.92,
+                    attack: 3948.5,
+                    defense: 952.8,
+                    stun_threshold: 16_647.4,
+                    anomaly_infliction: 0.0,
+                },
+            }],
+        }],
+        field_presets: Vec::new(),
+        unresolved: Vec::new(),
+    };
+    let rules = RuleCatalog {
+        version: "3.3".into(),
+        effects: Vec::new(),
+        skills: Vec::new(),
+    };
+    let json = RuntimeBundle::new(catalog, rules)
+        .unwrap()
+        .to_json()
+        .unwrap();
+
+    assert!(matches!(
+        FairyEngine::from_bundle_bytes_rust(b"not-json"),
+        Err(RuntimeBundleError::Decode(_))
+    ));
+
+    let engine = FairyEngine::from_bundle_bytes_rust(json.as_bytes()).unwrap();
+    assert_eq!(engine.version(), "3.3");
+
+    let index: Value = serde_json::from_str(&engine.catalog_index_json_rust().unwrap()).unwrap();
+    assert_eq!(index["schema_version"], RUNTIME_BUNDLE_SCHEMA_VERSION);
+    assert_eq!(index["game_version"], "3.3");
+    assert_eq!(index["snapshot_sha256"], "b".repeat(64));
+
+    assert_eq!(index["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(index["agents"][0]["id"], 1011);
+    assert_eq!(index["agents"][0]["name"], "安比");
+    assert_eq!(index["agents"][0]["element"], "electric");
+    assert_eq!(index["agents"][0]["specialty"], "stun");
+    assert_eq!(index["agents"][0]["faction"], "狡兔屋");
+    assert_eq!(index["agents"][0]["rarity"], 3);
+    assert_eq!(index["agents"][0]["max_potential"], 1);
+
+    assert_eq!(index["w_engines"][0]["id"], 12001);
+    assert_eq!(index["w_engines"][0]["name"], "「月相」-望");
+    assert_eq!(index["drive_discs"][0]["id"], 31000);
+    assert_eq!(index["drive_discs"][0]["name"], "啄木鸟电音");
+    assert_eq!(index["bangboos"][0]["id"], 53001);
+    assert_eq!(index["bangboos"][0]["name"], "企鹅布");
+    assert_eq!(index["boss_presets"][0]["id"], 69001);
+    assert_eq!(
+        index["boss_presets"][0]["encounters"][0]["enemy_preset_id"],
+        "deadly-assault/69001#1001/69001/6900101#69001011#11818"
+    );
+}

@@ -199,6 +199,10 @@ fn enka_recovers_agent_weapon_and_six_discs() {
         panic!("展柜应导入为驱动盘配装")
     };
     assert_eq!(imported.inventory.len(), 6);
+    let serialized = serde_json::to_string(&imported).unwrap();
+    assert!(!serialized.contains("enka:42:"));
+
+    let mut shared_prefix: Option<String> = None;
     for (index, (disc, (stat, value))) in imported
         .inventory
         .iter()
@@ -213,7 +217,24 @@ fn enka_recovers_agent_weapon_and_six_discs() {
         .enumerate()
     {
         assert_eq!(disc.slot as usize, index + 1);
-        assert_eq!(disc.id, format!("enka:42:{}", 201 + index));
+        let expected_suffix = format!(":{}", 201 + index);
+        let prefix = disc
+            .id
+            .strip_suffix(&expected_suffix)
+            .expect("disc.id should end with :<equip_uid>");
+        let hash = prefix
+            .strip_prefix("enka:acct-")
+            .expect("disc.id should use hashed enka:acct-<hex> prefix");
+        assert_eq!(hash.len(), 12);
+        assert!(
+            hash.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+        if let Some(prev) = &shared_prefix {
+            assert_eq!(prev, prefix);
+        } else {
+            shared_prefix = Some(prefix.to_owned());
+        }
         assert_eq!(disc.equipped_by, Some(EntityId(1011)));
         assert_eq!(disc.locked, index == 5);
         assert_eq!(disc.piece.main_stat.stat, stat);
@@ -250,6 +271,20 @@ fn enka_recovers_agent_weapon_and_six_discs() {
 
 #[test]
 fn enka_reports_invalid_records_and_deduplicates_by_uid() {
+    let mut payload = showcase();
+    payload["uid"] = json!("1009876543");
+    let imported_with_uid = import(&payload, ImportFormat::Enka).unwrap();
+    let imported_again = import(&payload, ImportFormat::Enka).unwrap();
+    assert_eq!(
+        imported_with_uid.inventory[0].id,
+        imported_again.inventory[0].id
+    );
+    let dumped = serde_json::to_string(&imported_with_uid).unwrap();
+    assert!(
+        !dumped.contains("1009876543"),
+        "ImportResult must never expose plaintext Enka account UID"
+    );
+
     let mut payload = showcase();
     let avatars = payload
         .pointer_mut("/PlayerInfo/ShowcaseDetail/AvatarList")
