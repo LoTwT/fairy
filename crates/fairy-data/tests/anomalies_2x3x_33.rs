@@ -382,6 +382,16 @@ fn check_velina(engine: &Engine<'_>) -> Result<()> {
         });
     }
     close(evaluate(engine, &input)?.segments[0].zones.multiplier, 15.5);
+    // Without manual turbulence_coefficients, built-in dual-P1 Fire table (9.0 + 0.5/0.5s) gives the same 15.5.
+    {
+        let entry = &mut input.combo.hits[0];
+        entry.context.anomaly_element = Some(Element::Fire);
+        entry.context.turbulence_coefficients = None;
+    }
+    input.custom_skills[0].segments[0].multiplier = 0.0;
+    input.custom_skills[0].segments[0].time_compensation = None;
+    close(evaluate(engine, &input)?.segments[0].zones.multiplier, 15.5);
+    input.combo.hits[0].context.anomaly_element = None;
     hit_tags(&mut input, &[]);
     control(&mut input, "first/velina.erosion", true, None);
     {

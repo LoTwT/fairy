@@ -1534,7 +1534,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {
@@ -1565,7 +1565,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {
@@ -1596,7 +1596,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {
@@ -1627,7 +1627,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {
@@ -1658,7 +1658,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {
@@ -1689,7 +1689,7 @@
       "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
       "evidence": "needs_verify",
       "ignored_clauses": [
-        "示例使用核心初始档文案给定份额，其他档位需独立覆写。风属性另须提供原异常倍率。"
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
       ],
       "coefficient_pointers": [],
       "skill": {

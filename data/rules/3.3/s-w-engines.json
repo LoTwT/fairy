@@ -12055,8 +12055,8 @@
       "group": "engine.14137.qingming",
       "label": "青溟笼舍·青溟同行以太伤害（精 1）",
       "defaults": {
-        "enabled": false,
-        "stacks": 1,
+        "enabled": true,
+        "stacks": 2,
         "parameters": {}
       },
       "effect": {
@@ -12101,8 +12101,8 @@
       "group": "engine.14137.qingming",
       "label": "青溟笼舍·青溟同行以太伤害（精 2）",
       "defaults": {
-        "enabled": false,
-        "stacks": 1,
+        "enabled": true,
+        "stacks": 2,
         "parameters": {}
       },
       "effect": {
@@ -12147,8 +12147,8 @@
       "group": "engine.14137.qingming",
       "label": "青溟笼舍·青溟同行以太伤害（精 3）",
       "defaults": {
-        "enabled": false,
-        "stacks": 1,
+        "enabled": true,
+        "stacks": 2,
         "parameters": {}
       },
       "effect": {
@@ -12193,8 +12193,8 @@
       "group": "engine.14137.qingming",
       "label": "青溟笼舍·青溟同行以太伤害（精 4）",
       "defaults": {
-        "enabled": false,
-        "stacks": 1,
+        "enabled": true,
+        "stacks": 2,
         "parameters": {}
       },
       "effect": {
@@ -12239,8 +12239,8 @@
       "group": "engine.14137.qingming",
       "label": "青溟笼舍·青溟同行以太伤害（精 5）",
       "defaults": {
-        "enabled": false,
-        "stacks": 1,
+        "enabled": true,
+        "stacks": 2,
         "parameters": {}
       },
       "effect": {

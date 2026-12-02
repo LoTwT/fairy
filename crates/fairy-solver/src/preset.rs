@@ -1674,21 +1674,21 @@ fn expand_curated_rotation(
             StepKind::ConditionalTurbulence { remaining_seconds } => {
                 if let Some((wind_slot, wind_record, provider_slot, provider_elem)) =
                     find_turbulence_pair(catalog, team)
-                    && let Some((_, disorder_base, compensation)) =
-                        anomaly::baselines(provider_elem)
+                    && let Some((turbulence_base, compensation)) =
+                        anomaly::turbulence_baseline(provider_elem)
                 {
                     let custom_id = EntityId(30015610);
                     custom_skills.push(SkillSpec {
                         id: custom_id.clone(),
                         owner: wind_record.id.clone(),
-                        name: format!("{}·乱流（显式基准对照）", wind_record.name),
+                        name: format!("{}·乱流", wind_record.name),
                         damage_type: DamageType::Turbulence,
                         element: provider_elem,
                         tags: Vec::new(),
                         training_group: None,
                         required_anomaly_element: None,
                         segments: vec![DamageSegment {
-                            multiplier: disorder_base,
+                            multiplier: turbulence_base,
                             time_compensation: Some(compensation),
                             ..Default::default()
                         }],
@@ -1751,8 +1751,8 @@ fn select_vivian_release_skill(
             Element::Fire => Some(20013312),
             Element::Physical => Some(20013313),
             Element::Ice => Some(20013314),
-            Element::Wind
-            | Element::Lumen
+            Element::Wind => Some(20013315),
+            Element::Lumen
             | Element::Frost
             | Element::AuricInk
             | Element::HonedEdge => None,

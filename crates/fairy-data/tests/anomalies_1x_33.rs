@@ -385,6 +385,18 @@ fn vivian(engine: &Engine<'_>) -> Result<()> {
         6.15 / 3.07 * 1.30,
     );
     close(final_zones.resistance - initial_zones.resistance, 0.15);
+
+    // Wind Anomaly Release (20013315) resolves cleanly using Wind ordinary baseline 12.5.
+    input.team.first.training.core_level = 6;
+    input.team.first.training.mindscape = 0;
+    input.combo.hits[0].skill = EntityId(20013315);
+    input.combo.hits[0].context.anomaly_element = Some(Element::Wind);
+    let wind_release = engine.evaluate_combo(&input)?;
+    let ap = hit(&wind_release).panels.final_panels.agents[0].unwrap()[PreCombatAnomalyProficiency];
+    close(
+        hit(&wind_release).segments[0].zones.multiplier,
+        12.5 * (ap / 10.0) * 0.0032,
+    );
     Ok(())
 }
 

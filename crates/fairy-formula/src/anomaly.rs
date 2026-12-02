@@ -77,7 +77,21 @@ pub fn validate_snapshot(snapshot: &ProviderSnapshot) -> Result<()> {
     Ok(())
 }
 
+/// Ordinary anomaly base multiplier by element (includes Wind weathering 12.5 per dual-P1 consensus).
+pub fn ordinary_baseline(element: Element) -> Option<f64> {
+    Some(match element {
+        Element::Physical | Element::HonedEdge => 7.13,
+        Element::Fire => 0.5,
+        Element::Ice | Element::Frost => 5.0,
+        Element::Electric => 1.25,
+        Element::Ether | Element::AuricInk => 0.625,
+        Element::Wind => 12.5,
+        Element::Lumen => return None,
+    })
+}
+
 /// (Ordinary anomaly multiplier, disorder base, interval in seconds, compensation per interval).
+/// Returns `None` for Wind and Lumen because neither triggers Disorder.
 pub fn baselines(element: Element) -> Option<(f64, f64, TimeCompensation)> {
     let (ordinary, disorder, interval_seconds, per_interval) = match element {
         Element::Physical | Element::HonedEdge => (7.13, 4.5, 1.0, 0.075),
@@ -91,6 +105,26 @@ pub fn baselines(element: Element) -> Option<(f64, f64, TimeCompensation)> {
     Some((
         ordinary,
         disorder,
+        TimeCompensation {
+            interval_seconds,
+            per_interval,
+        },
+    ))
+}
+
+/// (Turbulence base multiplier, time compensation) for Wind + non-Wind Turbulence (dual-P1 consensus).
+pub fn turbulence_baseline(element: Element) -> Option<(f64, TimeCompensation)> {
+    let (base, interval_seconds, per_interval) = match element {
+        Element::Physical | Element::HonedEdge => (8.0, 1.0, 0.075),
+        Element::Ice => (13.0, 1.0, 0.075),
+        Element::Fire => (9.0, 0.5, 0.5),
+        Element::Electric => (6.5, 1.0, 1.25),
+        Element::Ether | Element::AuricInk => (6.5, 0.5, 0.625),
+        Element::Frost => (0.0, 1.0, 0.75),
+        Element::Wind | Element::Lumen => return None,
+    };
+    Some((
+        base,
         TimeCompensation {
             interval_seconds,
             per_interval,
@@ -138,7 +172,7 @@ pub fn evaluate(
     let (base, correction, additive, bonus, crit_rate, crit_damage) = match hit.kind {
         DamageType::Anomaly => {
             let base = if segment.multiplier == 0.0 {
-                baseline.context("此元素须显式提供异常倍率")?.0
+                ordinary_baseline(hit.element).context("此元素须显式提供异常倍率")?
             } else {
                 segment.multiplier
             };
@@ -206,7 +240,7 @@ pub fn evaluate(
         DamageType::AnomalyRelease => {
             let base = if let Some(share) = segment.release_share {
                 let original = if segment.multiplier == 0.0 {
-                    baseline.context("异放缺少对应异常原倍率")?.0
+                    ordinary_baseline(hit.element).context("异放缺少对应异常原倍率")?
                 } else {
                     segment.multiplier
                 };
@@ -225,11 +259,21 @@ pub fn evaluate(
             )
         }
         DamageType::Turbulence => {
-            let mut compensation = segment
-                .time_compensation
-                .context("乱流缺少已验证倍率表，请显式提供时间补偿")?;
+            let (raw_base, mut compensation) = match segment.time_compensation {
+                Some(explicit) => (segment.multiplier, explicit),
+                None => {
+                    let (default_base, default_comp) = turbulence_baseline(hit.element)
+                        .context("乱流缺少对应元素倍率表，请显式提供时间补偿")?;
+                    let base = if segment.multiplier == 0.0 {
+                        default_base
+                    } else {
+                        segment.multiplier
+                    };
+                    (base, default_comp)
+                }
+            };
             compensation.per_interval += trigger[PreCombatTurbulenceCompensation];
-            let base = timed_multiplier(segment.multiplier, compensation, remaining)?;
+            let base = timed_multiplier(raw_base, compensation, remaining)?;
             (
                 base,
                 PreCombatTurbulenceMultiplierCorrection,
@@ -290,6 +334,13 @@ mod tests {
         let (_, base, timing) = baselines(Element::Fire).context("火倍率")?;
         assert_eq!(timed_multiplier(base, timing, Some(1.49))?, 5.5);
         assert_eq!(timed_multiplier(base, timing, Some(1.5))?, 6.0);
+        assert_eq!(ordinary_baseline(Element::Wind), Some(12.5));
+        assert!(baselines(Element::Wind).is_none());
+        let (fire_turb, fire_timing) = turbulence_baseline(Element::Fire).context("火乱流")?;
+        assert_eq!(timed_multiplier(fire_turb, fire_timing, Some(5.0))?, 14.0);
+        let (ice_turb, ice_timing) = turbulence_baseline(Element::Ice).context("冰乱流")?;
+        assert_eq!(timed_multiplier(ice_turb, ice_timing, Some(4.0))?, 13.3);
+        assert!(turbulence_baseline(Element::Wind).is_none());
         Ok(())
     }
 }

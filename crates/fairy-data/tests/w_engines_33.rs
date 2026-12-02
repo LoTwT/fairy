@@ -134,11 +134,7 @@ fn check_damage_element_buckets(engine: &Engine<'_>) -> Result<()> {
     for (rank, crit, sheer) in [(1, 0.20, 0.20), (5, 0.32, 0.32)] {
         let mut calc = input(wearer(1371, 14137, rank), None, Element::AuricInk);
         calc.custom_skills[0].damage_type = DamageType::Sheer;
-        enable(
-            &mut calc,
-            &format!("first/engine.14137.ether.r{rank}"),
-            Some(2),
-        );
+        // 14137 grants 2 stacks on combat entry by default without manual override.
         let trace = engine.evaluate_combo(&calc)?;
         close(final_stat(&trace, 0, PreCombatCritRate), crit);
         close(trace.hits[0].segments[0].zones.sheer, 1.0 + sheer);

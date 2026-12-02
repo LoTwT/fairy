@@ -95,24 +95,48 @@ if [[ -n "$LOCAL_BUNDLE_VERSION" ]]; then
   rm -f "$ROOT_DIR/web/public"/bundle-*.json* "$ROOT_DIR/web/public/bundle-manifest.json"
   mkdir -p "$LOCAL_BUNDLE_DIR"
 
-  TMP_JSON=""
+  TMP_DIR=""
   SOURCE_JSON=""
   cleanup_tmp() {
-    if [[ -n "$TMP_JSON" ]]; then
-      rm -f "$TMP_JSON"
+    if [[ -n "$TMP_DIR" ]]; then
+      rm -rf "$TMP_DIR"
     fi
     rm -f "$LOCAL_BUNDLE_DIR"/*.tmp
   }
   trap cleanup_tmp EXIT
 
-  if [[ "$FORCE_REBUILD_BUNDLE" -eq 0 && -s "$CACHED_BUNDLE" ]]; then
-    echo "==> Reusing cached bundle $CACHED_BUNDLE ..."
+  is_cached_bundle_fresh() {
+    local cache_file="$1"
+    local ver="$2"
+    [[ -s "$cache_file" ]] || return 1
+    local newer=""
+    local watch_paths=()
+    [[ -d "$ROOT_DIR/data/rules/$ver" ]] && watch_paths+=("$ROOT_DIR/data/rules/$ver")
+    [[ -d "$ROOT_DIR/data/raw/nanoka/$ver" ]] && watch_paths+=("$ROOT_DIR/data/raw/nanoka/$ver")
+    [[ -d "$ROOT_DIR/crates" ]] && watch_paths+=("$ROOT_DIR/crates")
+    if [[ "${#watch_paths[@]}" -gt 0 ]]; then
+      newer="$(find "${watch_paths[@]}" -type f -newer "$cache_file" -print -quit 2>/dev/null || true)"
+      if [[ -n "$newer" ]]; then
+        return 1
+      fi
+    fi
+    return 0
+  }
+
+  if [[ "$FORCE_REBUILD_BUNDLE" -eq 0 ]] && is_cached_bundle_fresh "$CACHED_BUNDLE" "$LOCAL_BUNDLE_VERSION"; then
+    echo "==> Reusing fresh cached bundle $CACHED_BUNDLE ..."
     SOURCE_JSON="$CACHED_BUNDLE"
   elif [[ -d "$SNAPSHOT_DIR" ]]; then
-    TMP_JSON="$(mktemp "${TMPDIR:-/tmp}/fairy-bundle-${LOCAL_BUNDLE_VERSION}.XXXXXX.json")"
+    if [[ "$FORCE_REBUILD_BUNDLE" -eq 0 && -s "$CACHED_BUNDLE" ]]; then
+      echo "==> Cached bundle $CACHED_BUNDLE is stale relative to local rules/sources; rebuilding ..."
+    fi
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/fairy-bundle-${LOCAL_BUNDLE_VERSION}.XXXXXX")"
+    SOURCE_JSON="$TMP_DIR/fairy-bundle-${LOCAL_BUNDLE_VERSION}.json"
     echo "==> Generating runtime bundle ($LOCAL_BUNDLE_VERSION) from $SNAPSHOT_DIR ..."
-    cargo run --release -p fairy-cli -- data bundle "$LOCAL_BUNDLE_VERSION" -o "$TMP_JSON"
-    SOURCE_JSON="$TMP_JSON"
+    cargo run --release -p fairy-cli -- data bundle "$LOCAL_BUNDLE_VERSION" -o "$SOURCE_JSON"
+  elif [[ -s "$CACHED_BUNDLE" ]]; then
+    echo "==> Reusing cached bundle $CACHED_BUNDLE (no local snapshot dir) ..."
+    SOURCE_JSON="$CACHED_BUNDLE"
   else
     echo "error: local Nanoka snapshot not found at $SNAPSHOT_DIR and no cached bundle at $CACHED_BUNDLE" >&2
     exit 1

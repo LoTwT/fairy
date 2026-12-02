@@ -286,12 +286,12 @@
         "pointer": "/passive/level/1561501/desc/0"
       },
       "group": "velina.imbue",
-      "label": "浸染增伤（输入已核对值）",
+      "label": "浸染基础增伤（默认 10%）",
       "defaults": {
         "enabled": false,
         "stacks": 1,
         "parameters": {
-          "bonus": 0
+          "bonus": 0.1
         }
       },
       "effect": {
@@ -299,11 +299,183 @@
         "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
         "evidence": "needs_verify",
         "ignored_clauses": [
-          "默认增量为零，需输入实测或经签收的比例。写入独立浸染增伤区（combat_direct_imbue_damage_bonus），与洛克茜风化条款区内置加，与气旋赋彩独立。"
+          "默认按双 P1 共识（ZZZ-HP 与 zzz_calculator 均为 +10%）写入独立浸染增伤区（combat_direct_imbue_damage_bonus），可通过 bonus 参数覆写；与洛克茜风化条款（+8%）区内置加，全队基础浸染互斥防双算。"
         ],
         "target_scope": "team",
         "stacking": {
+          "kind": "exclusive",
+          "key": "wind.imbue.base",
+          "priority": 0
+        },
+        "condition": {
+          "kind": "has_tag",
+          "value": "imbued"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_imbue_damage_bonus",
+            "amount": {
+              "parameter": {
+                "name": "bonus",
+                "per_unit": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1621
+      },
+      "text": {
+        "path": "zh/character/1621.json",
+        "pointer": "/passive/level/1621501/desc/0"
+      },
+      "group": "roxy.imbue",
+      "label": "目标处于浸染状态",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "roxy.imbue_state",
+        "source_text_hash": "f7aed0f9be5c92f49dc2324c21a06fbcda297e57312de0f4db002e401f15193d",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "开关代表快照中存在风化浸染状态，供不含维琳娜的风队独立启用。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
           "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "imbued"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1621
+      },
+      "text": {
+        "path": "zh/character/1621.json",
+        "pointer": "/passive/level/1621501/desc/0"
+      },
+      "group": "roxy.imbue",
+      "label": "浸染基础增伤（默认 10%）",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {
+          "bonus": 0.1
+        }
+      },
+      "effect": {
+        "id": "roxy.imbue_multiplier",
+        "source_text_hash": "f7aed0f9be5c92f49dc2324c21a06fbcda297e57312de0f4db002e401f15193d",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "默认按双 P1 共识（ZZZ-HP 与 zzz_calculator 均为 +10%）写入独立浸染增伤区（combat_direct_imbue_damage_bonus），与洛克茜风化条款（+8%）区内置加合计 18%，全队基础浸染互斥防双算。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "exclusive",
+          "key": "wind.imbue.base",
+          "priority": 0
+        },
+        "condition": {
+          "kind": "has_tag",
+          "value": "imbued"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_imbue_damage_bonus",
+            "amount": {
+              "parameter": {
+                "name": "bonus",
+                "per_unit": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1631
+      },
+      "text": {
+        "path": "zh/character/1631.json",
+        "pointer": "/passive/level/1631501/desc/0"
+      },
+      "group": "severian.imbue",
+      "label": "目标处于浸染状态",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "severian.imbue_state",
+        "source_text_hash": "97f1ff941d9b237cafaa66c31d24aeb147e841698c1a752b267ff11e4e8be52a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "开关代表快照中存在风化浸染状态，供不含维琳娜的风队独立启用。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "imbued"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1631
+      },
+      "text": {
+        "path": "zh/character/1631.json",
+        "pointer": "/passive/level/1631501/desc/0"
+      },
+      "group": "severian.imbue",
+      "label": "浸染基础增伤（默认 10%）",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {
+          "bonus": 0.1
+        }
+      },
+      "effect": {
+        "id": "severian.imbue_multiplier",
+        "source_text_hash": "97f1ff941d9b237cafaa66c31d24aeb147e841698c1a752b267ff11e4e8be52a",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "默认按双 P1 共识（ZZZ-HP 与 zzz_calculator 均为 +10%）写入独立浸染增伤区（combat_direct_imbue_damage_bonus），全队基础浸染互斥防双算。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "exclusive",
+          "key": "wind.imbue.base",
+          "priority": 0
         },
         "condition": {
           "kind": "has_tag",

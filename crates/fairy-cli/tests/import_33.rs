@@ -151,12 +151,12 @@ fn imports_showcase_and_optimizes_with_real_offline_33_bundle() -> Result<()> {
     assert_eq!(
         optimized.results[0].disc_ids,
         [
-            "enka:100:1",
-            "enka:100:2",
-            "enka:100:3",
-            "enka:100:4",
-            "enka:100:5",
-            "enka:100:6"
+            "enka:acct-b6ba3aef7ba7:1",
+            "enka:acct-b6ba3aef7ba7:2",
+            "enka:acct-b6ba3aef7ba7:3",
+            "enka:acct-b6ba3aef7ba7:4",
+            "enka:acct-b6ba3aef7ba7:5",
+            "enka:acct-b6ba3aef7ba7:6"
         ]
     );
     assert!(optimized.results[0].objective_value > 0.0);

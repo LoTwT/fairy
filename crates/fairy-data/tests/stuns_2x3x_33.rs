@@ -497,21 +497,12 @@ fn check_roxy(engine: &Engine<'_>) -> Result<()> {
 
 #[inline(never)]
 fn check_roxy_imbue_stacking(engine: &Engine<'_>) -> Result<()> {
-    // Base imbuement (+10% via Velina's velina.imbue) + Roxy (+8%) additively yield 1.18,
+    // Solo Wind Roxy (`first/roxy.imbue` default +10%) + Roxy additional (+8%) additively yield 1.18,
     // independent of enemy direct vulnerability and shared with teammates on direct hits.
     let mut input = calc(1621, 1611);
-    input.team.third = Some(agent(1561));
     input.custom_skills[0].element = Element::Fire;
     hit_tags(&mut input, &["roxy.weathered_imbue.fire"]);
-    input.buffs.groups.insert("third/velina.imbue".into(), true);
-    input.buffs.entries.insert(
-        "third/velina.imbue_multiplier".into(),
-        EntryControlOverride {
-            enabled: Some(true),
-            stacks: None,
-            parameters: [("bonus".into(), 0.10)].into_iter().collect(),
-        },
-    );
+    input.buffs.groups.insert("first/roxy.imbue".into(), true);
     if let EnemySpec::Custom(enemy_params) = &mut input.enemy {
         enemy_params.direct_damage_taken = 0.5;
     }
@@ -521,6 +512,14 @@ fn check_roxy_imbue_stacking(engine: &Engine<'_>) -> Result<()> {
     close(ally(&trace, PreCombatImbueDamageBonus), 0.18);
     close(trace.segments[0].zones.imbue, 1.18);
     close(trace.segments[0].zones.vulnerability, 1.5);
+
+    // Adding Velina and also enabling `third/velina.imbue` must NOT double-count base +10% (exclusive key).
+    input.team.third = Some(agent(1561));
+    input.buffs.groups.insert("third/velina.imbue".into(), true);
+    let trace = evaluate(engine, &input)?;
+    close(ally(&trace, PreCombatImbueDamageBonus), 0.18);
+    close(trace.segments[0].zones.imbue, 1.18);
+
     input.custom_skills[0].damage_type = DamageType::Anomaly;
     let trace = evaluate(engine, &input)?;
     close(trace.segments[0].zones.imbue, 1.0);
