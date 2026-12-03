@@ -1752,10 +1752,7 @@ fn select_vivian_release_skill(
             Element::Physical => Some(20013313),
             Element::Ice => Some(20013314),
             Element::Wind => Some(20013315),
-            Element::Lumen
-            | Element::Frost
-            | Element::AuricInk
-            | Element::HonedEdge => None,
+            Element::Lumen | Element::Frost | Element::AuricInk | Element::HonedEdge => None,
         };
         if let Some(id) = mapped
             && owned.contains_key(&EntityId(id))

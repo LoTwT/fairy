@@ -1,11 +1,9 @@
 name: CI
 
 on:
-  push:
+  pull_request:
     branches:
       - main
-      - "refactor/**"
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -19,12 +17,57 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  rust:
-    name: Rust & WASM checks
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] || ! git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "Changed files:"
+          echo "$changed"
+
+          rust=false
+          web=false
+          if printf '%s\n' "$changed" | grep -Eq '^(crates/|data/rules/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$)'; then
+            rust=true
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '^(web/|crates/fairy-(schema|formula|solver|wasm)/|Cargo\.toml$|Cargo\.lock$|scripts/build-web-wasm\.sh$|\.github/workflows/ci\.yml$)'; then
+            web=true
+          fi
+
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+
+  rust:
+    name: Rust
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -34,6 +77,8 @@ jobs:
 
       - name: Restore Cargo cache
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust
 
       - name: Check formatting
         run: cargo fmt --check
@@ -41,19 +86,98 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Check and link WASM crates
-        run: |
-          cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
-          cargo build -p fairy-wasm --target wasm32-unknown-unknown
+      - name: Check WASM-compatible crates
+        run: cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
 
       - name: Run workspace tests
         run: cargo test --workspace
 
-      - name: Run local 3.3 snapshot audit and golden verification (when available)
+  web:
+    name: Web & WASM
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web-wasm
+
+      - name: Resolve wasm-bindgen version from Cargo.lock
+        id: wb
         run: |
-          if [ -d data/raw/nanoka/3.3 ]; then
-            cargo run -p fairy-cli -- data audit 3.3
-            cargo run -p fairy-cli -- verify-golden
-          else
-            echo "Skipping data audit 3.3 and verify-golden: local snapshot data/raw/nanoka/3.3 is not present."
+          ver="$(awk '/^name = "wasm-bindgen"$/{f=1;next} f && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)"
+          test -n "$ver"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-pack and wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack,wasm-bindgen-cli@${{ steps.wb.outputs.version }}
+
+      - name: Build fairy-wasm dev bindings
+        run: ./scripts/build-web-wasm.sh --dev
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        run: pnpm --dir web install --frozen-lockfile
+
+      - name: Typecheck web
+        run: pnpm --dir web typecheck
+
+      - name: Run web tests
+        run: pnpm --dir web test
+
+      - name: Build web production bundle
+        run: pnpm --dir web build
+
+      - name: Verify production dist excludes runtime bundles
+        run: |
+          if find web/dist \( -name 'bundle-*.json*' -o -name 'bundle-manifest.json' \) | grep -q .; then
+            echo "error: runtime bundle files must not be emitted into web/dist" >&2
+            exit 1
           fi
+
+  ci:
+    name: CI
+    needs: [changes, rust, web]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required lanes
+        run: |
+          echo "changes: ${{ needs.changes.result }}"
+          echo "rust:    ${{ needs.rust.result }}"
+          echo "web:     ${{ needs.web.result }}"
+          test "${{ needs.changes.result }}" = "success"
+          case "${{ needs.rust.result }}" in
+            success|skipped) ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.web.result }}" in
+            success|skipped) ;;
+            *) exit 1 ;;
+          esac

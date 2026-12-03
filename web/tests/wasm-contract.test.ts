@@ -84,6 +84,13 @@ describe('sanitized storage & legacy Enka UID migration', () => {
   })
 })
 
+describe('fairy-wasm runtime smoke (bundle-free)', () => {
+  it('initializes compiled WASM module and rejects malformed bundle bytes', () => {
+    ensureWasmInit()
+    expect(() => FairyEngine.from_bundle_bytes(new Uint8Array([123]))).toThrow()
+  })
+})
+
 describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', () => {
   it('validates isolated local manifest, catalog index, dense stat map, and full calc/analyze/optimize pipeline', () => {
     ensureWasmInit()
