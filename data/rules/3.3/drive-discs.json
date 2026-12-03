@@ -1,0 +1,3285 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31000,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31000.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31000.two_piece",
+      "label": "啄木鸟电音·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31000.two_piece",
+        "source_text_hash": "824cb5ceac516e4c4efc4c3e042921601faeead509aa82e7b8711f0250068a90",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_rate",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31000,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31000.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31000.attack",
+      "label": "啄木鸟电音·暴击触发攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31000.attack",
+        "source_text_hash": "082b5fd6edfba46ce2a1aa00e10a25748319be995c15ee8aafe597e4db38b694",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "三类招式暴击及独立持续时间由快照层数表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 3
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.09
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31100,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31100.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31100.two_piece",
+      "label": "河豚电音·穿透率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31100.two_piece",
+        "source_text_hash": "b80081fdf790d87666389c573c4ee21d19585bf5bb999475998064ac19ac6cfd",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_penetration_rate",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31100.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31100.ultimate_damage",
+      "label": "河豚电音·终结技增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31100.ultimate_damage",
+        "source_text_hash": "9541fb757f8763b9a9d65d4e29de1845e66862eeec4137ae00800cbe7ca89924",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "skill_has_tag",
+          "value": "ultimate"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31100.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31100.attack",
+      "label": "河豚电音·终结后攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31100.attack",
+        "source_text_hash": "9541fb757f8763b9a9d65d4e29de1845e66862eeec4137ae00800cbe7ca89924",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "发动终结技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31200,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31200.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31200.two_piece",
+      "label": "震星迪斯科·冲击力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31200.two_piece",
+        "source_text_hash": "e7a06f68617a90525a059c61175f2503e7a0c2d1b5d133c0674283a20c804671",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_impact_percent",
+            "amount": {
+              "fixed": 0.06
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31200.daze",
+      "label": "震星迪斯科·普攻、冲刺与闪反失衡提升",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31200.daze",
+        "source_text_hash": "e3ab5359bd4f465883c8de6bf236fa69639b1e58f2cd5e04c3295d3fdecc2abd",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "skill_has_tag",
+              "value": "basic"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "dash"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "dodge_counter"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_daze_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31300,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31300.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31300.buildup_resistance",
+      "label": "自由蓝调·降低装备者对应属性积蓄抗性",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31300.buildup_resistance",
+        "source_text_hash": "745fa7af63a96a240a60c8b1dbfbea8ec7304ad63f3d60b7e682aa2f6805fa71",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化特殊技命中后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "once_per_source_element",
+          "key": "freedom_blues"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "elemental_buildup_resistance_reduction",
+          "value": {
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31400,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31400.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31400.two_piece",
+      "label": "激素朋克·攻击力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31400.two_piece",
+        "source_text_hash": "51c754f35e71faa635da183098eef4ba776d2456be20ac1024a4069887a09dc0",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_attack_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31400,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31400.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31400.attack",
+      "label": "激素朋克·入场攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31400.attack",
+        "source_text_hash": "6b25d0b89319c4b537e9cc57097332ac974c25461a9f4052d1743ad64ac7ec84",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "前台接战触发、持续时间与冷却由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.25
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31500,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31500.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31500.two_piece",
+      "label": "灵魂摇滚·防御力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31500.two_piece",
+        "source_text_hash": "90cb16c812c68ce8f95b6928eb5c411ce9491484029a78f528c066d73fff904e",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_defense_percent",
+            "amount": {
+              "fixed": 0.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31500.four_piece",
+      "label": "灵魂摇滚·受击减伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31500.four_piece",
+        "source_text_hash": "6dae20a49b6e18129fc82e65f606243336491b0d2fbb0e2b898e87e149c6042a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "受击扣血后自身减伤 40%，生存效果不参与输出计算。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "informational"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31800,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31800.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31800.two_piece",
+      "label": "混沌爵士·异常精通",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31800.two_piece",
+        "source_text_hash": "b39982b1f9db1eefc89a430c823969c5028e46a94c940129549a74d0b93df78f",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_anomaly_proficiency",
+            "amount": {
+              "fixed": 30
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31800.fire",
+      "label": "混沌爵士·火伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31800.fire",
+        "source_text_hash": "eebf5737b06ebf49dca380588a967b0f2ede9d565998839dd61cc5022afaa32a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_fire_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31800.electric",
+      "label": "混沌爵士·电伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31800.electric",
+        "source_text_hash": "eebf5737b06ebf49dca380588a967b0f2ede9d565998839dd61cc5022afaa32a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_electric_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31800.special_assist",
+      "label": "混沌爵士·强化特殊技与支援攻击增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31800.special_assist",
+        "source_text_hash": "eebf5737b06ebf49dca380588a967b0f2ede9d565998839dd61cc5022afaa32a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "处于后场及换入前场后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "skill_has_tag",
+              "value": "enhanced_special"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "quick_assist"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "assist_follow_up"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31900,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31900.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.31900.two_piece",
+      "label": "原始朋克·施加护盾",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31900.two_piece",
+        "source_text_hash": "ae142d34a7f70e667c02e52622e8d46e076401027ee5b5b21348e8ff2e1e7b7b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "施加护盾值提升 15%，生存效果不参与输出计算。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "informational"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/31900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.31900.team_damage",
+      "label": "原始朋克·全队支援增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.31900.team_damage",
+        "source_text_hash": "3be3488a68c2aab7bceeab2819ea5804979790d81ead381202c4a6570b4badd6",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "招架或回避支援后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "once_per_source",
+          "key": "proto_punk"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32200,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32200.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32200.two_piece",
+      "label": "炎狱重金属·火伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32200.two_piece",
+        "source_text_hash": "40d5ea3b9d1ab108d2c9c07f41de41681f6f492cd2f246a104218e9084e63013",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_fire_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32200.crit",
+      "label": "炎狱重金属·命中灼烧目标后暴击率",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32200.crit",
+        "source_text_hash": "006daafe7d24ee673cbc2d461f69f353e4ade3d7004b9e89e38eddd89ce59f25",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "命中灼烧目标后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.28
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32300,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32300.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32300.two_piece",
+      "label": "混沌重金属·以太伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32300.two_piece",
+        "source_text_hash": "c393b214c216967d073cd9ea33c2ffdcf8f1994063f89b72a45d1b1b5943b0b1",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_ether_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32300,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32300.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32300.crit_damage",
+      "label": "混沌重金属·暴击伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32300.crit_damage",
+        "source_text_hash": "eb8ee77d70dc6007d8f0a9898dcbfefd07870f0485810668324a2a1877ee3292",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32300,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32300.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32300.corruption",
+      "label": "混沌重金属·侵蚀叠层暴击伤害",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32300.corruption",
+        "source_text_hash": "eb8ee77d70dc6007d8f0a9898dcbfefd07870f0485810668324a2a1877ee3292",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "侵蚀伤害触发与刷新由快照层数表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 6
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.055
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32400,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32400.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32400.two_piece",
+      "label": "雷暴重金属·电伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32400.two_piece",
+        "source_text_hash": "004797beba6c939105f1cf85d09175af5923e58fc08ec7f3887c0ca6411bbe14",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_electric_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32400,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32400.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32400.attack",
+      "label": "雷暴重金属·感电目标攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32400.attack",
+        "source_text_hash": "caa9b6dbe2ca801282cfe8329ac89d1950271e1ec973c708c5ce505aa56220bc",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "场上存在感电目标由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.28
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32500,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32500.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32500.two_piece",
+      "label": "极地重金属·冰伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32500.two_piece",
+        "source_text_hash": "9f5a4c766c32ffb43d6ab297cd51518bf7fbb63ae4d69980566f9066bcdbb53b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_ice_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32500.basic_dash",
+      "label": "极地重金属·普攻和冲刺增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32500.basic_dash",
+        "source_text_hash": "6800aeb37f09e18209c37bb756d9c37a9f628c5135d2b99a7bd20f6ebeed490f",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "skill_has_tag",
+              "value": "basic"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "dash"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32500.freeze",
+      "label": "极地重金属·冻结或碎冰后普攻和冲刺增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32500.freeze",
+        "source_text_hash": "6800aeb37f09e18209c37bb756d9c37a9f628c5135d2b99a7bd20f6ebeed490f",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "冻结或碎冰后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "skill_has_tag",
+              "value": "basic"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "dash"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32600,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32600.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32600.two_piece",
+      "label": "獠牙重金属·物理伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32600.two_piece",
+        "source_text_hash": "d1534424a715ec15cc6a66dd14a193b69ed37498a736b2d7c76fcb2abf221675",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_physical_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32600,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32600.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32600.assault",
+      "label": "獠牙重金属·强击后增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32600.assault",
+        "source_text_hash": "c61aaf939075ace83ffcd5eb14c16a680da5dc51e6f013fddbe30a975e52d8c6",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "队伍施加强击后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.35
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32700,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32700.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32700.two_piece",
+      "label": "折枝剑歌·暴击伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32700.two_piece",
+        "source_text_hash": "cd757521bd874ddc2d42508040c9f5145015f552d3e3d0318552bcd305597929",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_crit_damage",
+            "amount": {
+              "fixed": 0.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32700,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32700.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32700.crit_damage",
+      "label": "折枝剑歌·掌控达标暴击伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32700.crit_damage",
+        "source_text_hash": "d4909466b548623f20f75774858b3700f70436eeb59879c366da2ab6422a47c7",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "stat_at_least",
+          "value": {
+            "owner": "source",
+            "stat": "pre_combat_anomaly_mastery",
+            "stage": "combat_before_conversion",
+            "minimum": 115
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32700,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32700.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32700.freeze",
+      "label": "折枝剑歌·冻结或碎冰后暴击率",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32700.freeze",
+        "source_text_hash": "d4909466b548623f20f75774858b3700f70436eeb59879c366da2ab6422a47c7",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "冻结或碎冰后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.12
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32800,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32800.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32800.two_piece",
+      "label": "静听嘉音·攻击力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32800.two_piece",
+        "source_text_hash": "51c754f35e71faa635da183098eef4ba776d2456be20ac1024a4069887a09dc0",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_attack_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32800.team_damage",
+      "label": "静听嘉音·全队嘉音增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32800.team_damage",
+        "source_text_hash": "9eaa62c14b8e0819a22e612f366fa18b40818c1952d18f475c20ba596d5cf337",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "快照层数表示有效嘉音层数，目标采用已签收的全队增伤口径。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 3,
+          "unique_key": "astral_voice"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32900,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/32900.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.32900.two_piece",
+      "label": "如影相随·追加或冲刺攻击增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32900.two_piece",
+        "source_text_hash": "2f4196671efa46398817169e2e3e2b56454a58d2a142c99eadbb5ebbeb68f417",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "or",
+          "value": [
+            {
+              "kind": "skill_has_tag",
+              "value": "aftershock"
+            },
+            {
+              "kind": "has_tag",
+              "value": "attack.aftershock"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "dash"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32900.stacks",
+      "label": "如影相随·同属性追加或冲刺后攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32900.attack_stacks",
+        "source_text_hash": "fbbaf707f48fdc6d5985d0bcb611d77fbdb1858e845cfd7593196770b9f2580a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "符合触发条件的有效层数由快照设置。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 3
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.04
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32900.stacks",
+      "label": "如影相随·第 1 层暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32900.crit_stack_1",
+        "source_text_hash": "fbbaf707f48fdc6d5985d0bcb611d77fbdb1858e845cfd7593196770b9f2580a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_stacks_at_least",
+          "value": {
+            "id": "disc.32900.attack_stacks",
+            "minimum": 1
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.04
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32900.stacks",
+      "label": "如影相随·第 2 层暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32900.crit_stack_2",
+        "source_text_hash": "fbbaf707f48fdc6d5985d0bcb611d77fbdb1858e845cfd7593196770b9f2580a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_stacks_at_least",
+          "value": {
+            "id": "disc.32900.attack_stacks",
+            "minimum": 2
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.04
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 32900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/32900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.32900.stacks",
+      "label": "如影相随·第 3 层暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.32900.crit_stack_3",
+        "source_text_hash": "fbbaf707f48fdc6d5985d0bcb611d77fbdb1858e845cfd7593196770b9f2580a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_stacks_at_least",
+          "value": {
+            "id": "disc.32900.attack_stacks",
+            "minimum": 3
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.04
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33000,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33000.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33000.two_piece",
+      "label": "法厄同之歌·异常掌控",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33000.two_piece",
+        "source_text_hash": "d470d127ab64d019856611d7659d998d383df8eedc18736485d19fe21e4022c0",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_anomaly_mastery_percent",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33000,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33000.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33000.proficiency",
+      "label": "法厄同之歌·强化特殊技后精通",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33000.proficiency",
+        "source_text_hash": "ad2c8174c76d20d9a5f7505a28062a07babc361273342d741ed32bcf44b0bd21",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "队伍发动强化特殊技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_proficiency",
+            "amount": {
+              "fixed": 45
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33000,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33000.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33000.ally_special",
+      "label": "法厄同之歌·非本人强化特殊技后以太增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33000.ally_special",
+        "source_text_hash": "ad2c8174c76d20d9a5f7505a28062a07babc361273342d741ed32bcf44b0bd21",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "由快照开关指定队友发动强化特殊技后的有效状态。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_ether_damage_bonus",
+            "amount": {
+              "fixed": 0.25
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33200,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33200.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33200.two_piece",
+      "label": "山大王·攻击失衡提升",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33200.two_piece",
+        "source_text_hash": "30f9c1c453b786066185575409c86661153bcb2b7f2e684106ba63f7bbf40a36",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_daze_bonus",
+            "amount": {
+              "fixed": 0.06
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33200.team_crit_damage",
+      "label": "山大王·击破装备者全队暴击伤害",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33200.team_crit_damage",
+        "source_text_hash": "9931e900d2b32878d785172071e2048d4d6849a23bd03f1b3179907304c784a8",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "装备者发动强化特殊技或连携技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "once_per_source",
+          "key": "king_of_the_summit.base"
+        },
+        "condition": {
+          "kind": "source_specialty_is",
+          "value": "stun"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33200.team_crit_damage",
+      "label": "山大王·暴击率达标的额外全队暴击伤害",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33200.team_crit_damage_threshold",
+        "source_text_hash": "9931e900d2b32878d785172071e2048d4d6849a23bd03f1b3179907304c784a8",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "同一触发的额外部分由组开关及装备者局内暴击率共同决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "once_per_source",
+          "key": "king_of_the_summit.threshold"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "source_specialty_is",
+              "value": "stun"
+            },
+            {
+              "kind": "stat_at_least",
+              "value": {
+                "owner": "source",
+                "stat": "pre_combat_crit_rate",
+                "stage": "combat_before_conversion",
+                "minimum": 0.5
+              }
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33300,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33300.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33300.two_piece",
+      "label": "拂晓生花·普攻增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33300.two_piece",
+        "source_text_hash": "697502f47794390449f458908df4df8fc9b14ae84de2e28d79ec3134853d7eef",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "skill_has_tag",
+          "value": "basic"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33300,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33300.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33300.basic",
+      "label": "拂晓生花·普攻增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33300.basic",
+        "source_text_hash": "e012a282264b5716fe7cc99bce92bac1d5f796389bf85fe5cf350c090c504f3a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "skill_has_tag",
+          "value": "basic"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33300,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33300.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33300.attack_basic",
+      "label": "拂晓生花·强攻装备者额外普攻增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33300.attack_basic",
+        "source_text_hash": "e012a282264b5716fe7cc99bce92bac1d5f796389bf85fe5cf350c090c504f3a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "发动强化特殊技或终结技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "source_specialty_is",
+              "value": "attack"
+            },
+            {
+              "kind": "skill_has_tag",
+              "value": "basic"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33400,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33400.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33400.two_piece",
+      "label": "月光骑士颂·能量自动回复",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33400.two_piece",
+        "source_text_hash": "f3a2a5e3a49eba02dcf16326c466b2821a1d610d72e746ac6e441a997ecef68e",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_energy_regen_percent",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33400,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33400.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33400.team_damage",
+      "label": "月光骑士颂·支援装备者全队增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33400.team_damage",
+        "source_text_hash": "d4beebdc05cc8818728134318a0eda63c387a60b345ec05b89fa9790e28705e9",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "发动强化特殊技或终结技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "once_per_source",
+          "key": "moonlight_lullaby"
+        },
+        "condition": {
+          "kind": "source_specialty_is",
+          "value": "support"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.18
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33500,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33500.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33500.two_piece",
+      "label": "沧浪行歌·物理伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33500.two_piece",
+        "source_text_hash": "d1534424a715ec15cc6a66dd14a193b69ed37498a736b2d7c76fcb2abf221675",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_physical_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33500.veil",
+      "label": "沧浪行歌·以太帷幕暴击率",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33500.veil",
+        "source_text_hash": "177d1fed64b9243892a4712e2f5b1735332f8a429b93dc047eb65e642747a09e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "帷幕内或离开后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33500.veil_attack",
+      "label": "沧浪行歌·强攻开幕暴击率",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33500.veil_attack_crit",
+        "source_text_hash": "177d1fed64b9243892a4712e2f5b1735332f8a429b93dc047eb65e642747a09e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强攻装备者开启或延长帷幕后，以快照组开关表示有效时间。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_specialty_is",
+          "value": "attack"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33500,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33500.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33500.veil_attack",
+      "label": "沧浪行歌·强攻开幕攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33500.veil_attack",
+        "source_text_hash": "177d1fed64b9243892a4712e2f5b1735332f8a429b93dc047eb65e642747a09e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强攻装备者开启或延长帷幕后，以快照组开关表示有效时间。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_specialty_is",
+          "value": "attack"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33600,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33600.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33600.two_piece",
+      "label": "流光咏叹·以太伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33600.two_piece",
+        "source_text_hash": "c393b214c216967d073cd9ea33c2ffdcf8f1994063f89b72a45d1b1b5943b0b1",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_ether_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33600,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33600.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33600.proficiency",
+      "label": "流光咏叹·普攻命中后精通",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33600.proficiency",
+        "source_text_hash": "527cd0a5e5eb5f7e0e427671660363850ff02757b727c365e4ff9943c66f9ce2",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "普攻命中后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_proficiency",
+            "amount": {
+              "fixed": 36
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33600,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33600.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33600.stun_damage",
+      "label": "流光咏叹·目标失衡后增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33600.stun_damage",
+        "source_text_hash": "527cd0a5e5eb5f7e0e427671660363850ff02757b727c365e4ff9943c66f9ce2",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "目标进入失衡后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.25
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33700,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33700.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33700.two_piece",
+      "label": "雪兔梦游仙境·生命值",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33700.two_piece",
+        "source_text_hash": "b6ce63018a30036d9ef1e3a320df74eb9c468f729362a03d05786ea432a90261",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_hp_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33700,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33700.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33700.team_damage",
+      "label": "雪兔梦游仙境·防护装备者全队增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33700.team_damage",
+        "source_text_hash": "c25fb7bb47d4b660537b00483de5a85b53131209a2cb22aeee9fa17a5f073972",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化特殊技或队友招架、回避支援的触发及逐层衰减由快照层数表示。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 3,
+          "unique_key": "bunny_in_wonderland"
+        },
+        "condition": {
+          "kind": "source_specialty_is",
+          "value": "defense"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.06
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33800,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33800.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33800.two_piece",
+      "label": "囚徒手记·冰伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33800.two_piece",
+        "source_text_hash": "9f5a4c766c32ffb43d6ab297cd51518bf7fbb63ae4d69980566f9066bcdbb53b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_ice_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33800.release_proficiency",
+      "label": "囚徒手记·异放触发后精通",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33800.release_proficiency",
+        "source_text_hash": "1c256b40c12a967419f0d72e27a1316848f1838ce9d24ef9c666d5ea574f4565",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "装备者触发异放后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_proficiency",
+            "amount": {
+              "fixed": 48
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33800.freeze_damage",
+      "label": "囚徒手记·冻结后异常增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33800.freeze_anomaly",
+        "source_text_hash": "1c256b40c12a967419f0d72e27a1316848f1838ce9d24ef9c666d5ea574f4565",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "装备者触发冻结后的有效时间由快照组开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_damage_bonus",
+            "amount": {
+              "fixed": 0.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33800,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33800.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33800.freeze_damage",
+      "label": "囚徒手记·冻结后紊乱增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33800.freeze_disorder",
+        "source_text_hash": "1c256b40c12a967419f0d72e27a1316848f1838ce9d24ef9c666d5ea574f4565",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "装备者触发冻结后的有效时间由快照组开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_disorder_damage_bonus",
+            "amount": {
+              "fixed": 0.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33900,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33900.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.33900.two_piece",
+      "label": "呼啸沙龙·风伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33900.two_piece",
+        "source_text_hash": "552487963deb63e495c5515b12431caa5a69b456ae77e629543a42f2e3215667",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_wind_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33900.proficiency",
+      "label": "呼啸沙龙·强化特殊技后叠层精通",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33900.proficiency",
+        "source_text_hash": "2a5437166238a4e088075e8d60a3fdf1a689c4feee0b249d8a204e43b5584a6b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "强化特殊技触发及刷新由快照层数表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 2
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_proficiency",
+            "amount": {
+              "fixed": 25
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33900,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33900.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.33900.weathered",
+      "label": "呼啸沙龙·风化后增伤",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.33900.weathered",
+        "source_text_hash": "2a5437166238a4e088075e8d60a3fdf1a689c4feee0b249d8a204e43b5584a6b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "装备者触发风化后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.18
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34000,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/34000.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.34000.two_piece",
+      "label": "拂晓行纪·以太伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34000.two_piece",
+        "source_text_hash": "c393b214c216967d073cd9ea33c2ffdcf8f1994063f89b72a45d1b1b5943b0b1",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_ether_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34000,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34000.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34000.crit_damage",
+      "label": "拂晓行纪·以太装备者暴击伤害",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34000.crit_damage",
+        "source_text_hash": "95f52e4fe53b32e059413db6de2766169a8e538c2711eda67122b59a330efda6",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_element_is",
+          "value": "ether"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_damage",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34000,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34000.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34000.attack",
+      "label": "拂晓行纪·强化特殊技或终结技后攻击力",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34000.attack",
+        "source_text_hash": "95f52e4fe53b32e059413db6de2766169a8e538c2711eda67122b59a330efda6",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "发动强化特殊技或终结技后的有效时间由快照开关表示。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_attack_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34100,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/34100.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.34100.two_piece",
+      "label": "谶羽之誓·异常精通",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34100.two_piece",
+        "source_text_hash": "b39982b1f9db1eefc89a430c823969c5028e46a94c940129549a74d0b93df78f",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_anomaly_proficiency",
+            "amount": {
+              "fixed": 30
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34100.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34100.buff",
+      "label": "谶羽之誓·精通",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34100.proficiency",
+        "source_text_hash": "28208b6269a295ef5f7c193de00fb6ad65935efb07ff15eac1466ba4cdb0fbb2",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "默认快照持有增益，前台超过持续时间可关闭该组。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_proficiency",
+            "amount": {
+              "fixed": 50
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34100.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34100.buff",
+      "label": "谶羽之誓·流明装备者属性异常增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34100.lumen_anomaly",
+        "source_text_hash": "28208b6269a295ef5f7c193de00fb6ad65935efb07ff15eac1466ba4cdb0fbb2",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "与精通共用快照有效状态。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_element_is",
+          "value": "lumen"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34200,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/34200.json",
+        "pointer": "/desc2"
+      },
+      "group": "disc.34200.two_piece",
+      "label": "荆棘玫瑰·防御力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34200.two_piece",
+        "source_text_hash": "90cb16c812c68ce8f95b6928eb5c411ce9491484029a78f528c066d73fff904e",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_defense_percent",
+            "amount": {
+              "fixed": 0.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34200.damage",
+      "label": "荆棘玫瑰·通用增伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34200.damage",
+        "source_text_hash": "852be77ecd16cff75876e2b316cf4c975d319cb2046426ad93726964cc1d7446",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_damage_bonus",
+            "amount": {
+              "fixed": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34200.crit_1000",
+      "label": "荆棘玫瑰·初始防御达到 1000 的暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34200.crit_1000",
+        "source_text_hash": "852be77ecd16cff75876e2b316cf4c975d319cb2046426ad93726964cc1d7446",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "stat_at_least",
+          "value": {
+            "owner": "source",
+            "stat": "pre_combat_defense",
+            "stage": "pre_combat",
+            "minimum": 1000
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 34200,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/34200.json",
+        "pointer": "/desc4"
+      },
+      "group": "disc.34200.crit_1800",
+      "label": "荆棘玫瑰·初始防御达到 1800 的额外暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "disc.34200.crit_1800",
+        "source_text_hash": "852be77ecd16cff75876e2b316cf4c975d319cb2046426ad93726964cc1d7446",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "stat_at_least",
+          "value": {
+            "owner": "source",
+            "stat": "pre_combat_defense",
+            "stage": "pre_combat",
+            "minimum": 1800
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.08
+            }
+          }
+        }
+      }
+    }
+  ],
+  "skills": []
+}

@@ -1,0 +1,29 @@
+{
+  "version": "3.3",
+  "effects": [],
+  "skills": [
+    {
+      "source": { "kind": "agent", "id": 1011 },
+      "text": {
+        "path": "zh/character/1011.json",
+        "pointer": "/skill/basic/description/2/param/0/desc"
+      },
+      "source_text_hash": "37e757518519a5c14f3a1b5452ad39be52cdb65e7371f2ce31ca26a059f767f2",
+      "evidence": "consensus",
+      "ignored_clauses": ["P0 覆盖 16 级首段未暴击跳字。失衡、资源回复和其他段未实测。"],
+      "coefficient_pointers": ["/skill/basic/description/2/param/0/param/1011001"],
+      "skill": {
+        "id": 1011001,
+        "owner": 1011,
+        "name": "安比·德玛拉·伏特速攻第一段",
+        "damage_type": "regular_direct",
+        "element": "physical",
+        "tags": ["basic"],
+        "training_group": "basic",
+        "segments": [
+          { "multiplier": 0.312, "growth": 0.029, "daze": 0.156, "daze_growth": 0.008 }
+        ]
+      }
+    }
+  ]
+}

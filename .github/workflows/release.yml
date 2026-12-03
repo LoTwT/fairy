@@ -2,200 +2,149 @@ name: Release
 
 on:
   push:
-    tags: ["v*.*.*"]
+    tags:
+      - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: npm-release
-  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  publish:
-    name: Publish core and data
-    if: github.repository == 'LoTwT/fairy'
+  verify:
+    name: Verify workspace
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment: npm-publish
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Format, lint, and test
+        run: |
+          cargo fmt --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+  build-cli:
+    name: Build CLI (${{ matrix.target }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Package fairy-cli
+        run: ./scripts/package-release.sh --skip-wasm --target "${{ matrix.target }}" --out-dir dist
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairy-cli-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build-wasm:
+    name: Build WASM (wasm32-unknown-unknown)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Package fairy-wasm
+        run: ./scripts/package-release.sh --skip-cli --skip-wasm-pack --out-dir dist
+
+      - name: Upload WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairy-wasm-wasm32
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    name: Assemble checksums & publish release
+    needs: [build-cli, build-wasm]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Download all built archives
+        uses: actions/download-artifact@v4
         with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+          path: dist-staging
+
+      - name: Collect archives and generate SHA256SUMS.txt
+        run: |
+          mkdir -p dist
+          find dist-staging -type f -name '*.tar.gz' -exec cp {} dist/ \;
+          (
+            cd dist
+            LC_ALL=C ls -1 *.tar.gz | sort | xargs sha256sum > SHA256SUMS.txt
+          )
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload combined release bundle
+        uses: actions/upload-artifact@v4
         with:
-          node-version: "24"
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
+          name: fairy-release-bundle
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
 
-      - name: Validate release version and source
-        run: |
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict'
-          import { execFileSync } from 'node:child_process'
-          import { appendFileSync, readFileSync } from 'node:fs'
-          import { join } from 'node:path'
-
-          const version = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(process.env.GITHUB_REF_NAME)?.[1]
-          assert(version, 'Release tags must be stable vX.Y.Z versions')
-          for (const file of ['package.json', 'packages/core/package.json', 'packages/data/package.json']) {
-            assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, version, file)
-          }
-          const npm = execFileSync('npm', ['--version'], { encoding: 'utf8' }).trim()
-          const [major, minor, patch] = npm.split('.').map(Number)
-          assert(major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1))), `npm ${npm} cannot use trusted publishing`)
-          appendFileSync(process.env.GITHUB_ENV, `FAIRY_VERSION=${version}\nFAIRY_RELEASE_DIR=${join(process.env.RUNNER_TEMP, 'fairy-release')}\n`)
-          NODE
-
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm --filter @randomplay/data exec playwright install --with-deps chromium
-      - run: pnpm --filter @randomplay/data verify:browser
-
-      - name: Pack both release candidates
-        run: |
-          mkdir "$FAIRY_RELEASE_DIR"
-          pnpm --filter @randomplay/core pack --pack-destination "$FAIRY_RELEASE_DIR"
-          pnpm --filter @randomplay/data pack --pack-destination "$FAIRY_RELEASE_DIR"
-
-      - name: Prepare installed-package verification
-        run: |
-          cat > "$RUNNER_TEMP/fairy-release-smoke.mjs" <<'NODE'
-          import assert from 'node:assert/strict'
-          import { execFileSync } from 'node:child_process'
-          import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-          import { tmpdir } from 'node:os'
-          import { join } from 'node:path'
-
-          const packages = process.argv.slice(2)
-          assert.equal(packages.length, 2)
-          const consumer = mkdtempSync(join(tmpdir(), 'fairy-release-consumer-'))
-          writeFileSync(join(consumer, 'package.json'), JSON.stringify({ private: true, type: 'module' }))
-          const offline = packages.every(value => value.endsWith('.tgz')) ? ['--offline'] : []
-          execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org', '--cache', join(consumer, '.npm-cache'), ...offline, ...packages], { cwd: consumer, stdio: 'inherit' })
-          for (const name of ['core', 'data']) {
-            const manifest = JSON.parse(readFileSync(join(consumer, 'node_modules', '@randomplay', name, 'package.json'), 'utf8'))
-            assert.equal(manifest.name, `@randomplay/${name}`)
-            assert.equal(manifest.version, process.env.FAIRY_VERSION)
-          }
-          const document = readFileSync('docs/specs/core/static-calculation.md', 'utf8')
-          const examples = [...document.matchAll(/```ts canonical\n([\s\S]*?)\n```/g)]
-          assert.equal(examples.length, 1, 'Expected one canonical complete example')
-          writeFileSync(join(consumer, 'example.mts'), examples[0][1])
-          const result = JSON.parse(execFileSync(process.execPath, ['example.mts'], { cwd: consumer, encoding: 'utf8' }))
-          const reference = JSON.parse(readFileSync('packages/data/test/fixtures/static-e2e-reference.json', 'utf8')).cases['nicole-self'].reference.totals
-          assert.equal(result.version.packageVersion, process.env.FAIRY_VERSION)
-          for (const mode of ['equipment', 'outOfCombat']) {
-            for (const [field, expected] of Object.entries(reference)) {
-              const actual = result[mode][field]
-              assert(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${mode}.${field}: ${actual} != ${expected}`)
-            }
-          }
-          console.log(JSON.stringify(result, null, 2))
-          NODE
-
-      - name: Verify the exact candidate tarballs
-        run: |
-          node "$RUNNER_TEMP/fairy-release-smoke.mjs" \
-            "$FAIRY_RELEASE_DIR/randomplay-core-$FAIRY_VERSION.tgz" \
-            "$FAIRY_RELEASE_DIR/randomplay-data-$FAIRY_VERSION.tgz"
-
-      - name: Publish exact tarballs with OIDC
-        run: |
-          node --input-type=module <<'NODE'
-          import assert from 'node:assert/strict'
-          import { execFileSync, spawnSync } from 'node:child_process'
-          import { createHash } from 'node:crypto'
-          import { appendFileSync, readFileSync } from 'node:fs'
-          import { join } from 'node:path'
-          import { setTimeout } from 'node:timers/promises'
-
-          const version = process.env.FAIRY_VERSION
-          const registry = 'https://registry.npmjs.org'
-          const candidates = []
-          async function metadata(name) {
-            const response = await fetch(`${registry}/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(30000) })
-            assert(response.ok, `${name}: registry returned ${response.status}`)
-            return response.json()
-          }
-          for (const shortName of ['core', 'data']) {
-            const name = `@randomplay/${shortName}`
-            const file = join(process.env.FAIRY_RELEASE_DIR, `randomplay-${shortName}-${version}.tgz`)
-            const manifest = JSON.parse(execFileSync('tar', ['-xOf', file, 'package/package.json'], { encoding: 'utf8' }))
-            assert.equal(manifest.name, name)
-            assert.equal(manifest.version, version)
-            assert(!manifest.private)
-            const integrity = `sha512-${createHash('sha512').update(readFileSync(file)).digest('base64')}`
-            const current = await metadata(name)
-            const latest = current['dist-tags'].latest
-            assert(/^\d+\.\d+\.\d+$/.test(latest), `Unexpected latest version: ${latest}`)
-            const targetParts = version.split('.').map(Number)
-            const latestParts = latest.split('.').map(Number)
-            const difference = targetParts.map((value, index) => value - latestParts[index]).find(value => value !== 0) ?? 0
-            assert(difference >= 0, `${name}: refusing to replace newer latest ${latest}`)
-            const published = current.versions[version]
-            if (published) assert.equal(published.dist.integrity, integrity, `${name}: version already exists with different content`)
-            candidates.push({ name, file, integrity, published: Boolean(published) })
-          }
-          console.log(JSON.stringify({ version, candidates }, null, 2))
-          for (const candidate of candidates) {
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${candidate.name}@${version}: \`${candidate.integrity}\`\n`)
-            if (candidate.published) continue
-            const result = spawnSync('npm', ['publish', candidate.file, '--registry', registry, '--access', 'public', '--tag', 'latest'], { stdio: 'inherit' })
-            assert.equal(result.status, 0, `${candidate.name}: publish did not complete cleanly; inspect registry state before any retry`)
-          }
-          const visibilityDeadline = Date.now() + 20 * 60 * 1000
-          for (const candidate of candidates) {
-            let matched = false
-            while (true) {
-              const current = await metadata(candidate.name)
-              const published = current.versions[version]
-              if (published) {
-                assert.equal(published.dist.integrity, candidate.integrity)
-                assert.equal(current['dist-tags'].latest, version)
-                matched = true
-                break
-              }
-              const remainingTime = visibilityDeadline - Date.now()
-              if (remainingTime <= 0) break
-              await setTimeout(Math.min(5000, remainingTime))
-            }
-            assert(matched, `${candidate.name}: registry visibility is pending; do not repeat publish blindly`)
-          }
-          NODE
-
-      - name: Verify registry installation
-        run: |
-          node "$RUNNER_TEMP/fairy-release-smoke.mjs" \
-            "@randomplay/core@$FAIRY_VERSION" \
-            "@randomplay/data@$FAIRY_VERSION"
-
-      - name: Create GitHub Release
+      - name: Publish GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "GitHub Release $GITHUB_REF_NAME already exists; leaving it unchanged."
-            exit 0
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$(cat <<EOF
+          Fairy \`${TAG}\` 预构建产物（含 \`fairy-cli\`、\`fairy-wasm\` 与 \`SHA256SUMS.txt\`）。
+
+          > 说明：\`data/raw/\` 原始快照不纳入仓库；如需离线静态运行包，请在本地封存快照后运行：
+          > \`./fairy-cli data bundle 3.3 -o fairy-bundle-3.3.json\`
+          EOF
+          )"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" dist/*.tar.gz dist/SHA256SUMS.txt \
+              --title "Fairy ${TAG}" \
+              --notes "$NOTES" \
+              --generate-notes
           fi
-          NOTES_FILE="$RUNNER_TEMP/fairy-release-notes.md"
-          {
-            echo "Install matching versions of both packages:"
-            echo
-            echo '```sh'
-            echo "npm install --save-exact @randomplay/core@$FAIRY_VERSION @randomplay/data@$FAIRY_VERSION"
-            echo '```'
-          } > "$NOTES_FILE"
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "fairy $GITHUB_REF_NAME" \
-            --verify-tag \
-            --generate-notes \
-            --notes "$(cat "$NOTES_FILE")" \
-            --latest

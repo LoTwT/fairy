@@ -1,26 +1,79 @@
 # Fairy
 
-《绝区零》的确定性计算与版本化数据包。`@randomplay/data` 提供资料和动作解析，
-`@randomplay/core` 负责公式、效果求值和静态动作伤害计算。
+《绝区零》3.3 静态伤害计算项目。支持手填面板或驱动盘配装、队伍增益、逐段伤害、附带结算、开关差值、词条边际收益与主词条对比。
 
-## 开始使用
+| Crate | 职责 |
+| --- | --- |
+| `fairy-schema` | 可序列化的输入、效果和目录类型，支持 WebAssembly |
+| `fairy-formula` | 四阶段面板、增益求值、十类伤害路径和静态招式组合 |
+| `fairy-solver` | 伤害分析、词条对比、背包配装求解与外部 JSON 导入，支持 WebAssembly |
+| `fairy-data` | 快照抓取、封存、离线校验、结构化提取和规则原文审计 |
+| `fairy-cli` | 本地命令行入口 |
+| `fairy-wasm` | 从静态运行包提供 WebAssembly JSON 接口，支持字节加载、目录索引、计算、开关差值、分析、配装求解、导入与预设 |
 
-两个包使用同一版本。Node 要求 `>=24.11.0`，使用 ESM；浏览器已验收 Vite 开发与生产构建。
-安装方式、旧版升级和发布流程见[包边界与联动发布](docs/specs/packages.md)。
-使用已发布且支持当前 API 的同版 core/data；需要验证尚未发布的源码改动时，按发布规范安装本地打包的两个 tarball。
+Web 静态工作台位于 `web/`（基于 Vue 3 + Vite + TypeScript + `fairy-wasm`，全量本地离线计算），开发与 Cloudflare Pages 部署见 [web/README.md](web/README.md)。
 
-从[完整静态计算示例](docs/specs/core/static-calculation.md#完整计算示例)开始，依次加载资料、解析动作、
-提供配装或局外面板、选择有效 buff，再计算伤害。支持范围和结果限制在同页说明。
-底层公式见 [core README](packages/core/README.md)，资料读取见 [data README](packages/data/README.md)，
-全部文档以 [docs/index.md](docs/index.md) 为入口。
+从仓库根目录运行以下命令。
 
-## 生成 integrated 数据
-
-维护来源数据时，在仓库根目录显式指定 raw 根目录、来源版本和目标目录；npm 消费者无需执行生成：
-
-```bash
-pnpm --filter @randomplay/data generate:integrated raw/nanoka 3.1 integrated
+```sh
+cargo run -p fairy-cli -- nanoka verify 3.3
+cargo run -p fairy-cli -- data inspect 3.3
+cargo run -p fairy-cli -- data normalize 3.3 -o data/raw/normalized-3.3.json
+cargo run -p fairy-cli -- data audit 3.3
+cargo run -p fairy-cli -- data review-sheet 3.3 --entity equipment --missing-only
+cargo run -p fairy-cli -- verify-golden
 ```
 
-首次生成、新克隆合法数据的本机初始化和后续增量更新共用此入口，覆盖已登记的八类资料。
-参数、类别、验证与恢复用法见 [data README](packages/data/README.md#生成-integrated)。
+全新缓存可使用 `nanoka fetch 3.3` 抓取。已有完整原始文件可使用 `nanoka seal 3.3` 生成清单。抓取和封存要求目标尚未发布。
+
+`data review-sheet` 从本地快照生成待签收文本与规则覆盖清单。选项见[人工签收清单](docs/specs/rules-3.3.md#人工签收清单)。
+
+从解析对照中取出朱鸢、丽娜、妮可的配队，比较妮可减防启用前后的结果。
+
+```sh
+jq '.[] | select(.name == "朱鸢丽娜妮可三人快照") | .input' data/golden/static-3.3.json > data/raw/zhuyuan.json
+cargo run -p fairy-cli -- calc --input data/raw/zhuyuan.json --toggle-diff third/nicole.defense.c6
+cargo run -p fairy-cli -- analyze --input data/raw/zhuyuan.json --slot second --rolls 1
+```
+
+分析命令输出格式化 JSON。比较口径与候选主词条见[伤害分析](docs/specs/analysis-and-optimizer.md)。
+
+用背包 JSON 为指定槽位选出六件盘。可以附加套装、主词条和面板门槛。
+
+```sh
+cargo run -p fairy-cli -- optimize --input data/raw/zhuyuan.json --inventory <inventory.json> --slot first --top 10
+```
+
+背包格式、目标与精确搜索见[配装求解](docs/specs/analysis-and-optimizer.md#背包配装求解)。
+
+生成静态运行包后，`calc`、`analyze`、`optimize` 和 `import` 都可以通过 `--bundle` 直接加载。打包格式与 WebAssembly 接口见[离线静态运行包](docs/specs/rules-3.3.md#离线静态运行包)。
+
+```sh
+cargo run -p fairy-cli -- data bundle 3.3 -o data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- calc --bundle data/raw/bundle-3.3.json --input data/raw/zhuyuan.json
+```
+
+导入 Enka.Network ZZZ 展柜、`zzz_calculator` 备份、通用驱动盘 JSON 或米游社截图草稿（`screenshot-draft`）后，`inventory.json` 可直接交给 `optimize --inventory`，`agents.json` 可直接配合 `preset`、`calc --agent` 或 `analyze --agent` 按 3.3 内置排轴（含直伤/贯穿/锐化与异常/耀变/乱流/异放/极性紊乱 15 套专属轴）、3 人配队预设（`--team auto|<team-id>`）、危局/式舆场地与三选一增益（`--field` / `--field-stage` / `--field-buff`）及首领预设一键分析（支持 `--output-format markdown` 输出中文摘要报告）。支持格式、对账字段、预设参数与 WASM 用法见[外部 JSON 导入](docs/specs/user-input.md#外部-json-导入)。
+
+```sh
+cargo run -p fairy-cli -- import --input showcase.json --bundle data/raw/bundle-3.3.json --inventory-output inventory.json --agents-output agents.json
+cargo run -p fairy-cli -- preset --list-fields 690501 --bundle data/raw/bundle-3.3.json
+cargo run -p fairy-cli -- analyze --agent agents.json --team auto --field 690501 --field-stage 库萨里库 --field-buff 极魄 --bundle data/raw/bundle-3.3.json --output-format markdown
+```
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check -p fairy-schema -p fairy-formula -p fairy-solver -p fairy-wasm --target wasm32-unknown-unknown
+./scripts/build-web-wasm.sh --dev --with-local-bundle 3.3
+pnpm --dir web typecheck && pnpm --dir web test
+```
+
+本地打包发布产物（`fairy-cli`、`fairy-wasm` 与 `SHA256SUMS.txt`，可选附带本地快照生成的离线运行包）：
+
+```sh
+./scripts/package-release.sh --with-bundle 3.3
+```
+
+项目规范从[文档索引](docs/index.md)进入。

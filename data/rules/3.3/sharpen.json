@@ -1,0 +1,264 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/passive/level/1611501/desc/0"
+      },
+      "group": "clare.initial_crit",
+      "label": "克拉蕾·初始暴伤转暴率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "clare.initial_crit",
+        "source_text_hash": "2055f8957ec13a3c7d2951f815004488e7de1718ffa276def31ba114b4641b9c",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "面板模式的输入包含该转换。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_crit_damage",
+            "from_stage": "pre_combat",
+            "to": "pre_combat_crit_rate",
+            "threshold": 0,
+            "ratio": 0.35
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/passive/level/1611501/desc/0"
+      },
+      "group": "clare.scars",
+      "label": "克拉蕾·残痕",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "clare.scars",
+        "source_text_hash": "2055f8957ec13a3c7d2951f815004488e7de1718ffa276def31ba114b4641b9c",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "至少一层残痕由快照开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "scars"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/passive/level/1611501/desc/0"
+      },
+      "group": "clare.wounding",
+      "label": "克拉蕾·毁伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "clare.wounding",
+        "source_text_hash": "2055f8957ec13a3c7d2951f815004488e7de1718ffa276def31ba114b4641b9c",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "当前按可关的延迟附带段处理，帧序仍待确认。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "scars"
+            },
+            {
+              "kind": "skill_is",
+              "value": 1611006
+            }
+          ]
+        },
+        "payload": {
+          "kind": "triggered_damage",
+          "value": {
+            "skill": 20016110,
+            "damage_type": "sharpen",
+            "delayed": true,
+            "repetitions": 1
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/talent/1/desc"
+      },
+      "group": "clare.wounding.m1",
+      "label": "克拉蕾·影画一毁伤",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "clare.wounding.m1",
+        "source_text_hash": "f4937e76358c787f76ec4790179ffc68cd52fbc8b9ea4e97e4802c501f45b4a9",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "未模拟残痕积蓄。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "skill_is",
+          "value": 20016110
+        },
+        "payload": {
+          "kind": "special_multiplier",
+          "value": {
+            "bucket": "skill_correction",
+            "amount": {
+              "fixed": 0.3
+            }
+          }
+        }
+      },
+      "unlock": {
+        "mindscape_min": 1
+      }
+    }
+  ],
+  "skills": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/skill/special/description/6/param/0/desc"
+      },
+      "source_text_hash": "b705d0481c7f457b4c2cb28f3b99c69754c2a0435f175bb0d58a3942f639ab26",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/special/description/6/param/0/param/1611011",
+        "/skill/special/description/6/param/1/param/1611012"
+      ],
+      "skill": {
+        "id": 1611006,
+        "owner": 1611,
+        "name": "克拉蕾·斩金断铁",
+        "damage_type": "sharpen",
+        "element": "physical",
+        "tags": [
+          "special"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "multiplier": 0.766,
+            "growth": 0.07,
+            "daze": 0.312,
+            "daze_growth": 0.015
+          },
+          {
+            "multiplier": 0.877,
+            "growth": 0.08,
+            "daze": 0.358,
+            "daze_growth": 0.017
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1611
+      },
+      "text": {
+        "path": "zh/character/1611.json",
+        "pointer": "/skill/special/description/6/param/4/desc"
+      },
+      "source_text_hash": "cc99e28e94e26aeda5fdfda739322b37257382dd1b3ed10cd28caf072fb8814a",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。",
+        "毁伤独立结算。"
+      ],
+      "coefficient_pointers": [
+        "/skill/special/description/6/param/4/param/1611013"
+      ],
+      "skill": {
+        "id": 20016110,
+        "owner": 1611,
+        "name": "克拉蕾·毁伤",
+        "damage_type": "sharpen",
+        "element": "physical",
+        "tags": [
+          "delayed"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "multiplier": 8.127,
+            "growth": 0.739,
+            "daze": 0.0,
+            "daze_growth": 0.0
+          }
+        ]
+      }
+    }
+  ]
+}

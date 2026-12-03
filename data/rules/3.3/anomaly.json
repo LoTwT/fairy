@@ -1,0 +1,1712 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "group": "jane.gnawed",
+      "label": "简·啮咬",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.gnawed",
+        "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "目标状态由用户开关指定。"
+        ],
+        "target_scope": "enemy",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "state_grant",
+          "value": "gnawed"
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c0",
+        "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c0",
+        "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -200.0,
+            "ratio": 0.001
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c0",
+        "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 0,
+        "core_max": 0
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261502/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c1",
+        "source_text_hash": "ecac67ad0dd99c064e5e11d822eb0d8e27c45ff91c67b80be6a2e977ca81d3e0",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 1,
+        "core_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261502/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c1",
+        "source_text_hash": "ecac67ad0dd99c064e5e11d822eb0d8e27c45ff91c67b80be6a2e977ca81d3e0",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -227.27272727272725,
+            "ratio": 0.0011
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 1,
+        "core_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261502/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c1",
+        "source_text_hash": "ecac67ad0dd99c064e5e11d822eb0d8e27c45ff91c67b80be6a2e977ca81d3e0",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 1,
+        "core_max": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261503/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c2",
+        "source_text_hash": "933818b74265ae46053f905e6c42e8c84aeffac47ef9bc77b5b3f9d36d52868b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 2,
+        "core_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261503/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c2",
+        "source_text_hash": "933818b74265ae46053f905e6c42e8c84aeffac47ef9bc77b5b3f9d36d52868b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -233.33333333333337,
+            "ratio": 0.0012
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 2,
+        "core_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261503/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c2",
+        "source_text_hash": "933818b74265ae46053f905e6c42e8c84aeffac47ef9bc77b5b3f9d36d52868b",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 2,
+        "core_max": 2
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261504/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c3",
+        "source_text_hash": "59541a4cdf3d983e8d2035661862b81c94f7c8fd69da6c106069676a6bd51816",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 3,
+        "core_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261504/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c3",
+        "source_text_hash": "59541a4cdf3d983e8d2035661862b81c94f7c8fd69da6c106069676a6bd51816",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -238.46153846153848,
+            "ratio": 0.0013
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 3,
+        "core_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261504/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c3",
+        "source_text_hash": "59541a4cdf3d983e8d2035661862b81c94f7c8fd69da6c106069676a6bd51816",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 3,
+        "core_max": 3
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261505/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c4",
+        "source_text_hash": "e06cc74d82c9c7dc15ffd0005423242a74b2b6bf444eab337fa1b490cbd7900a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 4,
+        "core_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261505/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c4",
+        "source_text_hash": "e06cc74d82c9c7dc15ffd0005423242a74b2b6bf444eab337fa1b490cbd7900a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -242.8571428571429,
+            "ratio": 0.0014
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 4,
+        "core_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261505/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c4",
+        "source_text_hash": "e06cc74d82c9c7dc15ffd0005423242a74b2b6bf444eab337fa1b490cbd7900a",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 4,
+        "core_max": 4
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261506/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c5",
+        "source_text_hash": "c8dfd95a9c8216c88fb38ddb307a82462c006ba0fb60d13f70a8cda3715bb40e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 5,
+        "core_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261506/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c5",
+        "source_text_hash": "c8dfd95a9c8216c88fb38ddb307a82462c006ba0fb60d13f70a8cda3715bb40e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -246.66666666666666,
+            "ratio": 0.0015
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 5,
+        "core_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261506/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c5",
+        "source_text_hash": "c8dfd95a9c8216c88fb38ddb307a82462c006ba0fb60d13f70a8cda3715bb40e",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 5,
+        "core_max": 5
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261507/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.allow.c6",
+        "source_text_hash": "02de01adac130a60d476e5d5c3e990c09c7154522d0f06c0b7128f1979620267",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "pipeline_rule",
+          "value": "allow_anomaly_crit"
+        }
+      },
+      "unlock": {
+        "core_min": 6,
+        "core_max": 6
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261507/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.chance.c6",
+        "source_text_hash": "02de01adac130a60d476e5d5c3e990c09c7154522d0f06c0b7128f1979620267",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_anomaly_crit_rate",
+            "threshold": -250.0,
+            "ratio": 0.0016
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 6,
+        "core_max": 6
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261507/desc/0"
+      },
+      "group": "jane.assault",
+      "label": "简·强击可暴击",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.damage.c6",
+        "source_text_hash": "02de01adac130a60d476e5d5c3e990c09c7154522d0f06c0b7128f1979620267",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "畏缩持续时间由事件输入决定。"
+        ],
+        "target_scope": "team",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "and",
+          "value": [
+            {
+              "kind": "has_tag",
+              "value": "gnawed"
+            },
+            {
+              "kind": "damage_type_is",
+              "value": "anomaly"
+            },
+            {
+              "kind": "element_is",
+              "value": "physical"
+            }
+          ]
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_anomaly_crit_damage",
+            "amount": {
+              "fixed": 0.5
+            }
+          }
+        }
+      },
+      "unlock": {
+        "core_min": 6,
+        "core_max": 6
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/talent/1/desc"
+      },
+      "group": "jane.m1",
+      "label": "简·影画一",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "jane.m1",
+        "source_text_hash": "e7225d609fd214565ebd97c7af92ddf3718656961992b7ee12e476844d109051",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "开关代表处于狂热。未录入积蓄效率和招式次数。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_anomaly_proficiency",
+            "from_stage": "pre_combat",
+            "to": "combat_direct_damage_bonus",
+            "threshold": 0,
+            "ratio": 0.001,
+            "absolute_cap": 0.3
+          }
+        }
+      },
+      "unlock": {
+        "mindscape_min": 1
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 31300,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/31300.json",
+        "pointer": "/desc2"
+      },
+      "group": "freedom_blues.mastery",
+      "label": "自由蓝调·异常精通",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "freedom_blues.mastery",
+        "source_text_hash": "b39982b1f9db1eefc89a430c823969c5028e46a94c940129549a74d0b93df78f",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_anomaly_proficiency",
+            "amount": {
+              "fixed": 30
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1221
+      },
+      "text": {
+        "path": "zh/character/1221.json",
+        "pointer": "/skill/special/description/1/desc"
+      },
+      "group": "yanagi.polarity",
+      "label": "柳·异常目标极性紊乱",
+      "defaults": {
+        "enabled": false,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yanagi.polarity",
+        "source_text_hash": "c7ed289fba5206cbb99015ab59a18075586d49a5a3cdce0a76397e6595e243bf",
+        "evidence": "needs_verify",
+        "ignored_clauses": [
+          "开关代表目标具有明确异常状态，剩余时长依事件输入。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "skill_is",
+          "value": 1221006
+        },
+        "payload": {
+          "kind": "triggered_damage",
+          "value": {
+            "skill": 20012210,
+            "damage_type": "polarity_disorder",
+            "delayed": false,
+            "repetitions": 1
+          }
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "倍率使用 NGA 导论。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20012610,
+        "owner": 1261,
+        "name": "强击",
+        "damage_type": "anomaly",
+        "element": "physical",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {}
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1261
+      },
+      "text": {
+        "path": "zh/character/1261.json",
+        "pointer": "/passive/level/1261501/desc/0"
+      },
+      "source_text_hash": "a123af9ead4a7f035c733fd3c85153a9a7fe755e3b3bde942af158d68b25be09",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "补偿倍率使用 NGA 导论。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20012611,
+        "owner": 1261,
+        "name": "强击紊乱",
+        "damage_type": "disorder",
+        "element": "physical",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {}
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1221
+      },
+      "text": {
+        "path": "zh/character/1221.json",
+        "pointer": "/skill/special/description/3/param/1/desc"
+      },
+      "source_text_hash": "19a5e89486d573faf9616b883dde2f3d270af451a8af7e1888fed68226b265e7",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/special/description/3/param/1/param/1221022",
+        "/skill/special/description/3/param/3/param/1221023"
+      ],
+      "skill": {
+        "id": 1221006,
+        "owner": 1221,
+        "name": "柳·月华流转",
+        "damage_type": "regular_direct",
+        "element": "electric",
+        "tags": [
+          "enhanced_special"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "multiplier": 1.638,
+            "growth": 0.149,
+            "daze": 1.271,
+            "daze_growth": 0.058
+          },
+          {
+            "multiplier": 3.778,
+            "growth": 0.344,
+            "daze": 1.096,
+            "daze_growth": 0.05
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1221
+      },
+      "text": {
+        "path": "zh/character/1221.json",
+        "pointer": "/skill/special/description/1/desc"
+      },
+      "source_text_hash": "c7ed289fba5206cbb99015ab59a18075586d49a5a3cdce0a76397e6595e243bf",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "CAL 显示模板解释为技能 1 级 725%，每级增加 225 个百分点。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20012210,
+        "owner": 1221,
+        "name": "柳·极性紊乱",
+        "damage_type": "polarity_disorder",
+        "element": "electric",
+        "tags": [
+          "enhanced_special"
+        ],
+        "training_group": "special",
+        "segments": [
+          {
+            "polarity": {
+              "disorder_share": 0.15,
+              "proficiency_multiplier": 7.25,
+              "proficiency_growth": 2.25
+            }
+          }
+        ]
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013310,
+        "owner": 1331,
+        "name": "薇薇安·ether异放",
+        "damage_type": "anomaly_release",
+        "element": "ether",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.0307
+          }
+        ],
+        "required_anomaly_element": "ether"
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013311,
+        "owner": 1331,
+        "name": "薇薇安·electric异放",
+        "damage_type": "anomaly_release",
+        "element": "electric",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.016
+          }
+        ],
+        "required_anomaly_element": "electric"
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013312,
+        "owner": 1331,
+        "name": "薇薇安·fire异放",
+        "damage_type": "anomaly_release",
+        "element": "fire",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.04
+          }
+        ],
+        "required_anomaly_element": "fire"
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013313,
+        "owner": 1331,
+        "name": "薇薇安·physical异放",
+        "damage_type": "anomaly_release",
+        "element": "physical",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.0037
+          }
+        ],
+        "required_anomaly_element": "physical"
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013314,
+        "owner": 1331,
+        "name": "薇薇安·ice异放",
+        "damage_type": "anomaly_release",
+        "element": "ice",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.0054
+          }
+        ],
+        "required_anomaly_element": "ice"
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1331
+      },
+      "text": {
+        "path": "zh/character/1331.json",
+        "pointer": "/passive/level/1331501/desc/0"
+      },
+      "source_text_hash": "2eb48dd400ab8a63db2f0c6b3a389c2cbe8301475ca059751a01952eca69286b",
+      "evidence": "needs_verify",
+      "ignored_clauses": [
+        "示例使用核心初始档文案给定份额，其他档位由 anomalies_1x 独立覆写；风化原异常基准采用双 P1 共识 12.5（待 P0 终验）。"
+      ],
+      "coefficient_pointers": [],
+      "skill": {
+        "id": 20013315,
+        "owner": 1331,
+        "name": "薇薇安·wind异放",
+        "damage_type": "anomaly_release",
+        "element": "wind",
+        "tags": [],
+        "training_group": null,
+        "segments": [
+          {
+            "release_share": 0.0016
+          }
+        ],
+        "required_anomaly_element": "wind"
+      }
+    }
+  ]
+}

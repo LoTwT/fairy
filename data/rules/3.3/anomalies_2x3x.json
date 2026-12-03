@@ -1,0 +1,3711 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401501/desc/0"},
+      "group": "alice.core.disorder",
+      "label": "爱丽丝·物理紊乱剩余秒数",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.disorder",
+        "source_text_hash": "cf00234a486727824a52a10f4e32384eee557107c8de211fd0e7f9c13d047ce0",
+        "evidence": "consensus",
+        "ignored_clauses": ["每层代表物理异常剩余的一个完整秒，最多十层。"],
+        "target_scope": "team",
+        "stacking": {"kind": "stacks", "maximum": 10},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "damage_type_is", "value": "disorder"}, {"kind": "damage_type_is", "value": "polarity_disorder"}]}, {"kind": "element_is", "value": "physical"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_disorder_multiplier", "amount": {"fixed": 0.18}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401501/desc/0"},
+      "group": "alice.core.assault",
+      "label": "爱丽丝·自身触发强击后的状态",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault",
+        "source_text_hash": "cf00234a486727824a52a10f4e32384eee557107c8de211fd0e7f9c13d047ce0",
+        "evidence": "consensus",
+        "ignored_clauses": ["自动触发、刷新和持续时间由输入快照声明。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "state_grant", "value": "alice.assault"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401501/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c0",
+        "source_text_hash": "cf00234a486727824a52a10f4e32384eee557107c8de211fd0e7f9c13d047ce0",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.125}}}
+      },
+      "unlock": {"core_min": 0, "core_max": 0}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401502/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c1",
+        "source_text_hash": "31e32581ef757a9d92b561983459efaeaf0da282bac0d3850043927ac761d0f3",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.146}}}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401503/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c2",
+        "source_text_hash": "f3e62d36010ffb67558af79c2bf85f4273ee425790544c114f7149d7a7731956",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.167}}}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401504/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c3",
+        "source_text_hash": "f0511e0e8821393ebe3f46167ce2f9a0bf4d1027e0b3810aec2128493429311c",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.188}}}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401505/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c4",
+        "source_text_hash": "a66330bf20c8012b38b23467527d9ef5b376e1e696aa42b5c2ab639efc553f25",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.208}}}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401506/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c5",
+        "source_text_hash": "1463a1c9d045d1fd135c1c5a8886df44c2c80da13338862d64233a99da4fbef0",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.229}}}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401507/desc/0"},
+      "group": "alice.core.assault_buildup",
+      "label": "爱丽丝·强击后物理积蓄效率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.core.assault_buildup.c6",
+        "source_text_hash": "c988a038476cc3178834d5127e79d9579c801c200cd7abf238b846ea06362c78",
+        "evidence": "consensus",
+        "ignored_clauses": ["爱丽丝触发强击后的30秒以 alice.assault 表示；0.95秒一次的2.5%附伤、剑仪与极性强击的时序留作静态记录。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401501/desc/1"},
+      "group": "alice.additional.proficiency",
+      "label": "爱丽丝·异常掌控转精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.proficiency",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "needs_verify",
+        "ignored_clauses": ["转模读取局内转模前异常掌控；ZZZ-HP 连续换算，zzz_calculator 按 floor(max(floor(x)-140,0)*1.6) 双取整，待 P0 实测。入场剑仪与紊乱回剑仪由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "combat_before_conversion", "to": "combat_direct_anomaly_proficiency", "threshold": 140, "ratio": 1.6}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/1/desc"},
+      "group": "alice.m1.defense",
+      "label": "爱丽丝·强击降低防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m1.defense",
+        "source_text_hash": "411bf5e14b56fbb30a2cfd4cfe5648f3b74bbd516e66006cbb6a8a6cef3abec6",
+        "evidence": "consensus",
+        "ignored_clauses": ["极性强击回复25点剑仪由战斗流程管理。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "has_tag", "value": "alice.assault"}, {"kind": "hit_has_tag", "value": "alice.assault"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_defense_reduction", "amount": {"fixed": 0.2}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/2/desc"},
+      "group": "alice.m2.assault",
+      "label": "爱丽丝·全队强击增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m2.assault",
+        "source_text_hash": "d96c14ce1f6a8c6c7344e80eb8303856c4c02bcfde5689ee9fddd64c42825086",
+        "evidence": "consensus",
+        "ignored_clauses": ["终结一击的极性强击和入场喧响由战斗流程管理。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "physical"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/2/desc"},
+      "group": "alice.m2.disorder",
+      "label": "爱丽丝·全队物理紊乱增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m2.disorder",
+        "source_text_hash": "d96c14ce1f6a8c6c7344e80eb8303856c4c02bcfde5689ee9fddd64c42825086",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "damage_type_is", "value": "disorder"}, {"kind": "damage_type_is", "value": "polarity_disorder"}]}, {"kind": "element_is", "value": "physical"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_disorder_damage_bonus", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/4/desc"},
+      "group": "alice.m4.resistance",
+      "label": "爱丽丝·物理抗性穿透",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m4.resistance",
+        "source_text_hash": "ae6a955224d11cffcd7c47f496b1ef71808b355d4364ce2f3d97703dd113fc9d",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "element_is", "value": "physical"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_resistance_penetration", "amount": {"fixed": 0.1}}}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/4/desc"},
+      "group": "alice.m4.buildup",
+      "label": "爱丽丝·强化星仪序曲积蓄",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m4.buildup",
+        "source_text_hash": "ae6a955224d11cffcd7c47f496b1ef71808b355d4364ce2f3d97703dd113fc9d",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "physical"}, {"kind": "skill_has_tag", "value": "basic"}, {"kind": "hit_has_tag", "value": "alice.enhanced_prelude"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/6/desc"},
+      "group": "alice.m6.decisive",
+      "label": "爱丽丝·决胜状态",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m6.decisive",
+        "source_text_hash": "50337df05b5004bb0e2fc4dc9011549aeda49ae04013c3d7f63fd49068607c0e",
+        "evidence": "consensus",
+        "ignored_clauses": ["三蓄圆舞曲或终结技进入30秒决胜状态；最多六次、每秒一次的3300%精通必暴物理附伤需独立事件模型。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/basic/description/0/desc"},
+      "group": "alice.prelude",
+      "label": "爱丽丝·第五段强化",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.prelude",
+        "source_text_hash": "6c294cf2fe8ce2a32b0cb017105b6a6129c58da9cdad59f10cbd57952842697e",
+        "evidence": "consensus",
+        "ignored_clauses": ["快照用命中标签标识强化第五段。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "hit_has_tag", "value": "alice.enhanced_prelude"},
+        "payload": {"kind": "state_grant", "value": "alice.enhanced_prelude"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/basic/description/1/desc"},
+      "group": "alice.polarity_assault",
+      "label": "爱丽丝·极性强击",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.polarity_assault",
+        "source_text_hash": "3caa3315eeebb56d1f44cbe138e867125512d751809e03d1a2e47a43700ec18a",
+        "evidence": "consensus",
+        "ignored_clauses": ["三蓄终结一击触发100%强击，无视积蓄进度；与各属性异常的互相结算需要独立事件输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/special/description/0/desc"},
+      "group": "alice.skill.special.description.0",
+      "label": "爱丽丝·破晓突刺",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.skill.special.description.0",
+        "source_text_hash": "f6d6674559bb84c7179b006158aa0cd7f9bb8df1fdfd9f84d446d61a77146cfa",
+        "evidence": "consensus",
+        "ignored_clauses": ["极限闪避后可衔接第五段普攻，抗打断与招式衔接由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/special/description/1/desc"},
+      "group": "alice.skill.special.description.1",
+      "label": "爱丽丝·北十字",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.skill.special.description.1",
+        "source_text_hash": "42f7f82d042fb141857ee60f694a6d78fc4c4c5a8e38b4d171e112ee281177d6",
+        "evidence": "consensus",
+        "ignored_clauses": ["回复10点剑仪及触发极限闪避由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/special/description/2/desc"},
+      "group": "alice.skill.special.description.2",
+      "label": "爱丽丝·南十字",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.skill.special.description.2",
+        "source_text_hash": "ec5c52333607ee235502288ca31664a95acf35b4383e5cf1bff4588e993dacc7",
+        "evidence": "consensus",
+        "ignored_clauses": ["回复10点剑仪及触发极限闪避由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "alice.skill.chain.description.1",
+      "label": "爱丽丝·星芒终章",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.skill.chain.description.1",
+        "source_text_hash": "7ae5d7d40540ce44b03c3ce80b4d3cbe35cc6bc28846c36f769eb508ba7ddec1",
+        "evidence": "consensus",
+        "ignored_clauses": ["终结技回复200点剑仪且命中不累积剑仪。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501049/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c0",
+        "source_text_hash": "ee27f75b27e55f9bbdd06886f59aa26f828b9c0222b6c65956a8d53c887d161b",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算13.8%/7.2%/17.9%/1.25%/1.8%/0.7%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 45}}}
+      },
+      "unlock": {"core_min": 0, "core_max": 0}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501050/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c1",
+        "source_text_hash": "0ea1d33875d6ea553dc0f7e8a375c149143891cd71af428281ac38e827941ef7",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算16%/8.3%/20.8%/1.46%/2.1%/0.8%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 52}}}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501051/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c2",
+        "source_text_hash": "6abd9889384b49df18be74af618efe325a216df2eef6b05794b51fd00277d5f1",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算18.3%/9.5%/23.8%/1.67%/2.4%/0.9%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 60}}}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501052/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c3",
+        "source_text_hash": "94c1cf367d01b57a8e55e1ffcc86dae72eb05ac4c94000379b1f8c8c60d52cc9",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算20.6%/10.7%/26.8%/1.88%/2.7%/1.1%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 67}}}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501053/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c4",
+        "source_text_hash": "b4fcc40c81161f4e86a41496be782f139022e119b1d7c19a36a773e67f1a53f3",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算22.9%/11.9%/29.8%/2.08%/3%/1.2%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 75}}}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501054/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c5",
+        "source_text_hash": "b24690ee7597d4815ccca8899c26f4733e672006680fcf6eec997a4e80b121e4",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算25.2%/13.1%/32.7%/2.29%/3.3%/1.3%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 82}}}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501055/desc/0"},
+      "group": "aria.core.proficiency",
+      "label": "爱芮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.core.proficiency.c6",
+        "source_text_hash": "3773f59ed0da43512ad74a4cb33c9ee144752c5d6ebbf6431b720291bbb42166",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三段绝对音准的独立异放每10初始掌控按以太/电/火/物理/冰/风分别结算27.5%/14.3%/35.7%/2.5%/3.6%/1.4%；目标失衡时比例再乘1.5。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 90}}}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501049/desc/1"},
+      "group": "aria.additional.cheer",
+      "label": "爱芮·合作舞台",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.cheer",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["其他击破、支援、同阵营或异常队友激活合作舞台；以太帷幕开启生成4应援能量，侵蚀延长3秒，由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "aria.delusion",
+      "label": "爱芮·妄想重奏全队固定攻击",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.delusion.attack",
+        "source_text_hash": "7d764fa9e82bd29e312c633144db3c9b6401d9525644d162b064e4a596f51b57",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "exclusive", "key": "ether_veil.delusion.atk", "priority": 0},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_attack", "amount": {"fixed": 50}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "aria.delusion",
+      "label": "爱芮·妄想重奏帷幕状态",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.delusion.state",
+        "source_text_hash": "7d764fa9e82bd29e312c633144db3c9b6401d9525644d162b064e4a596f51b57",
+        "evidence": "consensus",
+        "ignored_clauses": ["自动触发、刷新和持续时间由输入快照声明。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "source_entry_enabled", "value": "aria.delusion.attack"},
+        "payload": {"kind": "state_grant", "value": "ether_veil.active"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "aria.delusion.moment",
+      "label": "爱芮·妄想时刻",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.delusion.moment",
+        "source_text_hash": "7d764fa9e82bd29e312c633144db3c9b6401d9525644d162b064e4a596f51b57",
+        "evidence": "consensus",
+        "ignored_clauses": ["妄想时刻15秒，帷幕30秒，分别由快照开关输入；全场应援消耗和回收由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "state_grant", "value": "aria.delusion_moment"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/basic/description/1/desc"},
+      "group": "aria.absolute_pitch.buildup",
+      "label": "爱芮·吸收应援后绝对音准积蓄",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.absolute_pitch.buildup",
+        "source_text_hash": "a6ae202ac49b6992f6a3dd5e3db5ca27144fef5eb2ac62ce90773f6153cfa5a2",
+        "evidence": "consensus",
+        "ignored_clauses": ["每个吸收的应援能量一层，打完移除。蓄力减伤与抗打断留作战斗状态。"],
+        "target_scope": "self",
+        "stacking": {"kind": "stacks", "maximum": 2},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "ether"}, {"kind": "skill_has_tag", "value": "basic"}, {"kind": "hit_has_tag", "value": "aria.absolute_pitch"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup", "amount": {"fixed": 0.1}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/basic/description/0/desc"},
+      "group": "aria.skill.basic.description.0",
+      "label": "爱芮·甜心律动第四段",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.skill.basic.description.0",
+        "source_text_hash": "72ab3819055e9bfbe5699ca1b2ab7557f6036416e5d4945fb2d6fe97e776300c",
+        "evidence": "consensus",
+        "ignored_clauses": ["生成1个应援能量，待战斗流程追踪拾取。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/special/description/1/desc"},
+      "group": "aria.skill.special.description.1",
+      "label": "爱芮·全糖电音·不加冰",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.skill.special.description.1",
+        "source_text_hash": "50248f8c7e866c928b1a3ed86cac6b81f89aa4be9f871ff1a194cac0760eb867",
+        "evidence": "consensus",
+        "ignored_clauses": ["生成1个应援能量，待战斗流程追踪拾取。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/special/description/2/desc"},
+      "group": "aria.skill.special.description.2",
+      "label": "爱芮·坠入妄想",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.skill.special.description.2",
+        "source_text_hash": "0fd1846848bb2d29384c19362f2a8d507081faa4f32d2df926c78d7482c09acc",
+        "evidence": "consensus",
+        "ignored_clauses": ["生成3个应援能量，待战斗流程追踪拾取。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/special/description/3/desc"},
+      "group": "aria.skill.special.description.3",
+      "label": "爱芮·光速入坑",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.skill.special.description.3",
+        "source_text_hash": "0de55e1c54d8351349f691f3f5bf8b066d03e46c9ab5a60ef53626baac6f79e4",
+        "evidence": "consensus",
+        "ignored_clauses": ["生成3个应援能量，待战斗流程追踪拾取。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/skill/chain/description/0/desc"},
+      "group": "aria.skill.chain.description.0",
+      "label": "爱芮·梦幻联动",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.skill.chain.description.0",
+        "source_text_hash": "4b18309b6ea0d60e00ac6cd1e00b469b2c238468a592b0d9314545b103bd7b4b",
+        "evidence": "consensus",
+        "ignored_clauses": ["生成4个应援能量，待战斗流程追踪拾取。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/1/desc"},
+      "group": "aria.m1.buildup_resistance",
+      "label": "爱芮·普攻和特殊技无视以太积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m1.buildup_resistance",
+        "source_text_hash": "b323de7044bfbd25a9441bd3d74d1d8c935835ee3ec448dd3c13925a385f2972",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "skill_has_tag", "value": "basic"}, {"kind": "skill_has_tag", "value": "special"}, {"kind": "skill_has_tag", "value": "enhanced_special"}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.1}, "element": "ether"}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/1/desc"},
+      "group": "aria.m1.crit",
+      "label": "爱芮·异放可暴击",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m1.crit",
+        "source_text_hash": "b323de7044bfbd25a9441bd3d74d1d8c935835ee3ec448dd3c13925a385f2972",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "pipeline_rule", "value": "allow_anomaly_crit"}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/1/desc"},
+      "group": "aria.m1.crit_rate",
+      "label": "爱芮·异放基础暴率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m1.crit_rate",
+        "source_text_hash": "b323de7044bfbd25a9441bd3d74d1d8c935835ee3ec448dd3c13925a385f2972",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_release_crit_rate", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/1/desc"},
+      "group": "aria.m1.crit_damage",
+      "label": "爱芮·异放暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m1.crit_damage",
+        "source_text_hash": "b323de7044bfbd25a9441bd3d74d1d8c935835ee3ec448dd3c13925a385f2972",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_release_crit_damage", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/1/desc"},
+      "group": "aria.m1.crit_conversion",
+      "label": "爱芮·初始掌控转异放暴率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m1.crit_conversion",
+        "source_text_hash": "b323de7044bfbd25a9441bd3d74d1d8c935835ee3ec448dd3c13925a385f2972",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "pre_combat", "to": "combat_direct_anomaly_release_crit_rate", "threshold": 100, "ratio": 0.005}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/2/desc"},
+      "group": "aria.m2.base.defense",
+      "label": "爱芮·攻击和异放无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m2.base.defense",
+        "source_text_hash": "4494b38ab67b9f95dea1b9d022ce11a7d93b8e4437eb8520b1953c0c5ca63acb",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "damage_type_is", "value": "regular_direct"}, {"kind": "damage_type_is", "value": "sheer"}, {"kind": "damage_type_is", "value": "sharpen"}]}, {"kind": "always"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_defense_ignore", "amount": {"fixed": 0.16}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/2/desc"},
+      "group": "aria.m2.base.release_defense",
+      "label": "爱芮·攻击和异放无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m2.base.release_defense",
+        "source_text_hash": "4494b38ab67b9f95dea1b9d022ce11a7d93b8e4437eb8520b1953c0c5ca63acb",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "always"}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.16}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/2/desc"},
+      "group": "aria.m2.moment.defense",
+      "label": "爱芮·妄想时刻额外无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m2.moment.defense",
+        "source_text_hash": "4494b38ab67b9f95dea1b9d022ce11a7d93b8e4437eb8520b1953c0c5ca63acb",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "damage_type_is", "value": "regular_direct"}, {"kind": "damage_type_is", "value": "sheer"}, {"kind": "damage_type_is", "value": "sharpen"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "aria.delusion_moment"}, {"kind": "hit_has_tag", "value": "aria.delusion_moment"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_defense_ignore", "amount": {"fixed": 0.08}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/2/desc"},
+      "group": "aria.m2.moment.release_defense",
+      "label": "爱芮·妄想时刻额外无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m2.moment.release_defense",
+        "source_text_hash": "4494b38ab67b9f95dea1b9d022ce11a7d93b8e4437eb8520b1953c0c5ca63acb",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "aria.delusion_moment"}, {"kind": "hit_has_tag", "value": "aria.delusion_moment"}]}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.08}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/4/desc"},
+      "group": "aria.m4.resources",
+      "label": "爱芮·异放回复",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m4.resources",
+        "source_text_hash": "bc31a4b0d36fde9e60f1e77b33c4d103d1b4352518978bec9937da5801172fd2",
+        "evidence": "consensus",
+        "ignored_clauses": ["异放回复4能量和70喧响，10秒一次。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/6/desc"},
+      "group": "aria.m6.damage",
+      "label": "爱芮·强化绝对音准与终结技以太增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m6.damage",
+        "source_text_hash": "cb5b9cad54f13148de4a0a43a65160d9fd770ff214a1e2f679e758df4cb257b7",
+        "evidence": "consensus",
+        "ignored_clauses": ["妄想时刻不再退出，入场喧响和全场应援刷新或溢出由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "ether"}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "regular_direct"}, {"kind": "damage_type_is", "value": "sheer"}, {"kind": "damage_type_is", "value": "sharpen"}]}, {"kind": "or", "value": [{"kind": "skill_has_tag", "value": "ultimate"}, {"kind": "and", "value": [{"kind": "skill_has_tag", "value": "basic"}, {"kind": "hit_has_tag", "value": "aria.enhanced_absolute_pitch"}]}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_ether_damage_bonus", "amount": {"fixed": 0.4}}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/0"},
+      "group": "promeia.core.proficiency",
+      "label": "普罗米娅·初始掌控转精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.proficiency",
+        "source_text_hash": "8941c13a5efb21460c8afa39bc411b676bbfb041ac8eafb88783752204d60f35",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "pre_combat", "to": "combat_direct_anomaly_proficiency", "threshold": 150, "ratio": 1.5}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/0"},
+      "group": "promeia.core.release_bonus",
+      "label": "普罗米娅·全队异放增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.release_bonus",
+        "source_text_hash": "8941c13a5efb21460c8afa39bc411b676bbfb041ac8eafb88783752204d60f35",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "pre_combat", "to": "combat_direct_anomaly_release_damage_bonus", "threshold": 150, "ratio": 0.0035}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/0"},
+      "group": "promeia.core.frost_sentence.c0",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c0",
+        "source_text_hash": "8941c13a5efb21460c8afa39bc411b676bbfb041ac8eafb88783752204d60f35",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算330%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 0, "core_max": 0}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541502/desc/0"},
+      "group": "promeia.core.frost_sentence.c1",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c1",
+        "source_text_hash": "3954c95bfd3c8dd034fbdef6688b3428b376c910a68b829af70bda5a41eff7b7",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算385%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541503/desc/0"},
+      "group": "promeia.core.frost_sentence.c2",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c2",
+        "source_text_hash": "469b55c826e45772642be2d8c150e5a840c546579671cb03a7cecf0387da0c22",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算435%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541504/desc/0"},
+      "group": "promeia.core.frost_sentence.c3",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c3",
+        "source_text_hash": "1d92c2a21bb7181720109cac3e4019f766c4277d2f111d0ebabc8c3701ca8d3d",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算485%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541505/desc/0"},
+      "group": "promeia.core.frost_sentence.c4",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c4",
+        "source_text_hash": "9273a09ef7b640f74135191f7c7abeb30e326a4273bdcbbdcec68c91a16e3541",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算535%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541506/desc/0"},
+      "group": "promeia.core.frost_sentence.c5",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c5",
+        "source_text_hash": "1011bbc7d9bc0ebfcb76869bc6ebbf4accdcde338c2b89497767bace8848c0c6",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算585%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541507/desc/0"},
+      "group": "promeia.core.frost_sentence.c6",
+      "label": "普罗米娅·霜刑异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.core.frost_sentence.c6",
+        "source_text_hash": "da30782dc0d5db393862a256ff12d3a33ceedecb64a5187abd3c9f6182dcab44",
+        "evidence": "consensus",
+        "ignored_clauses": ["绝裁终结一击消耗霜刑结算635%异放；寒蚀、霜刑、寒誓和喧响的产生消耗由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/1"},
+      "group": "promeia.additional.buildup",
+      "label": "普罗米娅·强化特殊技后冰积蓄",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.buildup",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["全队施加霜寒时延长3秒，由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]}, {"kind": "element_is", "value": "ice"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "promeia.enhanced_special"}, {"kind": "hit_has_tag", "value": "promeia.enhanced_special"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.3}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/1"},
+      "group": "promeia.additional.presumption",
+      "label": "普罗米娅·有罪推定",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.presumption",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["自动触发、刷新和持续时间由输入快照声明。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]},
+        "payload": {"kind": "state_grant", "value": "promeia.presumption"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541501/desc/1"},
+      "group": "promeia.additional.release_defense",
+      "label": "普罗米娅·有罪推定无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.release_defense",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "promeia.presumption"}, {"kind": "hit_has_tag", "value": "promeia.presumption"}]}, {"kind": "damage_type_is", "value": "anomaly_release"}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.4}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/1/desc"},
+      "group": "promeia.m1.release_defense",
+      "label": "普罗米娅·有罪推定额外无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m1.release_defense",
+        "source_text_hash": "4a191902f24868d5e063cd3b33f93b3ed51664a88ef7fb15edb7965e331dec25",
+        "evidence": "consensus",
+        "ignored_clauses": ["终结技追加霜刑次数需由战斗流程管理。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_specialty", "value": "support"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "promeia.presumption"}, {"kind": "hit_has_tag", "value": "promeia.presumption"}]}, {"kind": "damage_type_is", "value": "anomaly_release"}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.2}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/2/desc"},
+      "group": "promeia.m2.proficiency",
+      "label": "普罗米娅·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m2.proficiency",
+        "source_text_hash": "ebf8fbb301176bb60b5a1b7b3e74c2e6520a3f0ed74d9779e2ac4fb4a819949d",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 40}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/2/desc"},
+      "group": "promeia.m2.frost_sentence",
+      "label": "普罗米娅·霜刑异放倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m2.frost_sentence",
+        "source_text_hash": "ebf8fbb301176bb60b5a1b7b3e74c2e6520a3f0ed74d9779e2ac4fb4a819949d",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "hit_has_tag", "value": "promeia.frost_sentence"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_release_multiplier", "amount": {"fixed": 1.2}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/4/desc"},
+      "group": "promeia.m4.resources",
+      "label": "普罗米娅·异放回复寒蚀",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m4.resources",
+        "source_text_hash": "ef39fb43698895aa8ab956302147eaad244af58cef0988c2790f517207fca92f",
+        "evidence": "consensus",
+        "ignored_clauses": ["每0.5秒最多回复5点寒蚀值。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/6/desc"},
+      "group": "promeia.m6.anomaly_penetration",
+      "label": "普罗米娅·自身属性异常与紊乱穿透全抗",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m6.anomaly_penetration",
+        "source_text_hash": "8bbc2701efed73619d9861ee46fb43d8382b2eb233c75451539ec39933d16865",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外200%霜刑异放是独立事件，含15秒冷却和资源回复。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "disorder"}, {"kind": "damage_type_is", "value": "polarity_disorder"}]}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_resistance_penetration": 0.15}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/skill/basic/description/2/desc"},
+      "group": "promeia.skill.basic.description.2",
+      "label": "普罗米娅·镣锁赦罪",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.skill.basic.description.2",
+        "source_text_hash": "d6d0e12677cd3ee23122b6123d24fb52c2b104ee75f0aab738b14d8aefc3508e",
+        "evidence": "consensus",
+        "ignored_clauses": ["披风持续出伤、不回寒蚀和20秒自动极限闪避由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/skill/special/description/1/desc"},
+      "group": "promeia.skill.special.description.1",
+      "label": "普罗米娅·铁律",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.skill.special.description.1",
+        "source_text_hash": "15f1f0513bed4f8cf4bb32ce714c47e72bcf814d684664cb6ccce85964326000",
+        "evidence": "consensus",
+        "ignored_clauses": ["铁律状态和受击衔接匿影由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/skill/special/description/5/desc"},
+      "group": "promeia.skill.special.description.5",
+      "label": "普罗米娅·绝裁",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.skill.special.description.5",
+        "source_text_hash": "48eae4552ebe95d2606f308e1ba8c11dea7a6c31f2b98c13509cd69c7c86b055",
+        "evidence": "consensus",
+        "ignored_clauses": ["霜刑消耗及不回寒蚀由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/skill/chain/description/0/desc"},
+      "group": "promeia.skill.chain.description.0",
+      "label": "普罗米娅·倒悬清算",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.skill.chain.description.0",
+        "source_text_hash": "c79765885f97ab851de1c347a57d1e914d79aa77217c80a7d87e8476baaf5b41",
+        "evidence": "consensus",
+        "ignored_clauses": ["重击独立结算100%对应属性异放。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "promeia.skill.chain.description.1",
+      "label": "普罗米娅·彻骨磔罚",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.skill.chain.description.1",
+        "source_text_hash": "c156421b4cd46ec9e7c7b492f0f49570b0e6b222d98ca52439a687a5a8b4b56c",
+        "evidence": "consensus",
+        "ignored_clauses": ["重击独立结算250%对应属性异放。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.cyclone",
+      "label": "维琳娜·广域气旋命中状态",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.cyclone",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": ["自动触发、刷新和持续时间由输入快照声明。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "state_grant", "value": "velina.cyclone_debuff"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.wind_resistance",
+      "label": "维琳娜·广域气旋降低风积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.wind_resistance",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.color_resistance.physical",
+      "label": "维琳娜·赋彩降低物理积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.color_resistance.physical",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.physical"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.physical"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "physical"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.color_resistance.physical",
+      "label": "维琳娜·赋彩额外降低物理积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.color_resistance.physical",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.physical"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.physical"}]}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "physical"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.color_resistance.fire",
+      "label": "维琳娜·赋彩降低火积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.color_resistance.fire",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.fire"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.fire"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "fire"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.color_resistance.fire",
+      "label": "维琳娜·赋彩额外降低火积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.color_resistance.fire",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.fire"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.fire"}]}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "fire"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.color_resistance.ice",
+      "label": "维琳娜·赋彩降低冰积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.color_resistance.ice",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.ice"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.ice"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "ice"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.color_resistance.ice",
+      "label": "维琳娜·赋彩额外降低冰积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.color_resistance.ice",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.ice"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.ice"}]}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "ice"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.color_resistance.electric",
+      "label": "维琳娜·赋彩降低电积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.color_resistance.electric",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.electric"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.electric"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "electric"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.color_resistance.electric",
+      "label": "维琳娜·赋彩额外降低电积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.color_resistance.electric",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.electric"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.electric"}]}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "electric"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/0"},
+      "group": "velina.core.color_resistance.ether",
+      "label": "维琳娜·赋彩降低以太积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.color_resistance.ether",
+        "source_text_hash": "69cc389cb0066dd432c27b7b8cb37b8f269f360455c5fe5372feceaf60b9c008",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.ether"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.ether"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "ether"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.color_resistance.ether",
+      "label": "维琳娜·赋彩额外降低以太积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.color_resistance.ether",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_color.ether"}, {"kind": "hit_has_tag", "value": "velina.cyclone_color.ether"}]}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}, "element": "ether"}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561502/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c1",
+        "source_text_hash": "d725cd116bc9aac78543796ed935c1d473d790d3019ff34052c184c90bcb96ed",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1}}}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561503/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c2",
+        "source_text_hash": "e10866b5b49a3ed387050bb7207e71cfcf27c113c547d5fec7d7129ab1c22b21",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.1}}}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561504/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c3",
+        "source_text_hash": "6f22832199fb4f06dd7ea4386f78dc57dadfa4eea07da0cfa76badd9f8606561",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.2}}}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561505/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c4",
+        "source_text_hash": "07637ef07590ae1abdfd01676982fccaea0b7fcad0272483877be64afd5b821b",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.3}}}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561506/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c5",
+        "source_text_hash": "b5eae0dfaddbf69d098e98e33efd6d9d6d4b0a6960c8f4499884b8e9012a8951",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.4}}}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561507/desc/0"},
+      "group": "velina.erosion_turbulence",
+      "label": "维琳娜·风蚀乱流倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.core.erosion_turbulence.c6",
+        "source_text_hash": "8c1b2f9eab47fe1a0288a794c3dc79d74c35f1833e31608b6caac79cea29d82b",
+        "evidence": "consensus", "ignored_clauses": ["与 ZZZ-HP、zzz_calculator 一致计入乱流基础倍率加算区。风蚀、气旋召唤与气旋爆炸异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "turbulence"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "two_wind_erosion"}, {"kind": "hit_has_tag", "value": "two_wind_erosion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_multiplier", "amount": {"fixed": 1.5}}}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.weathering",
+      "label": "维琳娜·风化增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.weathering",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["终结技重击的680%风异放由显式异放事件输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.1}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.wind_resistance",
+      "label": "维琳娜·额外降低风积蓄抗性",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.wind_resistance",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.cyclone_debuff"}, {"kind": "hit_has_tag", "value": "velina.cyclone_debuff"}]}]},
+        "payload": {"kind": "elemental_buildup_resistance_reduction", "value": {"amount": {"fixed": 0.07}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.daze",
+      "label": "维琳娜·核心技气旋失衡提升",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.daze",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "hit_has_tag", "value": "velina.cyclone"}, {"kind": "hit_has_tag", "value": "velina.micro_cyclone"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_daze_bonus", "amount": {"fixed": 0.3}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561501/desc/1"},
+      "group": "velina.additional.buildup",
+      "label": "维琳娜·核心技气旋积蓄提升",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.buildup",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "hit_has_tag", "value": "velina.cyclone"}, {"kind": "hit_has_tag", "value": "velina.micro_cyclone"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup", "amount": {"fixed": 0.15}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/1/desc"},
+      "group": "velina.m1.cyclone_daze",
+      "label": "维琳娜·广域气旋额外失衡",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m1.cyclone_daze",
+        "source_text_hash": "4ef3989d1de059d19e5b437345e9280afc270f4c1564d270a432ccd4eb01e2d6",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "hit_has_tag", "value": "velina.cyclone"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_daze_bonus", "amount": {"fixed": 0.2}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/1/desc"},
+      "group": "velina.m1.turbulence_penetration",
+      "label": "维琳娜·乱流全抗穿透",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m1.turbulence_penetration",
+        "source_text_hash": "4ef3989d1de059d19e5b437345e9280afc270f4c1564d270a432ccd4eb01e2d6",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "turbulence"},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_resistance_penetration": 0.2}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/1/desc"},
+      "group": "velina.m1.weathering_penetration",
+      "label": "维琳娜·全队风化抗性穿透",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m1.weathering_penetration",
+        "source_text_hash": "4ef3989d1de059d19e5b437345e9280afc270f4c1564d270a432ccd4eb01e2d6",
+        "evidence": "needs_verify",
+        "ignored_clauses": ["按原文与 zzz_calculator 仅对风化生效；ZZZ-HP 另覆盖风异放，待 P0 实测。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_resistance_penetration": 0.2}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/2/desc"},
+      "group": "velina.m2.weathering",
+      "label": "维琳娜·风化额外增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m2.weathering",
+        "source_text_hash": "54a0fd8116733630f093bfc6f093798857ce3a7d589e9afcddea8f7b99928474",
+        "evidence": "consensus",
+        "ignored_clauses": ["风化取得风蚀；赋彩气旋新增积蓄但不占异常伤害权重，贡献由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/2/desc"},
+      "group": "velina.m2.turbulence",
+      "label": "维琳娜·乱流额外增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m2.turbulence",
+        "source_text_hash": "54a0fd8116733630f093bfc6f093798857ce3a7d589e9afcddea8f7b99928474",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_element", "value": "wind"}]}, {"kind": "damage_type_is", "value": "turbulence"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_turbulence_damage_bonus", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/4/desc"},
+      "group": "velina.m4.attack",
+      "label": "维琳娜·强化特殊技后攻击力",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m4.attack",
+        "source_text_hash": "86f85d00f93ac093946de44324e7a4ea0f6226bae36110c123c6d896c26c5d9b",
+        "evidence": "consensus",
+        "ignored_clauses": ["自动触发、刷新和持续时间由输入快照声明。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "has_tag", "value": "velina.enhanced_special"}, {"kind": "hit_has_tag", "value": "velina.enhanced_special"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_attack_percent", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/6/desc"},
+      "group": "velina.m6.buildup",
+      "label": "维琳娜·风化目标风积蓄",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m6.buildup",
+        "source_text_hash": "abff59dfbc27cc49b996fc8f706ca87f4b8a8b2ad91cd5b4dc95056904a14c07",
+        "evidence": "consensus",
+        "ignored_clauses": ["消耗风蚀后的回补和冷却由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "element_is", "value": "wind"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathered"}, {"kind": "hit_has_tag", "value": "weathered"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup", "amount": {"fixed": 0.2}}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/6/desc"},
+      "group": "velina.m6.weathering_refresh",
+      "label": "维琳娜·刷新风化按剩余秒数增伤",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m6.weathering_refresh",
+        "source_text_hash": "abff59dfbc27cc49b996fc8f706ca87f4b8a8b2ad91cd5b4dc95056904a14c07",
+        "evidence": "consensus",
+        "ignored_clauses": ["每层代表上次风化剩余的一个完整秒，最多十六层。"],
+        "target_scope": "self",
+        "stacking": {"kind": "stacks", "maximum": 16},
+        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "element_is", "value": "wind"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "weathered"}, {"kind": "hit_has_tag", "value": "weathered"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.025}}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/skill/special/description/3/desc"},
+      "group": "velina.cyclone.skill",
+      "label": "维琳娜·风暴眼与广域气旋",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.cyclone.skill",
+        "source_text_hash": "ba14679454131f6109d6ad10d212327178f09d369928380f274c3525b9056043",
+        "evidence": "consensus",
+        "ignored_clauses": ["快照用 velina.cyclone 标记广域气旋命中。召唤、快速支援和0.5秒周期由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "velina.ultimate",
+      "label": "维琳娜·聆听呼啸",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.ultimate",
+        "source_text_hash": "34cc6b2a02ec9b600d8d5bbe4650867d71a6655e1dc3b9b40949ed050b9616ed",
+        "evidence": "consensus",
+        "ignored_clauses": ["快速支援以及额外能力下的680%风异放由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.attack.1",
+      "label": "蕾米埃尔·1异常全队初始攻击转模",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.attack.1",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 1}}]},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_attack", "from_stage": "pre_combat", "to": "combat_direct_attack", "threshold": 0, "ratio": 0.06, "absolute_cap": 1600}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.daze.1",
+      "label": "蕾米埃尔·1异常相变时流失衡提升",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.daze.1",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 1}}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.phase_flow"}, {"kind": "hit_has_tag", "value": "remiel.phase_flow"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_daze_bonus", "amount": {"fixed": 0.06}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.attack.2",
+      "label": "蕾米埃尔·2异常全队初始攻击转模",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.attack.2",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 2}}]},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_attack", "from_stage": "pre_combat", "to": "combat_direct_attack", "threshold": 0, "ratio": 0.12, "absolute_cap": 1600}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.daze.2",
+      "label": "蕾米埃尔·2异常相变时流失衡提升",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.daze.2",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 2}}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.phase_flow"}, {"kind": "hit_has_tag", "value": "remiel.phase_flow"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_daze_bonus", "amount": {"fixed": 0.12}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.attack.3",
+      "label": "蕾米埃尔·3异常全队初始攻击转模",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.attack.3",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 3}}]},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_attack", "from_stage": "pre_combat", "to": "combat_direct_attack", "threshold": 0, "ratio": 0.4, "absolute_cap": 1600}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.daze.3",
+      "label": "蕾米埃尔·3异常相变时流失衡提升",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.daze.3",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "team_specialty_count", "value": {"specialty": "anomaly", "count": 3}}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.phase_flow"}, {"kind": "hit_has_tag", "value": "remiel.phase_flow"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_daze_bonus", "amount": {"fixed": 0.35}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.illusion",
+      "label": "蕾米埃尔·幻色状态",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.illusion",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["快照开关包含流明积蓄点耗尽后的8秒增益余效。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]},
+        "payload": {"kind": "state_grant", "value": "remiel.illusion"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581501/desc/1"},
+      "group": "remiel.additional.buildup",
+      "label": "蕾米埃尔·幻色全队异常积蓄",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.buildup",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.illusion"}, {"kind": "hit_has_tag", "value": "remiel.illusion"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_buildup_rate", "amount": {"fixed": 0.15}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/1/desc"},
+      "group": "remiel.m1.penetration",
+      "label": "蕾米埃尔·耀变无视全抗",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m1.penetration",
+        "source_text_hash": "d494e8258c49dcc8f63ff7e524a6d31e7e77cbccca696a20bd5e4c765d60bcab",
+        "evidence": "verified_in_game",
+        "ignored_clauses": ["入场三份特殊虚曜及花羽轮舞回复喧响由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "radiance"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_radiance_resistance_penetration", "amount": {"fixed": 0.5}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/1/desc"},
+      "group": "remiel.m1.anomaly_bonus",
+      "label": "蕾米埃尔·相变时流其他队员异常增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m1.anomaly_bonus",
+        "source_text_hash": "d494e8258c49dcc8f63ff7e524a6d31e7e77cbccca696a20bd5e4c765d60bcab",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "other_allies",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.phase_flow"}, {"kind": "hit_has_tag", "value": "remiel.phase_flow"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_damage_bonus", "amount": {"fixed": 0.1}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/2/desc"},
+      "group": "remiel.m2.alteration",
+      "label": "蕾米埃尔·异化系数追加",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m2.alteration",
+        "source_text_hash": "deeee29575f8a5f4097ac2914266b7eb9ca336f4baf7a706a9d36afbda118591",
+        "evidence": "verified_in_game",
+        "ignored_clauses": ["P0 已实测异化系数加20个百分点；相变时流增加施加流明积蓄点频率的流程待录入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "radiance"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_alteration_coefficient", "amount": {"fixed": 0.2}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/2/desc"},
+      "group": "remiel.m2.defense",
+      "label": "蕾米埃尔·异常队员对幻色无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m2.defense",
+        "source_text_hash": "deeee29575f8a5f4097ac2914266b7eb9ca336f4baf7a706a9d36afbda118591",
+        "evidence": "consensus",
+        "ignored_clauses": ["只在属性异常结算使用；幻色余效由快照控制。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "达识结社"}]}, {"kind": "damage_type_is", "value": "anomaly"}, {"kind": "or", "value": [{"kind": "has_tag", "value": "remiel.illusion"}, {"kind": "hit_has_tag", "value": "remiel.illusion"}]}, {"kind": "recipient_specialty_is", "value": "anomaly"}]},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.15}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/4/desc"},
+      "group": "remiel.m4.radiance_multiplier",
+      "label": "蕾米埃尔·耀变额外倍率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m4.radiance_multiplier",
+        "source_text_hash": "9119afafd9a58e7a0b23ce36d4b0eb214c6833b9c7979d52ee32c1576f1c95f2",
+        "evidence": "verified_in_game",
+        "ignored_clauses": ["P0 已实测作用于独立特殊乘区×1.12；入场虚曜首次清空后的补充由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "radiance"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_special_multiplier_correction", "amount": {"fixed": 0.12}}}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/6/desc"},
+      "group": "remiel.m6.radiance_repeat",
+      "label": "蕾米埃尔·垂虹第二次耀变",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m6.radiance_repeat",
+        "source_text_hash": "b694c9bf1f0290c81587be4cbb7d9b9d3fce56ef08120e4a81af4405c48779e9",
+        "evidence": "consensus",
+        "ignored_clauses": ["沿用原耀变开关与虚曜输入。第四段普通攻击提供的虚曜强度是入场特殊虚曜的25%，由组合输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "skill_is", "value": 1581003}, {"kind": "source_entry_enabled", "value": "remiel.radiance.trigger"}]},
+        "payload": {"kind": "triggered_damage", "value": {"skill": 20015810, "damage_type": "radiance", "delayed": true, "repetitions": 1}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/basic/description/3/desc"},
+      "group": "remiel.jinghong.trigger",
+      "label": "蕾米埃尔·惊鸿耀变",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.jinghong.trigger",
+        "source_text_hash": "3b4a9c16e257ee30cccdec0ff79b3300441396479f6e0ebec811bbb924bd50ea",
+        "evidence": "consensus",
+        "ignored_clauses": ["映曜状态及已储存虚曜由快照输入。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "skill_is", "value": 1581004},
+        "payload": {"kind": "triggered_damage", "value": {"skill": 20015811, "damage_type": "radiance", "delayed": true, "repetitions": 1}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/6/desc"},
+      "group": "remiel.m6.jinghong_repeat",
+      "label": "蕾米埃尔·惊鸿第二次耀变",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m6.jinghong_repeat",
+        "source_text_hash": "b694c9bf1f0290c81587be4cbb7d9b9d3fce56ef08120e4a81af4405c48779e9",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "skill_is", "value": 1581004}, {"kind": "source_entry_enabled", "value": "remiel.jinghong.trigger"}]},
+        "payload": {"kind": "triggered_damage", "value": {"skill": 20015811, "damage_type": "radiance", "delayed": true, "repetitions": 1}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/special/description/2/desc"},
+      "group": "remiel.phase_flow.state",
+      "label": "蕾米埃尔·相变时流",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.phase_flow.state",
+        "source_text_hash": "4b343fafc08934ee929793fa2f43e95a55c67a78a8ac8ba75173a6d2f808dcec",
+        "evidence": "consensus",
+        "ignored_clauses": ["转态、浮晖消耗、自律攻击和花羽轮舞换入条件由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "state_grant", "value": "remiel.phase_flow"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/special/description/2/desc"},
+      "group": "remiel.phase_flow.damage",
+      "label": "蕾米埃尔·相变时流全队增伤",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.phase_flow.damage",
+        "source_text_hash": "4b343fafc08934ee929793fa2f43e95a55c67a78a8ac8ba75173a6d2f808dcec",
+        "evidence": "consensus",
+        "ignored_clauses": ["进入相变时流触发60秒增伤，可独立保留至状态结束之后。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_damage_bonus", "amount": {"skill_level_linear": {"group": "special", "base": 0, "per_level": 0.015}}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/basic/description/0/desc"},
+      "group": "remiel.skill.basic.description.0",
+      "label": "蕾米埃尔·蹁跹",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.basic.description.0",
+        "source_text_hash": "56012678693e9c26305ceae3398d31d706278c45d114b9db3c7a7b5aadbb1981",
+        "evidence": "consensus",
+        "ignored_clauses": ["第四段为敌人施加1个流明积蓄点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/basic/description/1/desc"},
+      "group": "remiel.skill.basic.description.1",
+      "label": "蕾米埃尔·独舞",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.basic.description.1",
+        "source_text_hash": "00d524828bce606f0d2962072dcf3f1d2f30ae082ef218b789af6b4925f155e1",
+        "evidence": "consensus",
+        "ignored_clauses": ["命中回复浮晖。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/basic/description/2/desc"},
+      "group": "remiel.skill.basic.description.2",
+      "label": "蕾米埃尔·垂虹",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.basic.description.2",
+        "source_text_hash": "4c7059f207ba0a40517f477c8170aaa8bc411fb0a8c316174fca68e8827d8937",
+        "evidence": "consensus",
+        "ignored_clauses": ["招式结束触发耀变并清空虚曜。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/special/description/1/desc"},
+      "group": "remiel.skill.special.description.1",
+      "label": "蕾米埃尔·曙色颂",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.special.description.1",
+        "source_text_hash": "1732173a41c0b53adc416b69e3d8bee35c13ec0b3bf11bde0c88cec715aa696b",
+        "evidence": "consensus",
+        "ignored_clauses": ["入场能量保底60点，命中施加2个流明积蓄点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/chain/description/0/desc"},
+      "group": "remiel.skill.chain.description.0",
+      "label": "蕾米埃尔·交叠舞步",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.chain.description.0",
+        "source_text_hash": "adaf064d50309a92b79f82b0e7e27265f7c2768c08cc1196f67f17d5d98e3d4f",
+        "evidence": "consensus",
+        "ignored_clauses": ["进入映曜使下次垂虹变为惊鸿，命中施加2个流明积蓄点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "remiel.skill.chain.description.1",
+      "label": "蕾米埃尔·缭乱终幕",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.chain.description.1",
+        "source_text_hash": "46aa43de9b168027f64c281837acad3e54823b42f6d3843977d99ec038aee5e0",
+        "evidence": "consensus",
+        "ignored_clauses": ["命中后独立耀变比例为210%加对应技能等级乘10.5%。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/assist/description/3/desc"},
+      "group": "remiel.skill.assist.description.3",
+      "label": "蕾米埃尔·花羽轮舞",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.skill.assist.description.3",
+        "source_text_hash": "58cf856968d5e6b4f7aa46ad4aa4dc47a46447ab33a074c10c2fc7b38c83c07b",
+        "evidence": "consensus",
+        "ignored_clauses": ["浮晖不超过90点时进入映曜且免消耗；失衡延长3秒、同类不叠加。结束时独立耀变比例为200%加对应技能等级乘10%。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c0",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 43}}}
+      },
+      "unlock": {"core_min": 0, "core_max": 0}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641502/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c1",
+        "source_text_hash": "479b88937e80884b3712252dd91fd8bceb06dc137322fecfb06525199ca4a2cc",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 50}}}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641503/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c2",
+        "source_text_hash": "42adaa4fcab1f49d55ca4df4403bf6ad13c641a0e216c5b3b6dba7cce92248e9",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 57}}}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641504/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c3",
+        "source_text_hash": "3130ac79eea37da0e87baa6afc99b12f47868446749fa5f21affcd5349f0b67c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 64}}}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641505/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c4",
+        "source_text_hash": "d1e4caa1286fd7ccff8a3f586a85009b54e05657205c851ff0bf6a60e7c77d5b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 71}}}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641506/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c5",
+        "source_text_hash": "1746597d7b894cfe79de987a36b77008298237d9f290fe64297c38cdda93ddb6",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 78}}}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641507/desc/0"},
+      "group": "pheony.core.proficiency",
+      "label": "菲欧妮·局内精通",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.proficiency.c6",
+        "source_text_hash": "351097e442c8f5bc13d76e7c483d7e8f325b9d93f27b584d4ceeedd0ea03335b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_proficiency", "amount": {"fixed": 85}}}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.charred",
+      "label": "菲欧妮·灼蚀状态",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.charred",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "consensus",
+        "ignored_clauses": ["20秒灼蚀及每8秒一次的火属性强特附伤由组合输入，附伤按核心各档为攻击力的25%/29%/33%/38%/42%/46%/50%；燔焰、重明、枯荣和招式替换由战斗流程管理。"],
+        "target_scope": "enemy",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "state_grant", "value": "pheony.charred"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.crit",
+      "label": "菲欧妮·灼蚀全队属性异常可暴击",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "verified_in_game",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "pipeline_rule", "value": "allow_anomaly_crit"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.crit_rate",
+      "label": "菲欧妮·灼蚀基础异常暴率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_rate",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_rate", "amount": {"fixed": 0.3}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.crit_conversion",
+      "label": "菲欧妮·初始掌控转灼蚀暴率",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_conversion",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "consensus", "ignored_clauses": ["灼蚀异常暴击覆盖属性异常/异放/乱流且不覆盖紊乱已获 P0 确认；155 门槛与 0.7%/点与 zzz_calculator 一致，阈值边界待 P0 补测。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_convert", "value": {"from_owner": "source", "from": "pre_combat_anomaly_mastery", "from_stage": "pre_combat", "to": "combat_direct_anomaly_crit_rate", "threshold": 155, "ratio": 0.007, "absolute_cap": 0.7}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c0",
+        "source_text_hash": "49234e81c51053cc6b51d75fba74485df50f63941f285e4b63113cdcc87e270a",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.125}}}
+      },
+      "unlock": {"core_min": 0, "core_max": 0}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641502/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c1",
+        "source_text_hash": "479b88937e80884b3712252dd91fd8bceb06dc137322fecfb06525199ca4a2cc",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.146}}}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641503/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c2",
+        "source_text_hash": "42adaa4fcab1f49d55ca4df4403bf6ad13c641a0e216c5b3b6dba7cce92248e9",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.167}}}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641504/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c3",
+        "source_text_hash": "3130ac79eea37da0e87baa6afc99b12f47868446749fa5f21affcd5349f0b67c",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.188}}}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641505/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c4",
+        "source_text_hash": "d1e4caa1286fd7ccff8a3f586a85009b54e05657205c851ff0bf6a60e7c77d5b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.208}}}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641506/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c5",
+        "source_text_hash": "1746597d7b894cfe79de987a36b77008298237d9f290fe64297c38cdda93ddb6",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.229}}}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641507/desc/0"},
+      "group": "pheony.core.crit_damage",
+      "label": "菲欧妮·灼蚀异常暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.core.crit_damage.c6",
+        "source_text_hash": "351097e442c8f5bc13d76e7c483d7e8f325b9d93f27b584d4ceeedd0ea03335b",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641501/desc/1"},
+      "group": "pheony.additional.crit_damage",
+      "label": "菲欧妮·灼蚀全队额外暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.crit_damage",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "other_has_specialty", "value": "anomaly"}, {"kind": "other_has_faction", "value": "坎卜斯黑枝"}]}, {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.15}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/1/desc"},
+      "group": "pheony.m1.crit_damage",
+      "label": "菲欧妮·灼蚀影画额外暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m1.crit_damage",
+        "source_text_hash": "3f5300690b55f4180358398b1051ac666cf91e1d0d19475c83dc5d1787ec9163",
+        "evidence": "consensus",
+        "ignored_clauses": ["入场升变和燃烧攻击的燔焰获取效率提升15%留作战斗资源记录。"],
+        "target_scope": "team",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]}, {"kind": "or", "value": [{"kind": "damage_type_is", "value": "anomaly"}, {"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "damage_type_is", "value": "turbulence"}]}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_crit_damage", "amount": {"fixed": 0.25}}}
+      },
+      "unlock": {"mindscape_min": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/2/desc"},
+      "group": "pheony.m2.damage",
+      "label": "菲欧妮·对灼蚀目标增伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m2.damage",
+        "source_text_hash": "66011fff1c0a7d9e791b3c62b24601be2869fb00d905f7d14100cb279a625b18",
+        "evidence": "consensus",
+        "ignored_clauses": ["自身施加灼烧延长2秒由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "or", "value": [{"kind": "has_tag", "value": "pheony.charred"}, {"kind": "hit_has_tag", "value": "pheony.charred"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_damage_bonus", "amount": {"fixed": 0.3}}}
+      },
+      "unlock": {"mindscape_min": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/4/desc"},
+      "group": "pheony.m4.release",
+      "label": "菲欧妮·终结一击额外异放",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m4.release",
+        "source_text_hash": "73262fe3d484e2d771390f97e734e7f3b9cdce935173ac58257a29335315e8b0",
+        "evidence": "consensus",
+        "ignored_clauses": ["烬火追魂和焚罪终结一击的额外600%异放需独立事件。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/6/desc"},
+      "group": "pheony.m6.penetration",
+      "label": "菲欧妮·自身全抗穿透",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m6.penetration",
+        "source_text_hash": "55ffdc5bfa1f6b7c71a4814e5ab77d14bcbfa3f34074591206d49e2c23c00552",
+        "evidence": "consensus",
+        "ignored_clauses": ["眩焰回复1点升变由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "not", "value": {"kind": "damage_type_is", "value": "anomaly_release"}},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_resistance_penetration", "amount": {"fixed": 0.15}}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/6/desc"},
+      "group": "pheony.m6.release_penetration",
+      "label": "菲欧妮·自身异放全抗穿透",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m6.release_penetration",
+        "source_text_hash": "55ffdc5bfa1f6b7c71a4814e5ab77d14bcbfa3f34074591206d49e2c23c00552",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_resistance_penetration": 0.15}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/6/desc"},
+      "group": "pheony.m6.release_defense",
+      "label": "菲欧妮·自身异放无视防御",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m6.release_defense",
+        "source_text_hash": "55ffdc5bfa1f6b7c71a4814e5ab77d14bcbfa3f34074591206d49e2c23c00552",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "damage_type_is", "value": "anomaly_release"},
+        "payload": {"kind": "pipeline_rule", "value": {"anomaly_trigger_defense_ignore": 0.4}}
+      },
+      "unlock": {"mindscape_min": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/basic/description/1/desc"},
+      "group": "pheony.incineration.release_crit",
+      "label": "菲欧妮·焚罪异放暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.incineration.release_crit",
+        "source_text_hash": "b6d1ab840be7982fa07dfe68888573f131de8608ee23a79968b77bd83b64096b",
+        "evidence": "consensus",
+        "ignored_clauses": ["消耗90燔焰，异放基础比例为225%加普攻每级20个百分点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "hit_has_tag", "value": "pheony.incineration"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_release_crit_damage", "amount": {"fixed": 0.4}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/chain/description/2/desc"},
+      "group": "pheony.chase.release_crit",
+      "label": "菲欧妮·烬火追魂异放暴伤",
+      "defaults": {"enabled": true, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.chase.release_crit",
+        "source_text_hash": "7a524b0f36b0822eceff8108f4b053f3a94d81f09ced3c622399e0c16c7f88ec",
+        "evidence": "consensus",
+        "ignored_clauses": ["退出生竭并回复损失生命及10%最大生命，异放比例为300%加终结技每级27个百分点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "and", "value": [{"kind": "damage_type_is", "value": "anomaly_release"}, {"kind": "hit_has_tag", "value": "pheony.chase"}]},
+        "payload": {"kind": "stat_mod", "value": {"stat": "combat_direct_anomaly_release_crit_damage", "amount": {"fixed": 0.4}}}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/basic/description/0/desc"},
+      "group": "pheony.skill.combustion",
+      "label": "菲欧妮·裁生",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.combustion",
+        "source_text_hash": "231cbd6f05f168824ad259edc326aa32e9033e2c2818e0ebe18d0406138f7bc3",
+        "evidence": "consensus",
+        "ignored_clauses": ["第三和第四段视作燃烧攻击。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/special/description/0/desc"},
+      "group": "pheony.skill.guard",
+      "label": "菲欧妮·掠火",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.guard",
+        "source_text_hash": "a30ad5deb711f95292fc5f179f47723ae8014793ea32b93d3e7709fe2a90848b",
+        "evidence": "consensus",
+        "ignored_clauses": ["后撤减伤40%；完美格挡和后续招式衔接由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/special/description/1/desc"},
+      "group": "pheony.skill.upslash",
+      "label": "菲欧妮·燎斩",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.upslash",
+        "source_text_hash": "e0eb02fc02f8a85edb4516b32397f020e25056cf1af2452e641e725f6ed4853f",
+        "evidence": "consensus",
+        "ignored_clauses": ["消耗升变、后撤蓄力减伤40%、完美格挡和燃烧攻击由战斗流程管理。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/special/description/2/desc"},
+      "group": "pheony.skill.spinning",
+      "label": "菲欧妮·眩焰",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.spinning",
+        "source_text_hash": "6b98c7fc81b942f5ea89c44a943afd7f307e571e278e48a782f804cbe9769074",
+        "evidence": "consensus",
+        "ignored_clauses": ["燃烧攻击可触发完美格挡，枯荣下下一次替换为坠阳。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/special/description/3/desc"},
+      "group": "pheony.skill.sunfall",
+      "label": "菲欧妮·坠阳",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.sunfall",
+        "source_text_hash": "1c085bb2fcf75be5eab5ac5e7bff369bd9ffced7edc54a889100e44057f38364",
+        "evidence": "consensus",
+        "ignored_clauses": ["发动获得1点升变，至多1点。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/skill/chain/description/1/desc"},
+      "group": "pheony.skill.exhaustion",
+      "label": "菲欧妮·万死重明",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.skill.exhaustion",
+        "source_text_hash": "669662163f0dbc08059bad024cdd1a843f76d54c5c1561dbe6e5fad047105376",
+        "evidence": "consensus",
+        "ignored_clauses": ["消耗全部生命，进入生竭并触发快速支援；延时或点按触发烬火追魂。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      }
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/3/desc"},
+      "group": "alice.m3.levels",
+      "label": "爱丽丝·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/talent/5/desc"},
+      "group": "alice.m5.levels",
+      "label": "爱丽丝·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401502/desc/1"},
+      "group": "alice.additional.text.c1",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c1",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401503/desc/1"},
+      "group": "alice.additional.text.c2",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c2",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401504/desc/1"},
+      "group": "alice.additional.text.c3",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c3",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401505/desc/1"},
+      "group": "alice.additional.text.c4",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c4",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401506/desc/1"},
+      "group": "alice.additional.text.c5",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c5",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1401},
+      "text": {"path": "zh/character/1401.json", "pointer": "/passive/level/1401507/desc/1"},
+      "group": "alice.additional.text.c6",
+      "label": "爱丽丝·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "alice.additional.text.c6",
+        "source_text_hash": "80eb94f5bb88cc0dc6158e4a783c235ee06de23f7d77dbe3fb8d67585163cd2e",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/3/desc"},
+      "group": "aria.m3.levels",
+      "label": "爱芮·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/talent/5/desc"},
+      "group": "aria.m5.levels",
+      "label": "爱芮·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501050/desc/1"},
+      "group": "aria.additional.text.c1",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c1",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501051/desc/1"},
+      "group": "aria.additional.text.c2",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c2",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501052/desc/1"},
+      "group": "aria.additional.text.c3",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c3",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501053/desc/1"},
+      "group": "aria.additional.text.c4",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c4",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501054/desc/1"},
+      "group": "aria.additional.text.c5",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c5",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1501},
+      "text": {"path": "zh/character/1501.json", "pointer": "/passive/level/1501055/desc/1"},
+      "group": "aria.additional.text.c6",
+      "label": "爱芮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "aria.additional.text.c6",
+        "source_text_hash": "029e9992ca8ea54c197f1640c7b4710a3a2128f660b61156caea353f8eb1d29d",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/3/desc"},
+      "group": "promeia.m3.levels",
+      "label": "普罗米娅·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/talent/5/desc"},
+      "group": "promeia.m5.levels",
+      "label": "普罗米娅·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541502/desc/1"},
+      "group": "promeia.additional.text.c1",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c1",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541503/desc/1"},
+      "group": "promeia.additional.text.c2",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c2",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541504/desc/1"},
+      "group": "promeia.additional.text.c3",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c3",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541505/desc/1"},
+      "group": "promeia.additional.text.c4",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c4",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541506/desc/1"},
+      "group": "promeia.additional.text.c5",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c5",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1541},
+      "text": {"path": "zh/character/1541.json", "pointer": "/passive/level/1541507/desc/1"},
+      "group": "promeia.additional.text.c6",
+      "label": "普罗米娅·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "promeia.additional.text.c6",
+        "source_text_hash": "adb5d0e85219cb9a17f38640a83674368b099c7135edda7003d24ed843fedcee",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/3/desc"},
+      "group": "velina.m3.levels",
+      "label": "维琳娜·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/talent/5/desc"},
+      "group": "velina.m5.levels",
+      "label": "维琳娜·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561502/desc/1"},
+      "group": "velina.additional.text.c1",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c1",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561503/desc/1"},
+      "group": "velina.additional.text.c2",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c2",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561504/desc/1"},
+      "group": "velina.additional.text.c3",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c3",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561505/desc/1"},
+      "group": "velina.additional.text.c4",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c4",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561506/desc/1"},
+      "group": "velina.additional.text.c5",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c5",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1561},
+      "text": {"path": "zh/character/1561.json", "pointer": "/passive/level/1561507/desc/1"},
+      "group": "velina.additional.text.c6",
+      "label": "维琳娜·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "velina.additional.text.c6",
+        "source_text_hash": "4e04823b0818ed9c9c9aee9366ebfd5d998ec5cbbaea6e3d7eb00eb4e130aa0c",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/3/desc"},
+      "group": "remiel.m3.levels",
+      "label": "蕾米埃尔·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/talent/5/desc"},
+      "group": "remiel.m5.levels",
+      "label": "蕾米埃尔·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581502/desc/1"},
+      "group": "remiel.additional.text.c1",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c1",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581503/desc/1"},
+      "group": "remiel.additional.text.c2",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c2",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581504/desc/1"},
+      "group": "remiel.additional.text.c3",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c3",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581505/desc/1"},
+      "group": "remiel.additional.text.c4",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c4",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581506/desc/1"},
+      "group": "remiel.additional.text.c5",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c5",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/passive/level/1581507/desc/1"},
+      "group": "remiel.additional.text.c6",
+      "label": "蕾米埃尔·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "remiel.additional.text.c6",
+        "source_text_hash": "d1ef0163eecf32d4d2bd2a8479b8803489da525953963dc4e35af173140fe64a",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/3/desc"},
+      "group": "pheony.m3.levels",
+      "label": "菲欧妮·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m3.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/talent/5/desc"},
+      "group": "pheony.m5.levels",
+      "label": "菲欧妮·技能等级",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.m5.levels",
+        "source_text_hash": "2773b9cb862fac7e88a8b97e9ea78910b5f51516519bbaa958626ac5b457ba9d",
+        "evidence": "consensus",
+        "ignored_clauses": ["技能等级提升由输入的实际技能等级表示。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"mindscape_min": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641502/desc/1"},
+      "group": "pheony.additional.text.c1",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c1",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 1, "core_max": 1}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641503/desc/1"},
+      "group": "pheony.additional.text.c2",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c2",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 2, "core_max": 2}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641504/desc/1"},
+      "group": "pheony.additional.text.c3",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c3",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 3, "core_max": 3}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641505/desc/1"},
+      "group": "pheony.additional.text.c4",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c4",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 4, "core_max": 4}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641506/desc/1"},
+      "group": "pheony.additional.text.c5",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c5",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 5, "core_max": 5}
+    },
+    {
+      "source": {"kind": "agent", "id": 1641},
+      "text": {"path": "zh/character/1641.json", "pointer": "/passive/level/1641507/desc/1"},
+      "group": "pheony.additional.text.c6",
+      "label": "菲欧妮·额外能力档位签收",
+      "defaults": {"enabled": false, "stacks": 1, "parameters": {}},
+      "effect": {
+        "id": "pheony.additional.text.c6",
+        "source_text_hash": "9d43cafe74dedc7da9a4f9d84b94141e13a8ce8685d0606cd23f02e34bca1409",
+        "evidence": "consensus",
+        "ignored_clauses": ["额外能力各核心档原文相同，数值及条件复用本角色额外能力条目。"],
+        "target_scope": "self",
+        "stacking": {"kind": "independent"},
+        "condition": {"kind": "always"},
+        "payload": {"kind": "informational"}
+      },
+      "unlock": {"core_min": 6, "core_max": 6}
+    }
+  ],
+  "skills": [
+    {
+      "source": {"kind": "agent", "id": 1581},
+      "text": {"path": "zh/character/1581.json", "pointer": "/skill/basic/description/3/desc"},
+      "source_text_hash": "3b4a9c16e257ee30cccdec0ff79b3300441396479f6e0ebec811bbb924bd50ea",
+      "evidence": "needs_verify",
+      "ignored_clauses": ["CAL 模板按实际普攻等级读取，虚曜由输入提供。"],
+      "coefficient_pointers": [],
+      "skill": {"id": 20015811, "owner": 1581, "name": "蕾米埃尔·惊鸿耀变", "damage_type": "radiance", "element": "lumen", "tags": ["basic", "delayed"], "training_group": "basic", "segments": [{"multiplier": 2.1, "growth": 0.1}]}
+    }
+  ]
+}

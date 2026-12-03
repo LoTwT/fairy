@@ -1,0 +1,13 @@
+{
+  "version": "3.3",
+  "evidence": "verified_in_game",
+  "reference": "玩家 P0 游戏内实测。60 级硫磺石（Nanoka weapon/14104）面板基础攻击力为 684。",
+  "engine": {
+    "engine": 14104,
+    "level": 60,
+    "promotion": 5,
+    "refinement": 1
+  },
+  "observed_base_attack": 684,
+  "reconstructed_base_attack": 684.02
+}

@@ -1,0 +1,19 @@
+[package]
+name = "fairy-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fairy-data.workspace = true
+fairy-formula.workspace = true
+fairy-schema.workspace = true
+fairy-solver.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+
+[lints]
+workspace = true

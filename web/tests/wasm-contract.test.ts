@@ -1,0 +1,399 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { describe, expect, it } from 'vitest'
+import { createDefaultPanelBuild } from '../src/composables/useWorkbench'
+import {
+  DENSE_STAT_INDEX,
+  elementDamageBonusStat,
+  readDenseStat,
+  snapshotDensePanelToNamed,
+} from '../src/constants/labels'
+import { isGzipPayload, type BundleManifest } from '../src/services/bundleCache'
+import {
+  sanitizeLegacyEnkaDiscId,
+  sanitizeLegacyInventory,
+  serializeSanitizedCalculationInput,
+} from '../src/services/localStorageState'
+import type {
+  AgentPresetCatalog,
+  AnalysisReport,
+  BundleSummary,
+  CatalogIndex,
+  FieldPresetCatalog,
+  ImportResult,
+  InventoryDisc,
+  OptimizeReport,
+  PresetOutput,
+  ToggleDelta,
+  TracePath,
+} from '../src/types/fairy'
+import { FairyEngine, initSync } from '../src/wasm/fairy_wasm'
+
+const wasmPath = resolve(import.meta.dirname, '../src/wasm/fairy_wasm_bg.wasm')
+const localBundleDir = resolve(import.meta.dirname, '../.local-bundle')
+const localManifestPath = resolve(localBundleDir, 'bundle-manifest.json')
+const localBundleGzPath = resolve(localBundleDir, 'bundle-3.3.json.gz')
+
+const hasLocalBundle = existsSync(wasmPath) && existsSync(localBundleGzPath)
+
+let initialized = false
+function ensureWasmInit() {
+  if (!initialized) {
+    const wasmBytes = readFileSync(wasmPath)
+    initSync({ module: wasmBytes })
+    initialized = true
+  }
+}
+
+function loadLocal33BundleBytes(): Uint8Array {
+  const gz = readFileSync(localBundleGzPath)
+  expect(isGzipPayload(gz)).toBe(true)
+  return new Uint8Array(gunzipSync(gz))
+}
+
+describe('sanitized storage & legacy Enka UID migration', () => {
+  it('migrates legacy plaintext Enka UID disc IDs deterministically without leaking UID', () => {
+    const legacyId = 'enka:1009876543:556677'
+    const cleaned1 = sanitizeLegacyEnkaDiscId(legacyId)
+    const cleaned2 = sanitizeLegacyEnkaDiscId(legacyId)
+    expect(cleaned1).toBe(cleaned2)
+    expect(cleaned1).not.toContain('1009876543')
+    expect(cleaned1).toMatch(/^enka:acct-[0-9a-f]{12}:556677$/)
+
+    // Already-hashed and non-Enka IDs stay unchanged
+    expect(sanitizeLegacyEnkaDiscId(cleaned1)).toBe(cleaned1)
+    expect(sanitizeLegacyEnkaDiscId('disc-42')).toBe('disc-42')
+
+    const sampleDisc: InventoryDisc = {
+      id: legacyId,
+      slot: 1,
+      equipped_by: 1011,
+      locked: false,
+      piece: {
+        set: 31000,
+        level: 15,
+        rank: 4,
+        main_stat: { stat: 'pre_combat_hp', value: 2200 },
+        sub_stats: [],
+      },
+    }
+    const { cleaned, migrated } = sanitizeLegacyInventory([sampleDisc])
+    expect(migrated).toBe(true)
+    expect(cleaned[0].id).toBe(cleaned1)
+  })
+})
+
+describe('fairy-wasm runtime smoke (bundle-free)', () => {
+  it('initializes compiled WASM module and rejects malformed bundle bytes', () => {
+    ensureWasmInit()
+    expect(() => FairyEngine.from_bundle_bytes(new Uint8Array([123]))).toThrow()
+  })
+})
+
+describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', () => {
+  it('validates isolated local manifest, catalog index, dense stat map, and full calc/analyze/optimize pipeline', () => {
+    ensureWasmInit()
+    expect(existsSync(localManifestPath)).toBe(true)
+    const manifest = JSON.parse(readFileSync(localManifestPath, 'utf8')) as BundleManifest
+    expect(manifest.schema_version).toBe(1)
+    expect(manifest.file).toMatch(/^bundle-3\.3\.[0-9a-f]{8}\.json\.gz$/)
+    expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/)
+
+    const bytes = loadLocal33BundleBytes()
+    const engine = FairyEngine.from_bundle_bytes(bytes)
+    try {
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      expect(summary.game_version).toBe('3.3')
+      expect(summary.schema_version).toBe(1)
+      expect(summary.agents).toBe(62)
+      expect(summary.w_engines).toBe(103)
+      expect(summary.drive_discs).toBe(30)
+      expect(summary.bangboos).toBe(42)
+      expect(summary.boss_presets).toBe(50)
+
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      expect(catalog.agents).toHaveLength(62)
+      expect(catalog.w_engines).toHaveLength(103)
+      expect(catalog.drive_discs).toHaveLength(30)
+      expect(catalog.bangboos).toHaveLength(42)
+      expect(catalog.boss_presets).toHaveLength(50)
+      expect(catalog.boss_presets[0].encounters[0].enemy_preset_id).toContain('#')
+
+      // Deadly Assault 3-choose-1 field presets
+      const fields = JSON.parse(engine.list_field_presets(null)) as FieldPresetCatalog
+      const daField = fields.presets.find((f) => f.mode === 'deadly_assault')
+      expect(daField).toBeDefined()
+      const stage = daField!.stages[0]
+      const selectableBuffs = stage.buff_groups.filter((b) => b.selectable)
+      expect(selectableBuffs.length).toBeGreaterThanOrEqual(2)
+
+      // Agent preset catalog contract (BigInt u64)
+      const agentId = catalog.agents.find((a) => a.id === 1091)?.id ?? catalog.agents[0].id
+      const agentPresets = JSON.parse(
+        engine.list_agent_presets(BigInt(agentId)),
+      ) as AgentPresetCatalog
+      expect(agentPresets.agent_id).toBe(agentId)
+      expect(agentPresets.rotations.length).toBeGreaterThan(0)
+      expect(agentPresets.skills.length).toBeGreaterThan(0)
+
+      // Verify DENSE_STAT_INDEX exact alignment including sheer_force, sharp_crit_damage & elemental bonus
+      const presetOutput = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({
+            first: {
+              agent: agentId,
+              training: {
+                level: 60,
+                promotion: 5,
+                core_level: 6,
+                mindscape: 0,
+                potential: 0,
+                skill_levels: { basic: 12, dodge: 12, assist: 12, special: 12, chain: 12 },
+              },
+              engine: null,
+              build: {
+                mode: 'panel',
+                input: {
+                  stats: {
+                    pre_combat_hp: 12345,
+                    pre_combat_attack: 3123,
+                    pre_combat_defense: 876,
+                    pre_combat_crit_rate: 0.77,
+                    pre_combat_crit_damage: 1.65,
+                    pre_combat_sheer_force: 2450,
+                    pre_combat_sharp_crit_damage: 1.5,
+                    pre_combat_anomaly_proficiency: 288,
+                    pre_combat_anomaly_mastery: 145,
+                    pre_combat_impact: 112,
+                    pre_combat_energy_regen: 1.85,
+                    pre_combat_damage_bonus: 0.35,
+                    pre_combat_ice_damage_bonus: 0.3,
+                  },
+                  equipped_set_counts: {},
+                },
+              },
+            },
+            rotation: 'auto',
+            field: {
+              mode: 'preset',
+              input: {
+                id: daField!.id,
+                overrides: { stage: stage.id },
+              },
+            },
+            field_buffs: [selectableBuffs[0].short_id],
+            enemy: stage.default_enemy ? 'stage' : 'boss-70',
+          }),
+        ),
+      ) as PresetOutput
+
+      // Verify mutually exclusive selectable buff selection in preset output
+      expect(presetOutput.input.buffs.groups[selectableBuffs[0].group_id]).toBe(true)
+      expect(presetOutput.input.buffs.groups[selectableBuffs[1].group_id]).not.toBe(true)
+
+      const trace = JSON.parse(
+        engine.evaluate_combo(JSON.stringify(presetOutput.input)),
+      ) as TracePath
+      expect(trace.totals.damage).toBeGreaterThan(0)
+      expect(trace.hits.length).toBeGreaterThan(0)
+
+      const preSheet = trace.hits[0].panels.pre_combat.agents[0]
+      expect(preSheet).not.toBeNull()
+      expect(readDenseStat(preSheet, 'pre_combat_hp')).toBeCloseTo(12345, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_attack')).toBeCloseTo(3123, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_defense')).toBeCloseTo(876, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_crit_rate')).toBeCloseTo(0.77, 4)
+      expect(readDenseStat(preSheet, 'pre_combat_crit_damage')).toBeCloseTo(1.65, 4)
+      expect(readDenseStat(preSheet, 'pre_combat_sheer_force')).toBeCloseTo(2450, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_sharp_crit_damage')).toBeCloseTo(1.5, 4)
+      expect(readDenseStat(preSheet, 'pre_combat_anomaly_proficiency')).toBeCloseTo(288, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_anomaly_mastery')).toBeCloseTo(145, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_impact')).toBeCloseTo(112, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_energy_regen')).toBeCloseTo(1.85, 2)
+      expect(readDenseStat(preSheet, 'pre_combat_damage_bonus')).toBeCloseTo(0.35, 4)
+      expect(readDenseStat(preSheet, 'pre_combat_ice_damage_bonus')).toBeCloseTo(0.3, 4)
+
+      // Snapshot preserves explicit 0 values cleanly
+      const snapped = snapshotDensePanelToNamed(preSheet)
+      expect(snapped.pre_combat_penetration).toBe(0)
+      expect(snapped.pre_combat_sheer_force).toBeCloseTo(2450, 2)
+      expect(Object.keys(DENSE_STAT_INDEX).length).toBeGreaterThan(20)
+
+      // Toggle diff
+      const availableGroup = trace.buff_groups.find((g) =>
+        g.entries.some((e) => e.availability.kind === 'available'),
+      )
+      expect(availableGroup).toBeDefined()
+      const diff = JSON.parse(
+        engine.evaluate_group_toggle_diff(JSON.stringify(presetOutput.input), availableGroup!.id),
+      ) as ToggleDelta
+      expect(diff.id).toBe(availableGroup!.id)
+
+      // Analyze
+      const report = JSON.parse(
+        engine.analyze(
+          JSON.stringify({
+            input: presetOutput.input,
+            target_slot: 'first',
+            substat_rolls: 1,
+          }),
+        ),
+      ) as AnalysisReport
+      expect(report.substat_weights).toHaveLength(10)
+
+      // Optimize
+      const sampleDiscName = catalog.drive_discs[0].name
+      const backupPayload = JSON.stringify({
+        driveDiscs: [
+          { id: 'd1', setName: sampleDiscName, slot: 1, rarity: 'S', level: 15, mainStat: { 生命值: 2200 }, subStats: [{ 暴击率: '4.8%' }, { 暴击伤害: '9.6%' }] },
+          { id: 'd2', setName: sampleDiscName, slot: 2, rarity: 'S', level: 15, mainStat: { 攻击力: 316 }, subStats: [{ 暴击率: '4.8%' }, { '攻击力%': '6.0%' }] },
+          { id: 'd3', setName: sampleDiscName, slot: 3, rarity: 'S', level: 15, mainStat: { 防御力: 184 }, subStats: [{ 暴击伤害: '9.6%' }, { '攻击力%': '6.0%' }] },
+          { id: 'd4', setName: sampleDiscName, slot: 4, rarity: 'S', level: 15, mainStat: { 暴击率: '24.0%' }, subStats: [{ 暴击伤害: '9.6%' }, { '攻击力%': '6.0%' }] },
+          { id: 'd5', setName: sampleDiscName, slot: 5, rarity: 'S', level: 15, mainStat: { '攻击力%': '30.0%' }, subStats: [{ 暴击率: '4.8%' }, { 暴击伤害: '9.6%' }] },
+          { id: 'd6', setName: sampleDiscName, slot: 6, rarity: 'S', level: 15, mainStat: { '攻击力%': '30.0%' }, subStats: [{ 暴击率: '4.8%' }, { 暴击伤害: '9.6%' }] },
+        ],
+      })
+      const imported = JSON.parse(engine.import_json(backupPayload, 'auto')) as ImportResult
+      expect(imported.inventory).toHaveLength(6)
+
+      const optReport = JSON.parse(
+        engine.optimize(
+          JSON.stringify({
+            input: presetOutput.input,
+            target_slot: 'first',
+            inventory: imported.inventory,
+            constraints: {
+              required_sets: [],
+              allowed_four_piece_sets: null,
+              require_four_piece: true,
+              main_stat_filters: {},
+              stat_minimums: [],
+              excluded_disc_ids: [],
+              respect_equipped_by_other_teammates: false,
+            },
+            objective: 'expected_damage',
+            top_k: 5,
+            max_evaluations: null,
+            enable_pruning: true,
+          }),
+        ),
+      ) as OptimizeReport
+      expect(optReport.results).toHaveLength(1)
+      expect(optReport.results[0].objective_value).toBeGreaterThan(0)
+
+      const exportedText = serializeSanitizedCalculationInput(presetOutput.input)
+      expect(exportedText).not.toContain('PlayerInfo')
+    } finally {
+      engine.free()
+    }
+  })
+
+  it('redacts Enka account UID through fairy-wasm import_json with deterministic hashed prefix', () => {
+    ensureWasmInit()
+    const engine = FairyEngine.from_bundle_bytes(loadLocal33BundleBytes())
+    try {
+      const syntheticUid = '1009876543'
+      const showcase = {
+        uid: syntheticUid,
+        PlayerInfo: {
+          Nickname: 'ShouldNeverAppear',
+          ShowcaseDetail: {
+            AvatarList: [
+              {
+                Id: 1011,
+                Level: 60,
+                PromotionLevel: 6,
+                CoreSkillEnhancement: 6,
+                SkillLevelList: [
+                  { Index: 0, Level: 12 },
+                  { Index: 1, Level: 12 },
+                  { Index: 2, Level: 12 },
+                  { Index: 3, Level: 12 },
+                  { Index: 6, Level: 12 },
+                ],
+                EquippedList: [
+                  {
+                    Slot: 1,
+                    Equipment: {
+                      Uid: '9988771',
+                      SetId: 31000,
+                      Rarity: 4,
+                      Level: 15,
+                      MainPropertyList: [{ PropertyId: 11103, PropertyValue: 550 }],
+                      RandomPropertyList: [],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }
+      const rawOut = engine.import_json(JSON.stringify(showcase), 'enka')
+      expect(rawOut).not.toContain(syntheticUid)
+      expect(rawOut).not.toContain('ShouldNeverAppear')
+
+      const parsed = JSON.parse(rawOut) as ImportResult
+      expect(parsed.agents).toHaveLength(1)
+      expect(parsed.inventory).toHaveLength(1)
+      expect(parsed.inventory[0].id).toMatch(/^enka:acct-[0-9a-f]{12}:9988771$/)
+    } finally {
+      engine.free()
+    }
+  })
+
+  it('evaluates Rupture (仪玄) non-zero sheer damage and Vanguard (克拉蕾) double sharp crit in default panel mode', () => {
+    ensureWasmInit()
+    const engine = FairyEngine.from_bundle_bytes(loadLocal33BundleBytes())
+    try {
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+
+      // 1. Rupture: 仪玄 (1371)
+      const yixuan = catalog.agents.find((a) => a.id === 1371)
+      expect(yixuan).toBeDefined()
+      expect(yixuan!.specialty).toBe('rupture')
+      expect(elementDamageBonusStat(yixuan!.element)).toBe('pre_combat_ether_damage_bonus')
+
+      const yixuanBuild = createDefaultPanelBuild(yixuan!.id, yixuan)
+      const yixuanPreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({ first: yixuanBuild, rotation: 'auto', enemy: 'boss-70' }),
+        ),
+      ) as PresetOutput
+      const yixuanTrace = JSON.parse(
+        engine.evaluate_combo(JSON.stringify(yixuanPreset.input)),
+      ) as TracePath
+      expect(yixuanTrace.totals.damage).toBeGreaterThan(10_000)
+      expect(yixuanTrace.hits.some((h) => h.damage_type === 'sheer' && h.totals.damage > 0)).toBe(
+        true,
+      )
+
+      // 2. Vanguard: 克拉蕾 (1611)
+      const klare = catalog.agents.find((a) => a.id === 1611)
+      expect(klare).toBeDefined()
+      expect(klare!.specialty).toBe('vanguard')
+
+      const klareBuild = createDefaultPanelBuild(klare!.id, klare)
+      const klarePreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({ first: klareBuild, rotation: 'auto', enemy: 'boss-70' }),
+        ),
+      ) as PresetOutput
+      const klareTrace = JSON.parse(
+        engine.evaluate_combo(JSON.stringify(klarePreset.input)),
+      ) as TracePath
+      expect(klareTrace.totals.damage).toBeGreaterThan(10_000)
+
+      const sharpenHit = klareTrace.hits.find((h) => h.damage_type === 'sharpen')
+      expect(sharpenHit).toBeDefined()
+      const seg = sharpenHit!.segments[0]
+      // Default panel crit_rate = 125%, sharp_crit_damage = 150% -> 一次锐暴 (75%) + 二次锐暴 (25%)
+      expect(seg.zones.crit[1].probability).toBeGreaterThan(0)
+      expect(seg.zones.crit[2].probability).toBeGreaterThan(0)
+      expect(seg.zones.crit[2].multiplier).toBeGreaterThan(seg.zones.crit[1].multiplier)
+    } finally {
+      engine.free()
+    }
+  })
+})

@@ -1,0 +1,388 @@
+{
+  "version": "3.3",
+  "effects": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1371
+      },
+      "text": {
+        "path": "zh/character/1371.json",
+        "pointer": "/passive/level/1371501/desc/0"
+      },
+      "group": "yixuan.sheer",
+      "label": "仪玄·固有贯穿力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yixuan.sheer.hp.0",
+        "source_text_hash": "c8db5d8be96407f2fbeb774a6d6ca27a605caabd2fc72a606a75e9b7ccdf8fb5",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "攻击比例来自 NGA 仪玄样例；其余术法和闪能效果由独立状态提供。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_hp",
+            "from_stage": "pre_combat",
+            "to": "pre_combat_sheer_force",
+            "threshold": 0,
+            "ratio": 0.1
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1371
+      },
+      "text": {
+        "path": "zh/character/1371.json",
+        "pointer": "/passive/level/1371501/desc/0"
+      },
+      "group": "yixuan.sheer",
+      "label": "仪玄·固有贯穿力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yixuan.sheer.hp.1",
+        "source_text_hash": "c8db5d8be96407f2fbeb774a6d6ca27a605caabd2fc72a606a75e9b7ccdf8fb5",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "攻击比例来自 NGA 仪玄样例；其余术法和闪能效果由独立状态提供。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_hp",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_sheer_force",
+            "threshold": 0,
+            "ratio": 0.1,
+            "subtract_pre_combat": true
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1371
+      },
+      "text": {
+        "path": "zh/character/1371.json",
+        "pointer": "/passive/level/1371501/desc/0"
+      },
+      "group": "yixuan.sheer",
+      "label": "仪玄·固有贯穿力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yixuan.sheer.attack.0",
+        "source_text_hash": "c8db5d8be96407f2fbeb774a6d6ca27a605caabd2fc72a606a75e9b7ccdf8fb5",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "攻击比例来自 NGA 仪玄样例；其余术法和闪能效果由独立状态提供。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_attack",
+            "from_stage": "pre_combat",
+            "to": "pre_combat_sheer_force",
+            "threshold": 0,
+            "ratio": 0.3
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1371
+      },
+      "text": {
+        "path": "zh/character/1371.json",
+        "pointer": "/passive/level/1371501/desc/0"
+      },
+      "group": "yixuan.sheer",
+      "label": "仪玄·固有贯穿力",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yixuan.sheer.attack.1",
+        "source_text_hash": "c8db5d8be96407f2fbeb774a6d6ca27a605caabd2fc72a606a75e9b7ccdf8fb5",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "攻击比例来自 NGA 仪玄样例；其余术法和闪能效果由独立状态提供。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_convert",
+          "value": {
+            "from_owner": "source",
+            "from": "pre_combat_attack",
+            "from_stage": "combat_before_conversion",
+            "to": "combat_direct_sheer_force",
+            "threshold": 0,
+            "ratio": 0.3,
+            "subtract_pre_combat": true
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33100,
+        "pieces": 2
+      },
+      "text": {
+        "path": "zh/equipment/33100.json",
+        "pointer": "/desc2"
+      },
+      "group": "yunkui.hp",
+      "label": "云岿如我·生命",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yunkui.hp",
+        "source_text_hash": "b6ce63018a30036d9ef1e3a320df74eb9c468f729362a03d05786ea432a90261",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "pre_combat_hp_percent",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33100.json",
+        "pointer": "/desc4"
+      },
+      "group": "yunkui.four_piece",
+      "label": "云岿如我·暴击率",
+      "defaults": {
+        "enabled": false,
+        "stacks": 3,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yunkui.crit",
+        "source_text_hash": "3e213889fe29d063500e4c3822406c92e9d12f9dd356c6adb4d853fb4c6ad103",
+        "evidence": "consensus",
+        "ignored_clauses": [
+          "触发时刻由快照指定。"
+        ],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "stacks",
+          "maximum": 3
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.04
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "drive_disc",
+        "id": 33100,
+        "pieces": 4
+      },
+      "text": {
+        "path": "zh/equipment/33100.json",
+        "pointer": "/desc4"
+      },
+      "group": "yunkui.four_piece",
+      "label": "云岿如我·满层",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "yunkui.sheer",
+        "source_text_hash": "3e213889fe29d063500e4c3822406c92e9d12f9dd356c6adb4d853fb4c6ad103",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "source_entry_stacks_at_least",
+          "value": {
+            "id": "yunkui.crit",
+            "minimum": 3
+          }
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_sheer_damage_bonus",
+            "amount": {
+              "fixed": 0.1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": {
+        "kind": "w_engine",
+        "id": 14137
+      },
+      "text": {
+        "path": "zh/weapon/14137.json",
+        "pointer": "/talents/1/desc"
+      },
+      "group": "qingming.crit.r1",
+      "label": "青溟笼舍·暴击率",
+      "defaults": {
+        "enabled": true,
+        "stacks": 1,
+        "parameters": {}
+      },
+      "effect": {
+        "id": "qingming.crit.r1",
+        "source_text_hash": "e4ae01caba27daaa65c8f8035da87c92d5b74bd91944aa1d794330a0414236d5",
+        "evidence": "consensus",
+        "ignored_clauses": [],
+        "target_scope": "self",
+        "stacking": {
+          "kind": "independent"
+        },
+        "condition": {
+          "kind": "always"
+        },
+        "payload": {
+          "kind": "stat_mod",
+          "value": {
+            "stat": "combat_direct_crit_rate",
+            "amount": {
+              "fixed": 0.2
+            }
+          }
+        }
+      },
+      "unlock": {
+        "refinement_min": 1,
+        "refinement_max": 1
+      }
+    }
+  ],
+  "skills": [
+    {
+      "source": {
+        "kind": "agent",
+        "id": 1371
+      },
+      "text": {
+        "path": "zh/character/1371.json",
+        "pointer": "/skill/chain/description/3/param/0/desc"
+      },
+      "source_text_hash": "855cf7ea6cfa4f6a6051ef0cbf93fd191c35586067630a7169665392eafb6401",
+      "evidence": "consensus",
+      "ignored_clauses": [
+        "保留公开倍率行的粒度。更细命中和异常积蓄单位待确认。"
+      ],
+      "coefficient_pointers": [
+        "/skill/chain/description/3/param/0/param/1371013"
+      ],
+      "skill": {
+        "id": 1371010,
+        "owner": 1371,
+        "name": "仪玄·玄墨迅击",
+        "damage_type": "sheer",
+        "element": "auric_ink",
+        "tags": [
+          "chain"
+        ],
+        "training_group": "chain",
+        "segments": [
+          {
+            "multiplier": 5.331,
+            "growth": 0.485,
+            "daze": 2.274,
+            "daze_growth": 0.104
+          }
+        ]
+      }
+    }
+  ]
+}

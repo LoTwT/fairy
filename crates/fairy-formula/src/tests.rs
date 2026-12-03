@@ -1,0 +1,2052 @@
+use std::{collections::BTreeMap, num::NonZeroU32};
+
+use anyhow::Result;
+use fairy_schema::{AgentSlot::*, StatKey::*, *};
+
+use crate::{effects::CustomRuleRegistry, panel, pipeline::Engine};
+
+#[test]
+fn custom_initial_stacks_are_validated_even_if_overridden() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for (policy, invalid, message) in [
+        (StackingPolicy::Independent, 0, "不支持指定 0 层"),
+        (StackingPolicy::Independent, 2, "不支持指定 2 层"),
+        (
+            StackingPolicy::Stacks {
+                maximum: 3,
+                unique_key: None,
+            },
+            4,
+            "超过上限 3",
+        ),
+    ] {
+        let mut entry = stat("invalid", CombatDirectAttack, 10.0, TargetScope::SelfOnly);
+        entry.stacking = policy;
+        input.buffs.custom_buffs = vec![CustomBuff {
+            owner: Some(First),
+            effect: entry,
+            control: control(invalid),
+        }];
+        input
+            .buffs
+            .entries
+            .entry("custom/invalid".into())
+            .or_default()
+            .stacks = Some(1);
+        assert!(
+            engine
+                .evaluate_fast(&input)
+                .unwrap_err()
+                .to_string()
+                .contains(message)
+        );
+    }
+    input.buffs.custom_buffs[0].control.stacks = 0;
+    input.buffs.entries.clear();
+    close(engine.evaluate_fast(&input)?.damage, 100.0);
+    Ok(())
+}
+
+#[test]
+fn polarity_growth_rejects_non_finite_and_negative_values() {
+    for growth in [f64::NAN, f64::INFINITY, -0.1] {
+        let rule = skill(
+            1,
+            DamageType::PolarityDisorder,
+            Element::Fire,
+            DamageSegment {
+                polarity: Some(PolaritySpec {
+                    disorder_share: 0.15,
+                    proficiency_multiplier: 1.0,
+                    proficiency_growth: growth,
+                }),
+                ..Default::default()
+            },
+        );
+        assert!(
+            crate::pipeline::validate_skill(&rule)
+                .unwrap_err()
+                .to_string()
+                .contains("极性紊乱附加项无效")
+        );
+    }
+}
+
+#[test]
+fn virtual_provider_applies_team_rules_once_without_inheriting_self_rules() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    input.custom_skills[0].damage_type = DamageType::Anomaly;
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        defense: 200.0,
+        ..enemy()
+    });
+    let hit = &mut input.combo.hits[0];
+    hit.attribution.anomaly_provider = None;
+    hit.context.buildup_threshold = Some(100.0);
+    hit.context.contributions = [First, Second]
+        .map(|slot| AnomalyContribution {
+            slot: Some(slot),
+            buildup: 50.0,
+            snapshot: None,
+        })
+        .to_vec();
+
+    let special = |id, amount, scope| {
+        effect(
+            id,
+            EffectPayload::SpecialMultiplier {
+                bucket: MultiplierBucket::Special,
+                amount: EffectAmount::Fixed(amount),
+            },
+            scope,
+        )
+    };
+    add(
+        &mut input,
+        First,
+        special("personal", 0.9, TargetScope::SelfOnly),
+    );
+    add(
+        &mut input,
+        Second,
+        special("team_special", 0.25, TargetScope::Team),
+    );
+    add(
+        &mut input,
+        Second,
+        effect(
+            "ignore",
+            EffectPayload::PipelineRule(PipelineRule::SkipDefense),
+            TargetScope::Team,
+        ),
+    );
+    let trace = engine.evaluate_combo(&input)?;
+    let zones = trace.hits[0].segments[0].zones;
+    close(zones.defense, 1.0);
+    close(zones.special, 1.25);
+    close(trace.totals.damage, 125.0);
+    assert_eq!(trace.totals, engine.evaluate_fast(&input)?);
+    Ok(())
+}
+
+fn sheet(values: &[(StatKey, f64)]) -> StatSheet {
+    let mut stats = StatSheet::default();
+    for &(stat, value) in values {
+        stats[stat] = value;
+    }
+    stats
+}
+
+fn agent(id: u64, element: Element) -> AgentRecord {
+    let growth = || GrowthRate {
+        hp: 0.0,
+        attack: 0.0,
+        defense: 0.0,
+    };
+    AgentRecord {
+        id: EntityId(id),
+        name: id.to_string(),
+        rarity: 4,
+        specialty: Specialty::Anomaly,
+        element,
+        special_element_description: None,
+        faction: "test".into(),
+        has_parry_assist: false,
+        base_stats: sheet(&[
+            (PreCombatAttack, 100.0),
+            (PreCombatHp, 1000.0),
+            (PreCombatDefense, 80.0),
+            (PreCombatAnomalyProficiency, 100.0),
+            (PreCombatAnomalyMastery, 100.0),
+            (PreCombatSheerForce, 50.0),
+        ]),
+        growth_per_level: growth(),
+        promotions: [(
+            1,
+            Promotion {
+                level_min: 1,
+                level_max: 60,
+                cumulative_bonus: growth(),
+            },
+        )]
+        .into(),
+        core_upgrades: BTreeMap::new(),
+        core_effects: Vec::new(),
+        mindscapes: BTreeMap::new(),
+        potentials: BTreeMap::new(),
+        skills: Vec::new(),
+        skill_groups: Vec::new(),
+    }
+}
+
+fn agent_input(agent: &AgentRecord) -> AgentBuildInput {
+    AgentBuildInput {
+        agent: agent.id.clone(),
+        training: AgentTraining {
+            level: 1,
+            promotion: 0,
+            core_level: 0,
+            mindscape: 0,
+            potential: 0,
+            skill_levels: BTreeMap::new(),
+        },
+        engine: None,
+        build: AgentBuild::Panel(Box::new(PanelInput {
+            stats: agent.base_stats,
+            equipped_set_counts: BTreeMap::new(),
+        })),
+    }
+}
+
+fn enemy() -> EnemyParameters {
+    EnemyParameters {
+        level: 60,
+        hp: 1000.0,
+        defense: 0.0,
+        weakness: Vec::new(),
+        damage_resistance: BTreeMap::new(),
+        anomaly_resistance: BTreeMap::new(),
+        daze_resistance: BTreeMap::new(),
+        anomaly_thresholds: BTreeMap::new(),
+        stun_threshold: 100.0,
+        stun_duration_seconds: 10.0,
+        damage_taken: 1.0,
+        direct_damage_taken: 0.0,
+        indirect_damage_taken: 0.0,
+        stunned_multiplier: 1.5,
+        unstunned_multiplier: 1.0,
+    }
+}
+
+fn skill(id: u64, kind: DamageType, element: Element, segment: DamageSegment) -> SkillSpec {
+    SkillSpec {
+        id: EntityId(id),
+        owner: EntityId(1),
+        name: id.to_string(),
+        damage_type: kind,
+        element,
+        tags: Vec::new(),
+        training_group: None,
+        required_anomaly_element: None,
+        segments: vec![segment],
+    }
+}
+
+fn fixture(first: Element, second: Element) -> (NormalizedCatalog, CalculationInput, RuleCatalog) {
+    let catalog = NormalizedCatalog {
+        version: "3.3".into(),
+        snapshot_id: "test".into(),
+        agents: vec![agent(1, first), agent(2, second)],
+        w_engines: Vec::new(),
+        drive_discs: Vec::new(),
+        bangboos: Vec::new(),
+        monsters: Vec::new(),
+        boss_presets: Vec::new(),
+        field_presets: Vec::new(),
+        unresolved: Vec::new(),
+    };
+    let input = CalculationInput {
+        team: TeamInput {
+            first: agent_input(&catalog.agents[0]),
+            second: Some(agent_input(&catalog.agents[1])),
+            third: None,
+            bangboo: None,
+        },
+        enemy: EnemySpec::Custom(enemy()),
+        field: None,
+        buffs: BuffControlOverride::default(),
+        policy: FormulaPolicy::default(),
+        custom_skills: vec![skill(
+            1,
+            DamageType::RegularDirect,
+            first,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        )],
+        combo: SkillComboSpec {
+            hits: vec![ComboEntry {
+                skill: EntityId(1),
+                repetitions: NonZeroU32::MIN,
+                target_stunned: false,
+                attribution: HitAttribution {
+                    owner: First,
+                    anomaly_provider: Some(First),
+                    anomaly_trigger: Some(Second),
+                },
+                include_delayed_damage: true,
+                include_secondary_damage: true,
+                context: HitContext::default(),
+            }],
+        },
+    };
+    (
+        catalog,
+        input,
+        RuleCatalog {
+            version: "3.3".into(),
+            ..Default::default()
+        },
+    )
+}
+
+fn effect(id: &str, payload: EffectPayload, scope: TargetScope) -> EffectSpec {
+    EffectSpec {
+        id: id.into(),
+        source_text_hash: String::new(),
+        evidence: EvidenceLevel::Consensus,
+        ignored_clauses: Vec::new(),
+        target_scope: scope,
+        stacking: StackingPolicy::Independent,
+        condition: Condition::Always,
+        payload,
+    }
+}
+
+fn control(stacks: u16) -> BuffControl {
+    BuffControl {
+        enabled: true,
+        stacks,
+        parameters: BTreeMap::new(),
+    }
+}
+
+fn add(input: &mut CalculationInput, owner: AgentSlot, effect: EffectSpec) {
+    input.buffs.custom_buffs.push(CustomBuff {
+        owner: Some(owner),
+        effect,
+        control: control(1),
+    });
+}
+
+fn bound(source: RuleSource, effect: EffectSpec) -> BoundEffect {
+    BoundEffect {
+        source,
+        text: SourceLocation {
+            path: String::new(),
+            pointer: String::new(),
+        },
+        label: effect.id.clone(),
+        group: "test".into(),
+        defaults: control(1),
+        unlock: RuleUnlock::default(),
+        effect,
+    }
+}
+
+fn stat(id: &str, stat: StatKey, value: f64, scope: TargetScope) -> EffectSpec {
+    effect(
+        id,
+        EffectPayload::StatMod {
+            stat,
+            amount: EffectAmount::Fixed(value),
+        },
+        scope,
+    )
+}
+
+fn convert(id: &str, from: StatKey, to: StatKey, stage: ReadStage, difference: bool) -> EffectSpec {
+    effect(
+        id,
+        EffectPayload::StatConvert {
+            from_owner: StatOwner::Source,
+            from,
+            from_stage: stage,
+            to,
+            threshold: 0.0,
+            ratio: 0.25,
+            absolute_cap: None,
+            scaling: None,
+            step_size: None,
+            subtract_pre_combat: difference,
+        },
+        TargetScope::SelfOnly,
+    )
+}
+
+fn close(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-9, "{actual} != {expected}");
+}
+
+#[test]
+fn compiled_variants_match_fresh_inputs_and_refresh_disc_rules() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Ice);
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    for id in [11, 12] {
+        catalog.drive_discs.push(DriveDiscRecord {
+            id: EntityId(id),
+            name: id.to_string(),
+            two_piece: text(),
+            four_piece: text(),
+        });
+    }
+    rules.effects.push(bound(
+        RuleSource::DriveDisc {
+            id: EntityId(11),
+            pieces: 2,
+        },
+        stat(
+            "two_piece",
+            PreCombatAttackPercent,
+            0.20,
+            TargetScope::SelfOnly,
+        ),
+    ));
+    rules.effects.push(bound(
+        RuleSource::DriveDisc {
+            id: EntityId(12),
+            pieces: 2,
+        },
+        stat(
+            "replacement",
+            CombatDirectAttack,
+            50.0,
+            TargetScope::SelfOnly,
+        ),
+    ));
+    rules.effects.push(bound(
+        RuleSource::Agent { id: EntityId(2) },
+        stat("team", CombatDirectDamageBonus, 0.25, TargetScope::Team),
+    ));
+    let make_discs = |set, attack| {
+        std::array::from_fn(|index| {
+            (index < 2).then(|| DiscPiece {
+                set: EntityId(set),
+                level: 15,
+                rank: 4,
+                main_stat: DiscStat {
+                    stat: PreCombatAttack,
+                    value: attack,
+                },
+                sub_stats: Vec::new(),
+            })
+        })
+    };
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: make_discs(11, 10.0),
+    }));
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for buff_on in [true, false] {
+        input.buffs.groups.insert("first/test".into(), buff_on);
+        input.buffs.groups.insert("second/test".into(), buff_on);
+        let prepared = engine.compile(&input)?;
+        let baseline = engine.evaluate_fast(&input)?;
+        assert_eq!(prepared.evaluate_fast()?, baseline);
+        assert_eq!(prepared.evaluate_combo()?.totals, baseline);
+        let delta = sheet(&[(PreCombatAttack, 19.0)]);
+        for set in [11, 12] {
+            let discs = make_discs(set, 20.0);
+            let evaluated = prepared.evaluate_fast_with(First, &delta, Some(&discs))?;
+            let mut fresh = input.clone();
+            let mut discs = discs;
+            discs[0].as_mut().unwrap().sub_stats.push(DiscStat {
+                stat: PreCombatAttack,
+                value: 19.0,
+            });
+            fresh.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput { discs }));
+            let expected = engine.evaluate_fast(&fresh)?;
+            assert!((evaluated.damage - expected.damage).abs() < 1e-12);
+            assert_eq!(evaluated, expected);
+        }
+        let removed = prepared.evaluate_fast_with(
+            First,
+            &StatSheet::default(),
+            Some(&[const { None }; 6]),
+        )?;
+        let mut fresh = input.clone();
+        fresh.buffs.groups.remove("first/test");
+        fresh.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+            discs: [const { None }; 6],
+        }));
+        assert_eq!(removed, engine.evaluate_fast(&fresh)?);
+        assert_eq!(prepared.evaluate_fast()?, baseline);
+    }
+    input.team.second = None;
+    input.combo.hits[0].attribution.anomaly_trigger = None;
+    input.buffs.groups.clear();
+    assert_eq!(
+        engine.compile(&input)?.evaluate_fast()?,
+        engine.evaluate_fast(&input)?
+    );
+    Ok(())
+}
+
+#[test]
+fn local_stat_adjustments_use_white_values_in_both_build_modes() -> Result<()> {
+    let (mut catalog, mut input, _) = fixture(Element::Fire, Element::Ice);
+    let base = catalog.agents[0].base_stats;
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(11),
+        name: "test".into(),
+        two_piece: text(),
+        four_piece: text(),
+    });
+    let gear = [
+        DiscStat {
+            stat: PreCombatAttack,
+            value: 47.0,
+        },
+        DiscStat {
+            stat: PreCombatHp,
+            value: 120.0,
+        },
+        DiscStat {
+            stat: PreCombatDefense,
+            value: 36.0,
+        },
+    ];
+    let mut equipped_panel = base;
+    for modifier in &gear {
+        equipped_panel[modifier.stat] += modifier.value;
+    }
+    let mut discs = [const { None }; 6];
+    discs[0] = Some(DiscPiece {
+        set: EntityId(11),
+        rank: 4,
+        level: 15,
+        main_stat: gear[0],
+        sub_stats: gear[1..].to_vec(),
+    });
+    let delta = sheet(&[
+        (PreCombatAttackPercent, 0.03),
+        (PreCombatHpPercent, 0.03),
+        (PreCombatDefensePercent, 0.048),
+        (PreCombatCritRate, 0.024),
+        (PreCombatCritDamage, 0.048),
+        (PreCombatAnomalyProficiency, 9.0),
+        (PreCombatPenetration, 9.0),
+    ]);
+    let mut panel_output = None;
+    for build in [
+        AgentBuild::Panel(Box::new(PanelInput {
+            stats: equipped_panel,
+            equipped_set_counts: BTreeMap::new(),
+        })),
+        AgentBuild::Disc(Box::new(DiscBuildInput { discs })),
+    ] {
+        input.team.first.build = build;
+        let mut party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+        let no_effects = panel::Deltas::default();
+        let before = panel::pre_combat(&party, &no_effects).agents[0].unwrap();
+        panel::adjust(party.agents[0].as_mut().unwrap(), &delta)?;
+        let after = panel::pre_combat(&party, &no_effects).agents[0].unwrap();
+        for (key, expected) in [
+            (PreCombatAttack, 3.0),
+            (PreCombatHp, 30.0),
+            (PreCombatDefense, 3.84),
+            (PreCombatCritRate, 0.024),
+            (PreCombatCritDamage, 0.048),
+            (PreCombatAnomalyProficiency, 9.0),
+            (PreCombatPenetration, 9.0),
+        ] {
+            assert!((after[key] - before[key] - expected).abs() < 1e-12);
+        }
+        match panel_output {
+            Some(expected) => assert_eq!(after, expected),
+            None => panel_output = Some(after),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn panel_adjustment_applies_only_the_change_in_arbitrated_pre_conversion() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Ice);
+    let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+        unreachable!()
+    };
+    panel.stats[PreCombatAttack] = 110.0;
+    let conversion = |id: &str, priority, cap| {
+        let mut effect = convert(
+            id,
+            PreCombatHp,
+            PreCombatAttack,
+            ReadStage::PreCombat,
+            false,
+        );
+        effect.stacking = StackingPolicy::Exclusive {
+            key: "hp_attack".into(),
+            priority,
+        };
+        if let EffectPayload::StatConvert {
+            threshold,
+            ratio,
+            step_size,
+            absolute_cap,
+            ..
+        } = &mut effect.payload
+        {
+            *threshold = 900.0;
+            *ratio = 0.10;
+            *step_size = Some(100.0);
+            *absolute_cap = Some(cap);
+        }
+        effect
+    };
+    add(&mut input, First, conversion("basic", 0, 15.0));
+    let mut upgraded = conversion("upgraded", 1, 25.0);
+    upgraded.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatHp,
+        stage: ReadStage::PreCombat,
+        minimum: 1200.0,
+    };
+    add(&mut input, First, upgraded);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let compiled = engine.compile(&input)?;
+    close(compiled.evaluate_fast()?.damage, 110.0);
+    for (hp, damage) in [
+        (-100.0, 100.0),
+        (0.0, 110.0),
+        (99.0, 110.0),
+        (100.0, 115.0),
+        (200.0, 125.0),
+    ] {
+        let delta = sheet(&[(PreCombatHp, hp)]);
+        close(
+            compiled.evaluate_fast_with(First, &delta, None)?.damage,
+            damage,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn conversion_rejects_invalid_steps_and_scaled_cap_endpoints() {
+    let registry = CustomRuleRegistry::standard();
+    let template = convert(
+        "step",
+        PreCombatHp,
+        CombatDirectAttack,
+        ReadStage::PreCombat,
+        false,
+    );
+    for step in [-1.0, 0.0, f64::NAN] {
+        let mut effect = template.clone();
+        if let EffectPayload::StatConvert { step_size, .. } = &mut effect.payload {
+            *step_size = Some(step);
+        }
+        assert!(crate::effects::validate_effect(&effect, &registry).is_err());
+    }
+    for (base, per_level) in [(-2.0, 1.0), (15.0, -1.0)] {
+        let mut effect = template.clone();
+        if let EffectPayload::StatConvert { scaling, .. } = &mut effect.payload {
+            *scaling = Some(StatConvertScaling {
+                absolute_cap: Some(SkillLevelLinear {
+                    group: "special".into(),
+                    base,
+                    per_level,
+                }),
+                ..Default::default()
+            });
+        }
+        let error = crate::effects::validate_effect(&effect, &registry).unwrap_err();
+        assert!(error.to_string().contains("缩放上限须为非负值"));
+    }
+}
+
+#[test]
+fn stacked_conversion_caps_the_total_after_applying_each_step() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let mut rule = convert(
+        "stacked",
+        PreCombatAttack,
+        CombatDirectDamageBonus,
+        ReadStage::CombatBeforeConversion,
+        false,
+    );
+    let EffectPayload::StatConvert {
+        threshold,
+        ratio,
+        step_size,
+        absolute_cap,
+        scaling,
+        ..
+    } = &mut rule.payload
+    else {
+        unreachable!()
+    };
+    *threshold = 50.0;
+    *ratio = 0.01;
+    *step_size = Some(10.0);
+    *absolute_cap = Some(1.0);
+    *scaling = Some(StatConvertScaling {
+        offset: 0.1,
+        ..Default::default()
+    });
+    rule.stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: None,
+    };
+    input.buffs.custom_buffs.push(CustomBuff {
+        owner: Some(First),
+        effect: rule,
+        control: control(1),
+    });
+    let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+        unreachable!()
+    };
+    panel.stats[PreCombatAttack] = 89.9;
+    for (count, expected) in [(0, 0.0), (2, 0.8), (3, 1.0)] {
+        input.buffs.custom_buffs[0].control.stacks = count;
+        let trace = engine.evaluate_combo(&input)?;
+        close(
+            trace.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatDamageBonus],
+            expected,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn skill_scaling_rejects_levels_outside_one_through_sixteen() {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    add(
+        &mut input,
+        First,
+        effect(
+            "skill-scaling",
+            EffectPayload::StatMod {
+                stat: CombatDirectAttack,
+                amount: EffectAmount::SkillLevelLinear(SkillLevelLinear {
+                    group: "special".into(),
+                    base: 0.0,
+                    per_level: 1.0,
+                }),
+            },
+            TargetScope::SelfOnly,
+        ),
+    );
+    for level in [0, 17] {
+        input
+            .team
+            .first
+            .training
+            .skill_levels
+            .insert("special".into(), level);
+        let error = engine.evaluate_fast(&input).unwrap_err();
+        assert!(format!("{error:#}").contains("技能等级超出 1 至 16"));
+    }
+}
+
+#[test]
+fn recipient_level_requires_an_agent_target() -> Result<()> {
+    use crate::effects::{self, Event};
+
+    let (catalog, input, _) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let mut rule = effect(
+        "recipient-level",
+        EffectPayload::StatMod {
+            stat: CombatDirectAttack,
+            amount: EffectAmount::BasePlusRecipientLevel {
+                base: 0.0,
+                per_level: 1.0,
+            },
+        },
+        TargetScope::Enemy,
+    );
+    let error = effects::validate_effect(&rule, &registry).unwrap_err();
+    assert!(error.to_string().contains("须作用于代理人"));
+
+    rule.target_scope = TargetScope::SelfOnly;
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let groups = [BuffGroup {
+        id: "bangboo".into(),
+        label: "Bangboo".into(),
+        default_enabled: true,
+        entries: vec![BuffEntry {
+            id: "bangboo/recipient-level".into(),
+            label: "Bangboo".into(),
+            source: EffectSource::Bangboo { id: EntityId(1) },
+            availability: Availability::Available,
+            defaults: control(1),
+            control: control(1),
+            effect: rule,
+        }],
+    }];
+    let hit = &input.combo.hits[0];
+    let event = Event {
+        skill: &hit.skill,
+        attribution: hit.attribution,
+        damage_type: DamageType::RegularDirect,
+        element: Element::Fire,
+        tags: &[],
+        state_tags: &[],
+        target_stunned: false,
+        target_hp_ratio: None,
+    };
+    let error = effects::resolve(&party, &groups, event, &registry, false)
+        .err()
+        .expect("Bangboo recipient must be rejected");
+    assert!(format!("{error:#}").contains("受益代理人"));
+    Ok(())
+}
+
+#[test]
+fn enemy_defense_percent_and_reduction_share_one_bracket() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    input.team.first.training.level = 60;
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        defense: 952.8,
+        ..enemy()
+    });
+    for (id, stat_key, value) in [
+        ("pre_shield", PreCombatDefensePercent, 0.3),
+        ("shield", CombatDirectDefensePercent, 0.5),
+        ("reduction", CombatDirectDefenseReduction, 0.4),
+    ] {
+        add(
+            &mut input,
+            First,
+            stat(id, stat_key, value, TargetScope::Enemy),
+        );
+    }
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    let hit = &trace.hits[0];
+    close(hit.panels.pre_combat.enemy[PreCombatDefense], 952.8);
+    close(hit.panels.final_panels.enemy[PreCombatDefense], 952.8);
+    close(hit.segments[0].zones.defense, 794.0 / (794.0 + 1333.92));
+    add(
+        &mut input,
+        First,
+        stat(
+            "ignore",
+            CombatDirectDefenseIgnore,
+            0.2,
+            TargetScope::SelfOnly,
+        ),
+    );
+    close(
+        engine.evaluate_fast(&input)?.damage,
+        100.0 * 794.0 / (794.0 + 952.8 * 1.2),
+    );
+    Ok(())
+}
+
+#[test]
+fn panel_and_discs_preserve_base_and_frozen_conversion_diff() -> Result<()> {
+    let (mut catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    catalog.agents[0].core_upgrades.insert(
+        1,
+        CoreUpgrade {
+            minimum_level: 1,
+            attributes: vec![AttributeValue {
+                stat: Some(PreCombatHp),
+                is_base: true,
+                raw_value: 420.0,
+                name: "生命值".into(),
+                format: "{0:0}".into(),
+            }],
+        },
+    );
+    input.team.first.training.core_level = 1;
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for rule in [
+        stat("hp", PreCombatHpPercent, 0.1, TargetScope::SelfOnly),
+        stat(
+            "mastery",
+            PreCombatAnomalyMastery,
+            0.9,
+            TargetScope::SelfOnly,
+        ),
+        stat(
+            "combat_attack",
+            CombatDirectAttack,
+            80.0,
+            TargetScope::SelfOnly,
+        ),
+        convert(
+            "sheer_delta",
+            PreCombatAttack,
+            CombatDirectSheerForce,
+            ReadStage::CombatBeforeConversion,
+            true,
+        ),
+    ] {
+        add(&mut input, First, rule);
+    }
+    let trace = engine.evaluate_combo(&input)?;
+    let hit = &trace.hits[0];
+    close(hit.panels.base.agents[0].unwrap()[PreCombatHp], 1420.0);
+    close(
+        hit.panels.pre_combat.agents[0].unwrap()[PreCombatHp],
+        1000.0,
+    );
+    assert!(hit.effects.iter().any(|entry| entry.entry_id == "custom/hp"
+        && entry.inactive_reason == Some(InactiveReason::IncludedInPanel)));
+    close(
+        hit.panels.final_panels.agents[0].unwrap()[PreCombatSheerForce],
+        70.0,
+    );
+
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: Default::default(),
+    }));
+    let traced = engine.evaluate_combo(&input)?;
+    let pre = traced.hits[0].panels.pre_combat.agents[0].unwrap();
+    close(pre[PreCombatHp], 1562.0);
+    close(pre[PreCombatAnomalyMastery], 100.0);
+    close(
+        traced.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatSheerForce],
+        70.0,
+    );
+    Ok(())
+}
+
+#[test]
+fn stacks_and_exclusivity_arbitrate_across_phases_and_remove_displaced_stats() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: Default::default(),
+    }));
+    let source = RuleSource::Agent { id: EntityId(1) };
+
+    let mut pre = stat("early", PreCombatAttack, 50.0, TargetScope::SelfOnly);
+    pre.stacking = StackingPolicy::Exclusive {
+        key: "exclusive".into(),
+        priority: 1,
+    };
+    let mut later = convert(
+        "late",
+        PreCombatAttack,
+        CombatDirectAttack,
+        ReadStage::CombatBeforeConversion,
+        false,
+    );
+    later.stacking = StackingPolicy::Exclusive {
+        key: "exclusive".into(),
+        priority: 2,
+    };
+    later.condition = Condition::HasTag(StateTag("ready".into()));
+    let once = StackingPolicy::OncePerSource {
+        key: "same-origin".into(),
+    };
+    let mut direct_once = stat("z.once", CombatDirectAttack, 80.0, TargetScope::SelfOnly);
+    direct_once.stacking = once.clone();
+    let mut convert_once = convert(
+        "a.once",
+        PreCombatDefense,
+        CombatDirectAttack,
+        ReadStage::CombatBeforeConversion,
+        false,
+    );
+    convert_once.stacking = once;
+    rules.effects = [pre, later, direct_once, convert_once]
+        .into_iter()
+        .map(|effect| bound(source.clone(), effect))
+        .collect();
+    add(
+        &mut input,
+        Second,
+        effect(
+            "gate",
+            EffectPayload::StateGrant(StateTag("ready".into())),
+            TargetScope::Enemy,
+        ),
+    );
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let toggle = engine.evaluate_entry_toggle_delta(&input, "custom/gate")?;
+    let panels = &toggle.enabled.hits[0].panels;
+    close(panels.pre_combat.agents[0].unwrap()[PreCombatAttack], 100.0);
+    close(
+        panels.combat_before_conversion.agents[0].unwrap()[PreCombatAttack],
+        100.0,
+    );
+    close(
+        panels.final_panels.agents[0].unwrap()[PreCombatAttack],
+        145.0,
+    );
+    close(toggle.disabled.totals.damage, 170.0);
+    close(toggle.delta.damage, -25.0);
+    let trace = &toggle.enabled.hits[0].effects;
+    let active = |id| {
+        trace
+            .iter()
+            .find(|entry| entry.entry_id == id)
+            .unwrap()
+            .active
+    };
+    assert!(!active("first/early") && active("first/late"));
+    assert!(active("first/a.once") && !active("first/z.once"));
+    rules.effects.reverse();
+    close(
+        Engine {
+            catalog: &catalog,
+            rules: &rules,
+            registry: &registry,
+        }
+        .evaluate_fast(&input)?
+        .damage,
+        145.0,
+    );
+    let late = rules
+        .effects
+        .iter_mut()
+        .find(|rule| rule.effect.id == "late")
+        .unwrap();
+    late.effect.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatAttack,
+        stage: ReadStage::PreCombat,
+        minimum: 150.0,
+    };
+    let conflicted = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    assert!(
+        conflicted
+            .evaluate_fast(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("跨阶段增益仲裁或属性条件未收敛")
+    );
+    Ok(())
+}
+
+#[test]
+fn unique_stacks_pick_one_source_across_panel_stages() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    for agent in std::iter::once(&mut input.team.first).chain(input.team.second.as_mut()) {
+        agent.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+            discs: Default::default(),
+        }));
+    }
+    let stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: Some("team".into()),
+    };
+    for (owner, id, key, stacks) in [
+        (First, "pre", PreCombatDamageBonus, 2),
+        (Second, "combat", CombatDirectDamageBonus, 3),
+    ] {
+        let mut effect = stat(id, key, 0.08, TargetScope::Team);
+        effect.stacking = stacking.clone();
+        input.buffs.custom_buffs.push(CustomBuff {
+            owner: Some(owner),
+            effect,
+            control: control(stacks),
+        });
+    }
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let delta = engine.evaluate_entry_toggle_delta(&input, "custom/combat")?;
+    for slot in [0, 1] {
+        let enabled = &delta.enabled.hits[0].panels;
+        close(
+            enabled.pre_combat.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.0,
+        );
+        close(
+            enabled.final_panels.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.24,
+        );
+        let disabled = &delta.disabled.hits[0].panels;
+        close(
+            disabled.pre_combat.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.16,
+        );
+        close(
+            disabled.final_panels.agents[slot].unwrap()[PreCombatDamageBonus],
+            0.16,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_stack_bounds_and_same_source_full_stack_condition() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let mut producer = stat("stack", CombatDirectAttack, 10.0, TargetScope::SelfOnly);
+    producer.stacking = StackingPolicy::Stacks {
+        maximum: 3,
+        unique_key: None,
+    };
+    let mut consumer = stat("full", CombatDirectAttack, 50.0, TargetScope::SelfOnly);
+    consumer.condition = Condition::SourceEntryStacksAtLeast {
+        id: "stack".into(),
+        minimum: 3,
+    };
+    add(&mut input, First, producer);
+    add(&mut input, First, consumer);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    for (stacks, damage) in [(0, 100.0), (2, 120.0), (3, 180.0)] {
+        input
+            .buffs
+            .entries
+            .entry("custom/stack".into())
+            .or_default()
+            .stacks = Some(stacks);
+        close(engine.evaluate_fast(&input)?.damage, damage);
+    }
+    input.buffs.entries.get_mut("custom/stack").unwrap().stacks = Some(4);
+    assert!(
+        engine
+            .evaluate_fast(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("超过上限 3")
+    );
+    input.buffs.entries.remove("custom/stack");
+    for illegal in [0, 5] {
+        input
+            .buffs
+            .entries
+            .entry("custom/full".into())
+            .or_default()
+            .stacks = Some(illegal);
+        assert!(
+            engine
+                .evaluate_fast(&input)
+                .unwrap_err()
+                .to_string()
+                .contains("不支持指定")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn all_damage_paths_work_in_memory_with_routed_bonuses_and_anomaly_crit() -> Result<()> {
+    use DamageType::*;
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let cases = [
+        (RegularDirect, 100.0),
+        (Sheer, 50.0),
+        (Sharpen, 80.0 * 5.15625),
+        (Anomaly, 156.25),
+        (Disorder, 650.0),
+        (PolarityDisorder, 197.5),
+        (AnomalyRelease, 130.0),
+        (Turbulence, 416.0),
+        (Radiance, 117.0),
+        (TrueDamage, 103.0),
+    ];
+    for (kind, expected) in cases {
+        input.buffs = BuffControlOverride::default();
+        input.enemy = EnemySpec::Custom(enemy());
+        input.combo.hits[0].context.remaining_seconds = Some(2.0);
+        let mut segment = DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        };
+        if kind == Sharpen {
+            let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+                unreachable!()
+            };
+            panel.stats[PreCombatSharpCritDamage] = 1.5;
+            add(
+                &mut input,
+                First,
+                stat("crit", CombatDirectCritRate, 1.5, TargetScope::SelfOnly),
+            );
+            add(
+                &mut input,
+                First,
+                stat(
+                    "sharp-crit",
+                    CombatDirectSharpCritDamage,
+                    0.25,
+                    TargetScope::SelfOnly,
+                ),
+            );
+        }
+        if kind == RegularDirect {
+            segment.buildup = 40.0;
+            add(
+                &mut input,
+                First,
+                stat(
+                    "buildup",
+                    CombatDirectAnomalyBuildup,
+                    0.15,
+                    TargetScope::SelfOnly,
+                ),
+            );
+            let AgentBuild::Panel(panel) = &mut input.team.first.build else {
+                unreachable!()
+            };
+            panel.stats[PreCombatAnomalyBuildupRate] = 0.10;
+            panel.stats[PreCombatAnomalyBuildup] = 0.05;
+        }
+        if kind == Anomaly {
+            add(
+                &mut input,
+                Second,
+                effect(
+                    "can_crit",
+                    EffectPayload::PipelineRule(PipelineRule::AllowAnomalyCrit),
+                    TargetScope::SelfOnly,
+                ),
+            );
+            add(
+                &mut input,
+                Second,
+                stat(
+                    "rate",
+                    CombatDirectAnomalyCritRate,
+                    0.5,
+                    TargetScope::SelfOnly,
+                ),
+            );
+            add(
+                &mut input,
+                Second,
+                stat(
+                    "crit_damage",
+                    CombatDirectAnomalyCritDamage,
+                    0.5,
+                    TargetScope::SelfOnly,
+                ),
+            );
+            add(
+                &mut input,
+                First,
+                stat(
+                    "taken",
+                    CombatDirectAnomalyDamageBonus,
+                    0.25,
+                    TargetScope::Enemy,
+                ),
+            );
+        }
+        if matches!(kind, Disorder | PolarityDisorder) {
+            segment.multiplier = 0.0;
+        }
+        if kind == PolarityDisorder {
+            segment.polarity = Some(PolaritySpec {
+                disorder_share: 0.15,
+                proficiency_multiplier: 1.0,
+                proficiency_growth: 0.0,
+            });
+        }
+        if matches!(kind, AnomalyRelease | Turbulence | Radiance) {
+            let key = match kind {
+                AnomalyRelease => CombatDirectAnomalyReleaseDamageBonus,
+                Turbulence => CombatDirectTurbulenceDamageBonus,
+                _ => CombatDirectRadianceDamageBonus,
+            };
+            add(
+                &mut input,
+                First,
+                stat("taken", key, 0.10, TargetScope::Enemy),
+            );
+            add(
+                &mut input,
+                Second,
+                stat(
+                    "bonus",
+                    CombatDirectAnomalyDamageBonus,
+                    0.20,
+                    TargetScope::SelfOnly,
+                ),
+            );
+        }
+        if kind == Turbulence {
+            segment.multiplier = 3.0;
+            segment.time_compensation = Some(TimeCompensation {
+                interval_seconds: 1.0,
+                per_interval: 0.10,
+            });
+        }
+        if kind == Radiance {
+            input.enemy = EnemySpec::Custom(EnemyParameters {
+                damage_resistance: [(Element::Fire, 0.4)].into(),
+                ..enemy()
+            });
+            add(
+                &mut input,
+                First,
+                stat(
+                    "pen",
+                    CombatDirectResistancePenetration,
+                    0.10,
+                    TargetScope::SelfOnly,
+                ),
+            );
+            add(
+                &mut input,
+                Second,
+                stat(
+                    "radiance_pen",
+                    CombatDirectRadianceResistancePenetration,
+                    0.20,
+                    TargetScope::SelfOnly,
+                ),
+            );
+        }
+        if kind == TrueDamage {
+            segment.fixed_base = 3.0;
+            segment.enemy_hp_ratio = 0.10;
+        }
+        input.custom_skills[0] = skill(1, kind, Element::Fire, segment);
+        let trace = engine.evaluate_combo(&input)?;
+        close(trace.totals.damage, expected);
+        assert_eq!(trace.totals, engine.evaluate_fast(&input)?);
+        if kind == RegularDirect {
+            close(trace.totals.buildup, 52.0);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn radiance_children_trace_each_sample_and_match_toggle_sides() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Lumen, Element::Fire);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    input.custom_skills.push(skill(
+        2,
+        DamageType::Radiance,
+        Element::Lumen,
+        DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        },
+    ));
+    let mut trigger = effect(
+        "follow",
+        EffectPayload::TriggeredDamage {
+            skill: EntityId(2),
+            damage_type: DamageType::Radiance,
+            delayed: false,
+            repetitions: 1,
+        },
+        TargetScope::SelfOnly,
+    );
+    trigger.condition = Condition::SkillIs(EntityId(1));
+    add(&mut input, First, trigger);
+    add(
+        &mut input,
+        First,
+        effect(
+            "self_radiance",
+            EffectPayload::Custom(CustomRuleId("remiel_self_radiance".into())),
+            TargetScope::SelfOnly,
+        ),
+    );
+    let mut fire = stat("fire_context", CombatDirectAttack, 20.0, TargetScope::Team);
+    fire.condition = Condition::ElementIs(Element::Fire);
+    add(&mut input, First, fire);
+    let hit = &mut input.combo.hits[0];
+    hit.attribution.anomaly_provider = None;
+    hit.include_delayed_damage = false;
+    hit.context.radiance_samples = vec![
+        RadianceSample {
+            provider: First,
+            element: Element::Lumen,
+            snapshot: None,
+        },
+        RadianceSample {
+            provider: Second,
+            element: Element::Fire,
+            snapshot: None,
+        },
+    ];
+    let delta = engine.evaluate_entry_toggle_delta(&input, "custom/self_radiance")?;
+    assert_eq!(delta.enabled.hits.len(), 2);
+    let child = &delta.enabled.hits[1];
+    let [first, second] = child.radiance_samples.as_slice() else {
+        panic!("missing sample trace")
+    };
+    assert_eq!(
+        (
+            first.segment_start,
+            first.segment_end,
+            second.segment_start,
+            second.segment_end
+        ),
+        (0, 1, 1, 2)
+    );
+    assert!(
+        first
+            .effects
+            .iter()
+            .any(|entry| entry.active && entry.entry_id == "custom/self_radiance")
+    );
+    assert!(
+        second
+            .effects
+            .iter()
+            .any(|entry| !entry.active && entry.entry_id == "custom/self_radiance")
+    );
+    assert!(second.effects.iter().any(|entry| entry.active
+        && entry.entry_id == "custom/fire_context"
+        && entry.disabled_outcome == entry.outcome));
+    close(
+        first.panels.final_panels.agents[1].unwrap()[PreCombatAttack],
+        100.0,
+    );
+    close(
+        second.panels.final_panels.agents[1].unwrap()[PreCombatAttack],
+        120.0,
+    );
+    close(child.segments[0].zones.special_level, 1.025);
+    close(delta.disabled.hits[1].segments[0].zones.special_level, 1.0);
+    close(delta.delta.damage, 2.5);
+    input.combo.hits[0].include_secondary_damage = false;
+    assert_eq!(engine.evaluate_combo(&input)?.hits.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn cross_agent_threshold_rechecks_after_state_and_reports_cycles() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let state = StateTag("ready".into());
+    add(
+        &mut input,
+        Second,
+        effect(
+            "gate",
+            EffectPayload::StateGrant(state.clone()),
+            TargetScope::Enemy,
+        ),
+    );
+    let mut buff = stat("boost", CombatDirectAttack, 60.0, TargetScope::SelfOnly);
+    buff.condition = Condition::HasTag(state);
+    add(&mut input, Second, buff);
+    let mut transfer = convert(
+        "transfer",
+        PreCombatAttack,
+        CombatDirectAttack,
+        ReadStage::CombatBeforeConversion,
+        false,
+    );
+    transfer.target_scope = TargetScope::OtherAllies;
+    transfer.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatAttack,
+        stage: ReadStage::CombatBeforeConversion,
+        minimum: 150.0,
+    };
+    add(&mut input, Second, transfer);
+    let delta = engine.evaluate_entry_toggle_delta(&input, "custom/gate")?;
+    close(delta.enabled.totals.damage, 140.0);
+    close(delta.disabled.totals.damage, 100.0);
+    let mut cyclic = effect(
+        "cycle",
+        EffectPayload::StateGrant(StateTag("cycle".into())),
+        TargetScope::Enemy,
+    );
+    cyclic.condition = Condition::HasTag(StateTag("cycle".into()));
+    add(&mut input, First, cyclic);
+    assert!(
+        engine
+            .evaluate_fast(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("StateTag 循环依赖")
+    );
+    Ok(())
+}
+
+#[test]
+fn lumen_resistance_walks_circular_slots_and_validates_override() -> Result<()> {
+    let (mut catalog, mut input, _) = fixture(Element::Frost, Element::Lumen);
+    catalog.agents.push(agent(3, Element::Lumen));
+    input.team.third = Some(agent_input(&catalog.agents[2]));
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    assert_eq!(
+        panel::matching_element(&party, Second, Element::Lumen, None)?,
+        Element::Ice
+    );
+    assert!(panel::matching_element(&party, Second, Element::Lumen, Some(Element::Lumen)).is_err());
+    input.team.first = input.team.second.take().unwrap();
+    input.team.third = None;
+    let solo = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    assert_eq!(
+        panel::matching_element(&solo, First, Element::Lumen, None)?,
+        Element::Lumen
+    );
+    assert_eq!(
+        panel::matching_element(&solo, First, Element::Lumen, Some(Element::Fire))?,
+        Element::Fire
+    );
+    Ok(())
+}
+
+#[test]
+fn ether_veil_state_is_visible_to_owner_enemy_effects_and_cycles_are_rejected() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Physical, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        stunned_multiplier: 1.2,
+        ..enemy()
+    });
+    let veil = StateTag("ether_veil.active".into());
+    add(
+        &mut input,
+        First,
+        effect(
+            "veil",
+            EffectPayload::StateGrant(veil.clone()),
+            TargetScope::Team,
+        ),
+    );
+    let mut stun = stat(
+        "veil_stun",
+        CombatDirectStunnedVulnerability,
+        0.3,
+        TargetScope::Enemy,
+    );
+    stun.condition = Condition::HasTag(veil.clone());
+    add(&mut input, First, stun);
+    add(
+        &mut input,
+        First,
+        effect(
+            "veil_pipeline",
+            EffectPayload::PipelineRule(PipelineRule::ReplaceStunWithVeilVulnerability {
+                bonus_cap: 1.1,
+            }),
+            TargetScope::SelfOnly,
+        ),
+    );
+
+    // 敌方面板由攻击方持有一名代理人的以太帷幕状态驱动。
+    input.combo.hits[0].target_stunned = true;
+    let trace = engine.evaluate_combo(&input)?;
+    close(
+        trace.hits[0].panels.final_panels.enemy[PreCombatStunnedVulnerability],
+        0.3,
+    );
+    close(trace.hits[0].segments[0].zones.stun, 1.5);
+
+    input.buffs.custom_buffs[0].control.enabled = false;
+    let trace = engine.evaluate_combo(&input)?;
+    close(
+        trace.hits[0].panels.final_panels.enemy[PreCombatStunnedVulnerability],
+        0.0,
+    );
+    close(trace.hits[0].segments[0].zones.stun, 1.2);
+
+    // 决裁路径只读取敌方失衡易伤，普通失衡路径仍合并攻守双方面板。
+    input.buffs.custom_buffs[0].control.enabled = true;
+    input.buffs.custom_buffs[2].control.enabled = false;
+    let trace = engine.evaluate_combo(&input)?;
+    close(trace.hits[0].segments[0].zones.stun, 1.5);
+
+    let mut cyclic = effect(
+        "veil_cycle",
+        EffectPayload::StateGrant(StateTag("ether_veil.cycle".into())),
+        TargetScope::Enemy,
+    );
+    cyclic.condition = Condition::HasTag(StateTag("ether_veil.cycle".into()));
+    add(&mut input, First, cyclic);
+    assert!(
+        engine
+            .evaluate_fast(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("StateTag 循环依赖")
+    );
+    Ok(())
+}
+
+#[test]
+fn field_stage_rules_apply_only_to_the_selected_stage() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
+    catalog.field_presets.push(FieldPreset {
+        id: "deadly-assault/1".into(),
+        source_id: EntityId(1),
+        mode: FieldMode::DeadlyAssault,
+        name: None,
+        starts_at: None,
+        ends_at: None,
+        adjustments: BTreeMap::new(),
+        stages: ["a", "b"]
+            .into_iter()
+            .map(|id| FieldStage {
+                id: id.into(),
+                name: None,
+                node_name: None,
+                number: None,
+                level: 1,
+                child_stages: Vec::new(),
+                buffs: Vec::new(),
+                rooms: Vec::new(),
+            })
+            .collect(),
+    });
+    for (stage, id, value) in [
+        (Some("a"), "stage_a", 0.2),
+        (Some("b"), "stage_b", 0.3),
+        (None, "stage_common", 0.1),
+    ] {
+        rules.effects.push(bound(
+            RuleSource::Field {
+                preset: "deadly-assault/1".into(),
+                stage: stage.map(String::from),
+            },
+            stat(id, CombatDirectDamageBonus, value, TargetScope::Team),
+        ));
+    }
+    input.field = Some(FieldSpec::Preset(Preset {
+        id: "deadly-assault/1".into(),
+        overrides: FieldOverrides {
+            stage: Some("a".into()),
+            ..Default::default()
+        },
+    }));
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let panel = |input: &CalculationInput| -> Result<f64> {
+        Ok(engine.evaluate_combo(input)?.hits[0]
+            .panels
+            .final_panels
+            .agents[0]
+            .unwrap()[PreCombatDamageBonus])
+    };
+    close(panel(&input)?, 0.3);
+    {
+        let FieldSpec::Preset(preset) = input.field.as_mut().unwrap() else {
+            unreachable!()
+        };
+        preset.overrides.stage = Some("b".into());
+    }
+    close(panel(&input)?, 0.4);
+    {
+        let FieldSpec::Preset(preset) = input.field.as_mut().unwrap() else {
+            unreachable!()
+        };
+        preset.overrides.stage = Some("missing".into());
+    }
+    assert!(
+        engine
+            .evaluate_combo(&input)
+            .unwrap_err()
+            .to_string()
+            .contains("找不到场地阶段")
+    );
+    Ok(())
+}
+
+#[test]
+fn enemy_and_field_presets_use_encounter_and_custom_overrides() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
+    let curve = || LevelCurve {
+        values: vec![100.0],
+        ratio: 100.0,
+    };
+    catalog.monsters.push(MonsterRecord {
+        id: EntityId(10),
+        name: "enemy".into(),
+        primary_variant: EntityId(11),
+        anomaly_thresholds_by_curve: BTreeMap::new(),
+        variants: vec![MonsterVariant {
+            id: EntityId(11),
+            weakness: Vec::new(),
+            resistant: Vec::new(),
+            base: Some(MonsterBase {
+                hp: 1000.0,
+                attack: 0.0,
+                defense: 100.0,
+                stun_threshold: 100.0,
+                can_be_stunned: true,
+                extra_stunned_damage_taken: 0.5,
+                stun_recovery_rate_basis: 1000.0,
+                stun_recovery_interval_ms: 1000.0,
+                damage_resistance: BTreeMap::new(),
+                daze_resistance: BTreeMap::new(),
+                anomaly_resistance: BTreeMap::new(),
+                anomaly_curve: BTreeMap::new(),
+                anomaly_buildup_base_ratio_basis: 0.0,
+            }),
+            level_curves: MonsterCurves {
+                hp: curve(),
+                attack: curve(),
+                defense: curve(),
+                stun: curve(),
+            },
+        }],
+    });
+    catalog.field_presets.push(FieldPreset {
+        id: "shiyu/1".into(),
+        source_id: EntityId(1),
+        mode: FieldMode::Shiyu,
+        name: None,
+        starts_at: None,
+        ends_at: None,
+        adjustments: BTreeMap::new(),
+        stages: vec![FieldStage {
+            id: "stage".into(),
+            name: None,
+            node_name: None,
+            number: None,
+            level: 1,
+            child_stages: Vec::new(),
+            buffs: Vec::new(),
+            rooms: vec![FieldRoom {
+                id: "room".into(),
+                waves: 1,
+                monsters: vec![Encounter {
+                    card_id: EntityId(10),
+                    variant_id: EntityId(11),
+                    name: "enemy".into(),
+                    weakness: Vec::new(),
+                    resistant: Vec::new(),
+                    level: 1,
+                    hp: 2000.0,
+                    attack: 0.0,
+                    defense: 200.0,
+                    stun_threshold: 100.0,
+                    anomaly_infliction: 0.0,
+                }],
+            }],
+        }],
+    });
+    rules.effects.push(bound(
+        RuleSource::Field {
+            preset: "shiyu/1".into(),
+            stage: Some("stage".into()),
+        },
+        stat("field", CombatDirectDamageBonus, 0.2, TargetScope::Team),
+    ));
+    input.enemy = EnemySpec::Preset(Preset {
+        id: "shiyu/1#stage#room#11".into(),
+        overrides: EnemyOverrides::default(),
+    });
+    input.field = Some(FieldSpec::Preset(Preset {
+        id: "shiyu/1".into(),
+        overrides: FieldOverrides {
+            stage: Some("stage".into()),
+            ..Default::default()
+        },
+    }));
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    close(engine.evaluate_fast(&input)?.damage, 24.0);
+    input.enemy = EnemySpec::Preset(Preset {
+        id: "10:11".into(),
+        overrides: EnemyOverrides {
+            level: Some(1),
+            defense: Some(50.0),
+            ..Default::default()
+        },
+    });
+    input.field = Some(FieldSpec::Custom(FieldParameters {
+        name: "custom".into(),
+        season: None,
+        stage: None,
+        effects: vec![stat(
+            "custom_field",
+            CombatDirectDamageBonus,
+            0.5,
+            TargetScope::Team,
+        )],
+    }));
+    close(engine.evaluate_fast(&input)?.damage, 75.0);
+    Ok(())
+}
+
+#[test]
+fn pre_combat_disc_floors_engine_base_and_white_green_stats_with_epsilon() -> Result<()> {
+    let (mut catalog, mut input, _) = fixture(Element::Electric, Element::Fire);
+    catalog.agents[0].base_stats[PreCombatAttack] = 929.7586;
+    catalog.agents[0].base_stats[PreCombatHp] = 7673.7042;
+    catalog.agents[0].base_stats[PreCombatDefense] = 612.6038;
+    catalog.w_engines.push(WEngineRecord {
+        id: EntityId(9001),
+        name: "测试音擎".into(),
+        rarity: 4,
+        specialty: Specialty::Attack,
+        base_attribute: AttributeValue {
+            name: "基础攻击力".into(),
+            format: "{0:0.#}".into(),
+            raw_value: 713.76,
+            stat: Some(PreCombatAttack),
+            is_base: true,
+        },
+        advanced_attribute: AttributeValue {
+            name: "暴击伤害".into(),
+            format: "{0:0.#%}".into(),
+            raw_value: 0.0,
+            stat: Some(PreCombatCritDamage),
+            is_base: false,
+        },
+        level_curves: BTreeMap::from([(
+            1,
+            WeaponLevel {
+                base_attribute_growth: 0.0,
+                advanced_attribute_factor: 1.0,
+            },
+        )]),
+        promotion_curves: BTreeMap::from([(
+            0,
+            WeaponPromotion {
+                base_attribute_growth: 0.0,
+                advanced_attribute_growth: 0.0,
+            },
+        )]),
+        refinements: BTreeMap::from([(
+            1,
+            TextEffect {
+                name: "精 1".into(),
+                description: SourceText {
+                    text: String::new(),
+                    source_text_hash: String::new(),
+                },
+            },
+        )]),
+    });
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(11),
+        name: "测试套装".into(),
+        two_piece: SourceText {
+            text: String::new(),
+            source_text_hash: String::new(),
+        },
+        four_piece: SourceText {
+            text: String::new(),
+            source_text_hash: String::new(),
+        },
+    });
+    let make_disc = |stat, value| DiscPiece {
+        set: EntityId(11),
+        rank: 5,
+        level: 15,
+        main_stat: DiscStat { stat, value },
+        sub_stats: Vec::new(),
+    };
+    input.team.first.engine = Some(WEngineInput {
+        engine: EntityId(9001),
+        level: 1,
+        promotion: 0,
+        refinement: 1,
+    });
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: [
+            Some(make_disc(PreCombatAttackPercent, 0.30)),
+            Some(make_disc(PreCombatHpPercent, 0.30)),
+            None,
+            None,
+            None,
+            None,
+        ],
+    }));
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let stats = panel::pre_combat(&party, &panel::Deltas::default()).agents[0].unwrap();
+    // Engine base 713.76 floors to 713 before adding to 929.7586 -> white 1642, green floor(1642.7586*0.30)=492.
+    assert_eq!(stats[PreCombatAttack], 2134.0);
+    // Agent HP 7673.7042 -> white 7673, green floor(7673.7042*0.30)=2302.
+    assert_eq!(stats[PreCombatHp], 9975.0);
+    assert_eq!(stats[PreCombatDefense], 612.0);
+
+    // IEEE-754 representation drift: 100.0 * 0.29 == 28.999999999999996 must remain 29.
+    catalog.agents[0].base_stats[PreCombatAttack] = 100.0;
+    input.team.first.engine = None;
+    input.team.first.build = AgentBuild::Disc(Box::new(DiscBuildInput {
+        discs: [
+            Some(make_disc(PreCombatAttackPercent, 0.29)),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+    }));
+    let party = panel::prepare(&input.team, &input.enemy, &catalog)?;
+    let stats = panel::pre_combat(&party, &panel::Deltas::default()).agents[0].unwrap();
+    assert_eq!(stats[PreCombatAttack], 129.0);
+    Ok(())
+}
+
+#[test]
+fn turbulence_inherits_anomaly_crit_while_disorder_does_not() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Wind);
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    add(
+        &mut input,
+        First,
+        effect(
+            "allow",
+            EffectPayload::PipelineRule(PipelineRule::AllowAnomalyCrit),
+            TargetScope::Team,
+        ),
+    );
+    add(
+        &mut input,
+        First,
+        stat("rate", CombatDirectAnomalyCritRate, 1.0, TargetScope::Team),
+    );
+    add(
+        &mut input,
+        First,
+        stat(
+            "damage",
+            CombatDirectAnomalyCritDamage,
+            0.5,
+            TargetScope::Team,
+        ),
+    );
+    input.custom_skills.push(skill(
+        2,
+        DamageType::Turbulence,
+        Element::Fire,
+        DamageSegment {
+            multiplier: 1.0,
+            time_compensation: Some(TimeCompensation {
+                interval_seconds: 1.0,
+                per_interval: 0.5,
+            }),
+            ..Default::default()
+        },
+    ));
+    input.custom_skills.push(skill(
+        3,
+        DamageType::Disorder,
+        Element::Fire,
+        DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        },
+    ));
+    let hit = &mut input.combo.hits[0];
+    hit.skill = EntityId(2);
+    hit.attribution.anomaly_provider = Some(First);
+    hit.attribution.anomaly_trigger = Some(Second);
+    hit.context.remaining_seconds = Some(4.0);
+    let turbulence = engine.evaluate_combo(&input)?;
+    close(turbulence.hits[0].segments[0].zones.crit.expected(), 1.5);
+
+    input.combo.hits[0].skill = EntityId(3);
+    let disorder = engine.evaluate_combo(&input)?;
+    close(disorder.hits[0].segments[0].zones.crit.expected(), 1.0);
+    Ok(())
+}
+
+#[test]
+fn solo_lumen_uses_neutral_resistance_and_still_applies_penetration() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Lumen, Element::Fire);
+    input.team.second = None;
+    input.combo.hits[0].attribution.anomaly_provider = None;
+    input.combo.hits[0].attribution.anomaly_trigger = None;
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        level: 1,
+        hp: 2000.0,
+        weakness: vec![Element::Ether, Element::Ice],
+        ..enemy()
+    });
+    add(
+        &mut input,
+        First,
+        stat(
+            "lumen_pen",
+            CombatDirectResistancePenetration,
+            0.5,
+            TargetScope::SelfOnly,
+        ),
+    );
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    close(trace.hits[0].segments[0].zones.resistance, 1.5);
+    Ok(())
+}
