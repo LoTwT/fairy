@@ -1,5 +1,6 @@
 //! JSON bindings for evaluating an offline runtime bundle.
 
+use std::collections::BTreeSet;
 use std::fmt::Display;
 
 use fairy_formula::{
@@ -7,7 +8,7 @@ use fairy_formula::{
     pipeline::{Engine, TracePath},
 };
 use fairy_schema::{
-    BuffControlOverride, CalculationInput, Element, EnemySpec, EntityId, RuntimeBundle,
+    BuffControlOverride, CalculationInput, Condition, Element, EnemySpec, EntityId, RuntimeBundle,
     RuntimeBundleError, Specialty,
 };
 use fairy_solver::{analysis, import::import_external_json_with_engine, optimizer, preset};
@@ -24,6 +25,7 @@ struct CatalogIndex<'a> {
     drive_discs: Vec<DriveDiscIndexItem<'a>>,
     bangboos: Vec<BangbooIndexItem<'a>>,
     boss_presets: Vec<BossPresetIndexItem<'a>>,
+    hit_state_tags: Vec<&'a str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -284,6 +286,13 @@ impl FairyEngine {
                         .collect(),
                 })
                 .collect(),
+            hit_state_tags: {
+                let mut tags = BTreeSet::new();
+                for bound in &bundle.rules.effects {
+                    collect_hit_state_tags(&bound.effect.condition, &mut tags);
+                }
+                tags.into_iter().collect()
+            },
         };
         serde_json::to_string(&index)
     }
@@ -396,6 +405,21 @@ impl FairyEngine {
         };
         let output = evaluate(&engine, &input).map_err(|error| format!("{error:#}"))?;
         serde_json::to_string(&output).map_err(|error| format!("结果 JSON 序列化失败：{error}"))
+    }
+}
+
+fn collect_hit_state_tags<'a>(condition: &'a Condition, out: &mut BTreeSet<&'a str>) {
+    match condition {
+        Condition::HitHasTag(tag) => {
+            out.insert(&tag.0);
+        }
+        Condition::And(items) | Condition::Or(items) => {
+            for item in items {
+                collect_hit_state_tags(item, out);
+            }
+        }
+        Condition::Not(inner) => collect_hit_state_tags(inner, out),
+        _ => {}
     }
 }
 

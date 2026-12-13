@@ -25,6 +25,7 @@ import {
   writeCachedBundle,
   type BundleManifest,
   type BundleSourceKind,
+  type CachedBundleRecord,
 } from './bundleCache'
 
 export interface ActiveBundleInfo {
@@ -85,7 +86,13 @@ function isManifestObject(value: unknown): value is BundleManifest {
 export class FairyEngineClient {
   private worker: Worker | null = null
   private workerHydratedSha: string | null = null
+  private workerLoadPostSeq = 0
+  private inflightWorkerHydrations = new Set<Promise<unknown>>()
+  private activeRehydratePromise: Promise<void> | null = null
   private nextId = 1
+  private bundleLoadSeq = 0
+  private bundleCommitSeq = 0
+  private cacheWriteQueue: Promise<void> = Promise.resolve()
   private pending = new Map<number, PendingCall>()
   private latestLaneId = new Map<string, number>()
 
@@ -96,6 +103,11 @@ export class FairyEngineClient {
 
   private activeBytes: Uint8Array | null = null
   private activeMeta: Omit<ActiveBundleInfo, 'summary' | 'catalog' | 'fields'> | null = null
+  private activeBundleInfo: ActiveBundleInfo | null = null
+
+  getActiveBundleInfo(): ActiveBundleInfo | null {
+    return this.activeBundleInfo
+  }
 
   private ensureMainWorker(): Worker {
     if (!this.worker) {
@@ -138,11 +150,35 @@ export class FairyEngineClient {
   }
 
   private async ensureMainWorkerHydrated(): Promise<void> {
+    while (this.inflightWorkerHydrations.size > 0) {
+      await Promise.allSettled(Array.from(this.inflightWorkerHydrations))
+    }
     if (this.worker && this.workerHydratedSha && this.workerHydratedSha === this.activeMeta?.contentSha256) {
       return
     }
-    if (this.activeBytes && this.activeMeta) {
-      await this.hydrateMainWorker(this.activeBytes, this.activeMeta.contentSha256)
+    if (!this.activeBytes || !this.activeMeta) {
+      return
+    }
+    if (!this.activeRehydratePromise) {
+      const targetBytes = this.activeBytes
+      const targetSha = this.activeMeta.contentSha256
+      const rehydrate = this.hydrateMainWorker(targetBytes, targetSha)
+        .then(() => undefined)
+        .finally(() => {
+          if (this.activeRehydratePromise === rehydrate) {
+            this.activeRehydratePromise = null
+          }
+        })
+      this.activeRehydratePromise = rehydrate
+    }
+    await this.activeRehydratePromise
+    // Re-check once in case activeMeta advanced while rehydrating
+    if (
+      this.activeBytes &&
+      this.activeMeta &&
+      this.workerHydratedSha !== this.activeMeta.contentSha256
+    ) {
+      await this.ensureMainWorkerHydrated()
     }
   }
 
@@ -180,13 +216,45 @@ export class FairyEngineClient {
     return this.callMainWorkerRaw<T>(message, options)
   }
 
-  private async hydrateMainWorker(bytes: Uint8Array, sha256: string): Promise<BundleLoadedPayload> {
+  private async hydrateMainWorker(
+    bytes: Uint8Array,
+    sha256: string,
+    loadSeq?: number,
+  ): Promise<BundleLoadedPayload> {
+    if (loadSeq !== undefined && loadSeq !== this.bundleLoadSeq) {
+      throw new StaleRequestError()
+    }
+    const postSeq = ++this.workerLoadPostSeq
+    this.workerHydratedSha = null
     const copy = bytes.slice().buffer
-    const loaded = await this.callMainWorkerRaw<BundleLoadedPayload>(
+    const requestPromise = this.callMainWorkerRaw<BundleLoadedPayload>(
       { type: 'loadBundleBytes', bytes: copy },
       { transfer: [copy] },
     )
-    this.workerHydratedSha = sha256
+    this.inflightWorkerHydrations.add(requestPromise)
+    let loaded: BundleLoadedPayload
+    try {
+      loaded = await requestPromise
+    } finally {
+      this.inflightWorkerHydrations.delete(requestPromise)
+    }
+    // Always record the actual engine now loaded in the Worker if no later load was posted.
+    // If this load turned out to be stale, workerHydratedSha != activeMeta.contentSha256,
+    // so the next operation (and proactive restoration below) will restore the active bundle.
+    if (postSeq === this.workerLoadPostSeq) {
+      this.workerHydratedSha = sha256
+    }
+    if (loadSeq !== undefined && loadSeq !== this.bundleLoadSeq) {
+      if (
+        this.activeBytes &&
+        this.activeMeta &&
+        this.inflightWorkerHydrations.size === 0 &&
+        this.workerHydratedSha !== this.activeMeta.contentSha256
+      ) {
+        void this.ensureMainWorkerHydrated().catch(() => {})
+      }
+      throw new StaleRequestError()
+    }
     return loaded
   }
 
@@ -243,6 +311,26 @@ export class FairyEngineClient {
     })
   }
 
+  private assertCurrentBundleLoad(loadSeq: number): void {
+    if (loadSeq !== this.bundleLoadSeq) {
+      throw new StaleRequestError()
+    }
+  }
+
+  private enqueueCacheWrite(commitSeq: number, record: CachedBundleRecord): void {
+    this.cacheWriteQueue = this.cacheWriteQueue
+      .catch(() => {})
+      .then(async () => {
+        if (
+          commitSeq !== this.bundleCommitSeq ||
+          this.activeMeta?.contentSha256 !== record.contentSha256
+        ) {
+          return
+        }
+        await writeCachedBundle(record)
+      })
+  }
+
   private async loadRawBytes(
     rawBytes: Uint8Array,
     meta: {
@@ -253,17 +341,33 @@ export class FairyEngineClient {
       fromCache?: boolean
       expectedSha256?: string
     },
+    loadSeq: number,
   ): Promise<ActiveBundleInfo> {
+    this.assertCurrentBundleLoad(loadSeq)
     const jsonBytes = meta.alreadyDecompressed ? rawBytes : await maybeDecompressGzip(rawBytes)
+    this.assertCurrentBundleLoad(loadSeq)
     const contentSha256 = await sha256Hex(jsonBytes)
+    this.assertCurrentBundleLoad(loadSeq)
     if (meta.expectedSha256 && contentSha256 !== meta.expectedSha256) {
       throw new Error(
         `运行包内容校验失败：清单预期 ${meta.expectedSha256.slice(0, 12)}，实际 ${contentSha256.slice(0, 12)}`,
       )
     }
 
-    const loaded = await this.hydrateMainWorker(jsonBytes, contentSha256)
+    const loaded = await this.hydrateMainWorker(jsonBytes, contentSha256, loadSeq)
+    this.assertCurrentBundleLoad(loadSeq)
 
+    const committedInfo: ActiveBundleInfo = {
+      ...loaded,
+      contentSha256,
+      sourceKind: meta.sourceKind,
+      sourceLabel: meta.sourceLabel,
+      fromCache: Boolean(meta.fromCache),
+    }
+
+    // Synchronous atomic commit: no await after activeBytes/activeMeta update, eliminating
+    // any post-commit staleness window while keeping cache persistence ordered and consistent.
+    const commitSeq = ++this.bundleCommitSeq
     this.activeBytes = jsonBytes
     this.activeMeta = {
       contentSha256,
@@ -271,12 +375,13 @@ export class FairyEngineClient {
       sourceLabel: meta.sourceLabel,
       fromCache: Boolean(meta.fromCache),
     }
+    this.activeBundleInfo = committedInfo
 
     // Reset optimize worker sha so it hydrates the fresh bundle on next solve
     this.optimizeWorkerSha = null
 
     if (!meta.fromCache) {
-      await writeCachedBundle({
+      this.enqueueCacheWrite(commitSeq, {
         bytes: jsonBytes.slice().buffer,
         contentSha256,
         snapshotSha256: loaded.summary.snapshot_sha256,
@@ -289,13 +394,7 @@ export class FairyEngineClient {
       })
     }
 
-    return {
-      ...loaded,
-      contentSha256,
-      sourceKind: meta.sourceKind,
-      sourceLabel: meta.sourceLabel,
-      fromCache: Boolean(meta.fromCache),
-    }
+    return committedInfo
   }
 
   private async fetchBinary(url: string): Promise<FetchDiagnostic> {
@@ -346,7 +445,9 @@ export class FairyEngineClient {
    * 3. IndexedDB cache (returns null when manual drop is required)
    */
   async autoLoadBundle(forceRefresh = false): Promise<ActiveBundleInfo | null> {
+    const loadSeq = ++this.bundleLoadSeq
     const cached = await readCachedBundle()
+    this.assertCurrentBundleLoad(loadSeq)
     const envUrl = import.meta.env.VITE_BUNDLE_URL?.trim() || ''
     const diagnostics: string[] = []
 
@@ -355,6 +456,7 @@ export class FairyEngineClient {
       const looksLikeManifest = /manifest\.json(\?.*)?$/i.test(envUrl)
       if (looksLikeManifest) {
         const fetched = await this.fetchManifest(envUrl)
+        this.assertCurrentBundleLoad(loadSeq)
         if (fetched) {
           const { manifest, baseUrl } = fetched
           if (manifest.schema_version !== SUPPORTED_SCHEMA_VERSION) {
@@ -369,26 +471,37 @@ export class FairyEngineClient {
             cached.schemaVersion === manifest.schema_version
           ) {
             try {
-              return await this.loadRawBytes(new Uint8Array(cached.bytes), {
-                sourceKind: 'env',
-                sourceLabel: manifest.file,
-                sourceUrl: envUrl,
-                alreadyDecompressed: true,
-                fromCache: true,
-              })
-            } catch {
+              return await this.loadRawBytes(
+                new Uint8Array(cached.bytes),
+                {
+                  sourceKind: 'env',
+                  sourceLabel: manifest.file,
+                  sourceUrl: envUrl,
+                  alreadyDecompressed: true,
+                  fromCache: true,
+                },
+                loadSeq,
+              )
+            } catch (err) {
+              if (err instanceof StaleRequestError) throw err
+              this.assertCurrentBundleLoad(loadSeq)
               await clearCachedBundle()
             }
           }
           const resolvedUrl = new URL(manifest.file, baseUrl).toString()
           const result = await this.fetchBinary(resolvedUrl)
+          this.assertCurrentBundleLoad(loadSeq)
           if (result.ok) {
-            return this.loadRawBytes(result.bytes, {
-              sourceKind: 'env',
-              sourceLabel: manifest.file,
-              sourceUrl: envUrl,
-              expectedSha256: manifest.sha256,
-            })
+            return this.loadRawBytes(
+              result.bytes,
+              {
+                sourceKind: 'env',
+                sourceLabel: manifest.file,
+                sourceUrl: envUrl,
+                expectedSha256: manifest.sha256,
+              },
+              loadSeq,
+            )
           }
           diagnostics.push(result.detail)
         } else {
@@ -397,24 +510,35 @@ export class FairyEngineClient {
       } else {
         if (cached && !forceRefresh && cached.sourceKind === 'env' && cached.sourceUrl === envUrl) {
           try {
-            return await this.loadRawBytes(new Uint8Array(cached.bytes), {
-              sourceKind: 'env',
-              sourceLabel: cached.sourceLabel,
-              sourceUrl: envUrl,
-              alreadyDecompressed: true,
-              fromCache: true,
-            })
-          } catch {
+            return await this.loadRawBytes(
+              new Uint8Array(cached.bytes),
+              {
+                sourceKind: 'env',
+                sourceLabel: cached.sourceLabel,
+                sourceUrl: envUrl,
+                alreadyDecompressed: true,
+                fromCache: true,
+              },
+              loadSeq,
+            )
+          } catch (err) {
+            if (err instanceof StaleRequestError) throw err
+            this.assertCurrentBundleLoad(loadSeq)
             await clearCachedBundle()
           }
         }
         const result = await this.fetchBinary(envUrl)
+        this.assertCurrentBundleLoad(loadSeq)
         if (result.ok) {
-          return this.loadRawBytes(result.bytes, {
-            sourceKind: 'env',
-            sourceLabel: '远端运行包',
-            sourceUrl: envUrl,
-          })
+          return this.loadRawBytes(
+            result.bytes,
+            {
+              sourceKind: 'env',
+              sourceLabel: '远端运行包',
+              sourceUrl: envUrl,
+            },
+            loadSeq,
+          )
         }
         diagnostics.push(result.detail)
       }
@@ -422,6 +546,7 @@ export class FairyEngineClient {
 
     // 2. Same-origin manifest -> versioned gzip bundle (with SHA-256 cache freshness validation!)
     const localManifest = await this.fetchManifest(SAME_ORIGIN_MANIFEST)
+    this.assertCurrentBundleLoad(loadSeq)
     if (localManifest) {
       const { manifest } = localManifest
       if (manifest.schema_version !== SUPPORTED_SCHEMA_VERSION) {
@@ -436,26 +561,37 @@ export class FairyEngineClient {
         cached.schemaVersion === manifest.schema_version
       ) {
         try {
-          return await this.loadRawBytes(new Uint8Array(cached.bytes), {
-            sourceKind: 'same-origin',
-            sourceLabel: manifest.file,
-            sourceUrl: `/${manifest.file}`,
-            alreadyDecompressed: true,
-            fromCache: true,
-          })
-        } catch {
+          return await this.loadRawBytes(
+            new Uint8Array(cached.bytes),
+            {
+              sourceKind: 'same-origin',
+              sourceLabel: manifest.file,
+              sourceUrl: `/${manifest.file}`,
+              alreadyDecompressed: true,
+              fromCache: true,
+            },
+            loadSeq,
+          )
+        } catch (err) {
+          if (err instanceof StaleRequestError) throw err
+          this.assertCurrentBundleLoad(loadSeq)
           await clearCachedBundle()
         }
       }
       const bundlePath = manifest.file.startsWith('/') ? manifest.file : `/${manifest.file}`
       const fetched = await this.fetchBinary(bundlePath)
+      this.assertCurrentBundleLoad(loadSeq)
       if (fetched.ok) {
-        return this.loadRawBytes(fetched.bytes, {
-          sourceKind: 'same-origin',
-          sourceLabel: manifest.file,
-          sourceUrl: bundlePath,
-          expectedSha256: manifest.sha256,
-        })
+        return this.loadRawBytes(
+          fetched.bytes,
+          {
+            sourceKind: 'same-origin',
+            sourceLabel: manifest.file,
+            sourceUrl: bundlePath,
+            expectedSha256: manifest.sha256,
+          },
+          loadSeq,
+        )
       }
       diagnostics.push(fetched.detail)
     } else {
@@ -468,24 +604,35 @@ export class FairyEngineClient {
           cached.sourceUrl === candidate
         ) {
           try {
-            return await this.loadRawBytes(new Uint8Array(cached.bytes), {
-              sourceKind: 'same-origin',
-              sourceLabel: cached.sourceLabel,
-              sourceUrl: candidate,
-              alreadyDecompressed: true,
-              fromCache: true,
-            })
-          } catch {
+            return await this.loadRawBytes(
+              new Uint8Array(cached.bytes),
+              {
+                sourceKind: 'same-origin',
+                sourceLabel: cached.sourceLabel,
+                sourceUrl: candidate,
+                alreadyDecompressed: true,
+                fromCache: true,
+              },
+              loadSeq,
+            )
+          } catch (err) {
+            if (err instanceof StaleRequestError) throw err
+            this.assertCurrentBundleLoad(loadSeq)
             await clearCachedBundle()
           }
         }
         const fetched = await this.fetchBinary(candidate)
+        this.assertCurrentBundleLoad(loadSeq)
         if (fetched.ok) {
-          return this.loadRawBytes(fetched.bytes, {
-            sourceKind: 'same-origin',
-            sourceLabel: candidate.replace(/^\//, ''),
-            sourceUrl: candidate,
-          })
+          return this.loadRawBytes(
+            fetched.bytes,
+            {
+              sourceKind: 'same-origin',
+              sourceLabel: candidate.replace(/^\//, ''),
+              sourceUrl: candidate,
+            },
+            loadSeq,
+          )
         }
       }
     }
@@ -493,14 +640,20 @@ export class FairyEngineClient {
     // 3. Offline fallback to IndexedDB cache (e.g., previously dropped local file)
     if (cached && !forceRefresh) {
       try {
-        return await this.loadRawBytes(new Uint8Array(cached.bytes), {
-          sourceKind: cached.sourceKind,
-          sourceLabel: cached.sourceLabel,
-          sourceUrl: cached.sourceUrl,
-          alreadyDecompressed: true,
-          fromCache: true,
-        })
-      } catch {
+        return await this.loadRawBytes(
+          new Uint8Array(cached.bytes),
+          {
+            sourceKind: cached.sourceKind,
+            sourceLabel: cached.sourceLabel,
+            sourceUrl: cached.sourceUrl,
+            alreadyDecompressed: true,
+            fromCache: true,
+          },
+          loadSeq,
+        )
+      } catch (err) {
+        if (err instanceof StaleRequestError) throw err
+        this.assertCurrentBundleLoad(loadSeq)
         await clearCachedBundle()
       }
     }
@@ -513,21 +666,37 @@ export class FairyEngineClient {
   }
 
   async loadFromFile(file: File): Promise<ActiveBundleInfo> {
+    const loadSeq = ++this.bundleLoadSeq
     const buffer = await file.arrayBuffer()
-    return this.loadRawBytes(new Uint8Array(buffer), {
-      sourceKind: 'file',
-      sourceLabel: file.name,
-    })
+    this.assertCurrentBundleLoad(loadSeq)
+    return this.loadRawBytes(
+      new Uint8Array(buffer),
+      {
+        sourceKind: 'file',
+        sourceLabel: file.name,
+      },
+      loadSeq,
+    )
   }
 
   async clearCacheAndReset(): Promise<void> {
-    await clearCachedBundle()
+    ++this.bundleCommitSeq
+    const clearOp = this.cacheWriteQueue
+      .catch(() => {})
+      .then(() => clearCachedBundle())
+    this.cacheWriteQueue = clearOp
+    await clearOp
   }
 
-  evaluateCombo(input: CalculationInput, boss?: string): Promise<
-    Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
-  > {
-    return this.callMainWorker({ type: 'evaluateCombo', input, boss }, { lane: 'evaluate' })
+  evaluateCombo(
+    input: CalculationInput,
+    boss?: string,
+    options?: { lane?: string },
+  ): Promise<Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }> {
+    return this.callMainWorker(
+      { type: 'evaluateCombo', input, boss },
+      { lane: options?.lane ?? 'evaluate' },
+    )
   }
 
   evaluateGroupToggleDiff(input: CalculationInput, groupId: string): Promise<ToggleDelta> {

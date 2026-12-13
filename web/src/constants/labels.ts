@@ -253,6 +253,12 @@ export const SLOT_MAIN_STAT_OPTIONS: Record<number, StatKey[]> = {
 }
 
 /**
+ * Dense StatSheet length (`StatKey::COUNT` in `crates/fairy-schema/src/stats.rs`).
+ * Verified against real `fairy-wasm` output in Vitest contract tests.
+ */
+export const DENSE_STAT_SHEET_LENGTH = 186
+
+/**
  * Dense StatSheet indices matching `StatKey::ALL` in `crates/fairy-schema/src/stats.rs`.
  * Verified against real `fairy-wasm` output in Vitest contract tests.
  */

@@ -2,16 +2,19 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { describe, expect, it } from 'vitest'
-import { createDefaultPanelBuild } from '../src/composables/useWorkbench'
+import { describe, expect, it, vi } from 'vitest'
+import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
 import {
   DENSE_STAT_INDEX,
+  DENSE_STAT_SHEET_LENGTH,
   elementDamageBonusStat,
   readDenseStat,
   snapshotDensePanelToNamed,
 } from '../src/constants/labels'
 import { isGzipPayload, type BundleManifest } from '../src/services/bundleCache'
+import { engineClient, type ActiveBundleInfo } from '../src/services/engineClient'
 import {
+  AUTOSAVE_SNAPSHOT_KEY,
   mergeInventory,
   sanitizeLegacyEnkaDiscId,
   sanitizeLegacyInventory,
@@ -217,6 +220,7 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
 
       const preSheet = trace.hits[0].panels.pre_combat.agents[0]
       expect(preSheet).not.toBeNull()
+      expect(preSheet).toHaveLength(DENSE_STAT_SHEET_LENGTH)
       expect(readDenseStat(preSheet, 'pre_combat_hp')).toBeCloseTo(12345, 2)
       expect(readDenseStat(preSheet, 'pre_combat_attack')).toBeCloseTo(3123, 2)
       expect(readDenseStat(preSheet, 'pre_combat_defense')).toBeCloseTo(876, 2)
@@ -497,4 +501,664 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       engine.free()
     }
   })
+
+  it('round-trips and refreshes sanitized workbench snapshots with identical real WASM results across panel & Enka disc modes', async () => {
+    ensureWasmInit()
+    const { manifest, bytes } = loadManifestAndBundle()
+    const engine = FairyEngine.from_bundle_bytes(bytes)
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return storage.size
+      },
+      clear: () => storage.clear(),
+      getItem: (key: string) => storage.get(key) ?? null,
+      key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+      removeItem: (key: string) => {
+        storage.delete(key)
+      },
+      setItem: (key: string, val: string) => {
+        storage.set(key, String(val))
+      },
+    })
+
+    try {
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      const fields = JSON.parse(engine.list_field_presets(null)) as FieldPresetCatalog
+      const activeBundle: ActiveBundleInfo = {
+        summary,
+        catalog,
+        fields,
+        contentSha256: manifest.sha256,
+        sourceKind: 'file',
+        sourceLabel: manifest.file,
+        fromCache: false,
+      }
+
+      vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(activeBundle)
+      vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) =>
+        JSON.parse(engine.evaluate_workbench(JSON.stringify(input), boss)),
+      )
+      vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (request) =>
+        JSON.parse(engine.build_preset_input(JSON.stringify(request))),
+      )
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (id) =>
+        JSON.parse(engine.list_agent_presets(BigInt(id))),
+      )
+      vi.spyOn(engineClient, 'importJson').mockImplementation(async (payload, format) =>
+        JSON.parse(engine.import_json(payload, format)),
+      )
+
+      const store = useWorkbench()
+      await store.bootBundle()
+
+      // 1. Import an Enka showcase (with raw UID & nickname) -> disc mode on slot 1 + panel mode on slot 2
+      const syntheticUid = '1009876543'
+      const showcase = {
+        uid: syntheticUid,
+        PlayerInfo: {
+          Nickname: 'ShouldNeverAppear',
+          ShowcaseDetail: {
+            AvatarList: [
+              {
+                Id: 1091,
+                Level: 60,
+                PromotionLevel: 6,
+                CoreSkillEnhancement: 6,
+                SkillLevelList: [
+                  { Index: 0, Level: 12 },
+                  { Index: 1, Level: 12 },
+                  { Index: 2, Level: 12 },
+                  { Index: 3, Level: 12 },
+                  { Index: 6, Level: 12 },
+                ],
+                EquippedList: [
+                  {
+                    Slot: 1,
+                    Equipment: {
+                      Uid: '9988771',
+                      SetId: 32700,
+                      Rarity: 4,
+                      Level: 15,
+                      MainPropertyList: [{ PropertyId: 11103, PropertyValue: 550 }],
+                      RandomPropertyList: [],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }
+      const imported = await store.runImportJson(JSON.stringify(showcase), 'enka', 'replace-inventory')
+      expect(imported.agents).toHaveLength(1)
+      expect(store.inventoryDiscs.value).toHaveLength(1)
+
+      await store.applyImportedAgentToSlot('first', imported.agents[0])
+      await store.selectAgentForSlot('second', 1011)
+      if (store.calcInput.value!.team.second?.build.mode === 'panel') {
+        ;(store.calcInput.value!.team.second.build.input.stats as Record<string, number>).pre_combat_attack = 2650
+      }
+
+      // Customize combo + custom enemy + buff toggle override
+      await store.setComboMode('custom')
+      store.calcInput.value!.combo.hits[0].repetitions = 2
+      store.calcInput.value!.combo.hits[0].target_stunned = true
+      store.enemyUiMode.value = 'custom'
+      store.customEnemy.value = { ...createDefaultCustomEnemy(), defense: 1120, stunned_multiplier: 1.8 }
+      store.calcInput.value!.field = null
+      store.calcInput.value!.enemy = { mode: 'custom', input: { ...store.customEnemy.value } }
+      await store.runEvaluateNow()
+
+      const availableGroup = store.trace.value!.buff_groups.find((g) =>
+        g.entries.some((e) => e.availability.kind === 'available'),
+      )
+      expect(availableGroup).toBeDefined()
+      store.calcInput.value!.buffs.groups[availableGroup!.id] = false
+      await store.runEvaluateNow()
+
+      const expectedTotals = { ...store.trace.value!.totals }
+      expect(expectedTotals.damage).toBeGreaterThan(0)
+
+      // Export & verify zero sensitive data leakage
+      const snapshotJson = store.buildSanitizedSnapshotJson()!
+      expect(snapshotJson).not.toContain(syntheticUid)
+      expect(snapshotJson).not.toContain('ShouldNeverAppear')
+      expect(snapshotJson).not.toContain('PlayerInfo')
+      expect(snapshotJson).not.toContain('enka:')
+      expect(snapshotJson).not.toContain('inventory')
+
+      const rawAutosave = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+      expect(rawAutosave).toBeDefined()
+      expect(rawAutosave).not.toContain(syntheticUid)
+      expect(rawAutosave).not.toContain('ShouldNeverAppear')
+      expect(rawAutosave).not.toContain('enka:')
+
+      // Mutate current build & verify damage changes, then import snapshot back -> exact same WASM totals
+      store.calcInput.value!.combo.hits[0].repetitions = 5
+      await store.runEvaluateNow()
+      expect(store.trace.value!.totals.damage).not.toBeCloseTo(expectedTotals.damage, 2)
+
+      await store.importBuildSnapshotJson(snapshotJson)
+      expect(store.trace.value!.totals).toEqual(expectedTotals)
+      expect(store.calcInput.value!.team.first.build.mode).toBe('disc')
+      expect(store.calcInput.value!.team.second?.build.mode).toBe('panel')
+      expect(store.enemyUiMode.value).toBe('custom')
+      expect(store.customEnemy.value.defense).toBe(1120)
+
+      // Simulate page refresh -> autosave restores exact same WASM totals
+      const refreshed = useWorkbench()
+      await refreshed.bootBundle()
+      expect(refreshed.trace.value!.totals).toEqual(expectedTotals)
+      expect(refreshed.calcInput.value!.team.first.build.mode).toBe('disc')
+      expect(refreshed.calcInput.value!.team.second?.build.mode).toBe('panel')
+      expect(refreshed.comboMode.value).toBe('custom')
+      expect(refreshed.calcInput.value!.buffs.groups[availableGroup!.id]).toBe(false)
+
+      // Tamper with an unknown buff group -> real WASM evaluation rejects without clobbering valid state
+      const tampered = JSON.parse(snapshotJson)
+      tampered.input.buffs.groups['first/nonexistent.group'] = true
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(tampered))).rejects.toThrow('不支持的增益组')
+      expect(refreshed.trace.value!.totals).toEqual(expectedTotals)
+      expect(refreshed.evalError.value).toBeNull()
+
+      // Finding 5 (real WASM): policy.discs accepted by WASM must be stripped from export & autosave
+      ;(refreshed.calcInput.value! as unknown as { policy: Record<string, unknown> }).policy = {
+        penetration_cap: 0.95,
+        discs: [{ id: 'enka:1009876543:999', slot: 1 }],
+      }
+      await refreshed.runEvaluateNow()
+      expect(refreshed.buildSanitizedSnapshotJson()!).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+
+      // Finding 5/7/8 (real WASM): contract-driven dynamic key, state_tag, parameter, inactive rotation & stage checks
+      expect(catalog.hit_state_tags).toContain('target.shocked')
+      const baseSnapObj = JSON.parse(snapshotJson)
+
+      const withBadSkillKey = structuredClone(baseSnapObj)
+      withBadSkillKey.input.team.first.training.skill_levels['uid:1009876543'] = 1
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withBadSkillKey))).rejects.toThrow('不支持的技能组键')
+
+      const withLegacyEnkaTag = structuredClone(baseSnapObj)
+      withLegacyEnkaTag.input.combo.hits[0].context = { state_tags: ['legacy_enka:1009876543:12'] }
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withLegacyEnkaTag))).rejects.toThrow('状态标签格式无效')
+
+      const withUnknownSnakeTag = structuredClone(baseSnapObj)
+      withUnknownSnakeTag.input.combo.hits[0].context = { state_tags: ['uid_1009876543'] }
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withUnknownSnakeTag))).rejects.toThrow('不支持的状态标签')
+
+      const withValidRuleTag = structuredClone(baseSnapObj)
+      withValidRuleTag.input.combo.hits[0].context = { state_tags: ['target.shocked'] }
+      await refreshed.importBuildSnapshotJson(JSON.stringify(withValidRuleTag))
+      expect(refreshed.calcInput.value!.combo.hits[0].context?.state_tags).toEqual(['target.shocked'])
+
+      const firstAvailableEntry = availableGroup!.entries.find((e) => e.availability.kind === 'available')
+      if (firstAvailableEntry) {
+        const withUnknownParam = structuredClone(baseSnapObj)
+        withUnknownParam.input.buffs.entries[firstAvailableEntry.id] = { parameters: { uid_leak: 1 } }
+        await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withUnknownParam))).rejects.toThrow('不支持的增益参数')
+      }
+
+      const withMissingCustomRot = structuredClone(baseSnapObj)
+      withMissingCustomRot.workbench.combo_mode = 'custom'
+      withMissingCustomRot.workbench.selected_rotation_id = 'missing'
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withMissingCustomRot))).rejects.toThrow('不适用于当前 1 号位代理人')
+
+      const withEmptyStageInCustom = structuredClone(baseSnapObj)
+      withEmptyStageInCustom.workbench.enemy_ui_mode = 'custom'
+      withEmptyStageInCustom.workbench.selected_field_id = fields.presets[0].id
+      withEmptyStageInCustom.workbench.selected_stage_id = ''
+      withEmptyStageInCustom.workbench.selected_field_buff_ids = []
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withEmptyStageInCustom))).rejects.toThrow('关卡阶段')
+
+      // Finding 5 (round 3a, real WASM): legacy CalculationInput with unknown buff parameter uid must be rejected,
+      // while valid legacy CalculationInput imports and re-exports cleanly as a valid v1 snapshot.
+      if (firstAvailableEntry) {
+        const legacyWithUidParam = structuredClone(baseSnapObj.input)
+        legacyWithUidParam.buffs.entries[firstAvailableEntry.id] = { parameters: { uid: 1009876543 } }
+        await expect(refreshed.importBuildSnapshotJson(JSON.stringify(legacyWithUidParam))).rejects.toThrow('不支持的增益参数')
+
+        const validLegacy = structuredClone(baseSnapObj.input)
+        validLegacy.buffs.entries[firstAvailableEntry.id] = { enabled: true }
+        const importedValidLegacy = await refreshed.importBuildSnapshotJson(JSON.stringify(validLegacy))
+        expect(importedValidLegacy.legacy).toBe(true)
+        const reexportedFromLegacy = refreshed.buildSanitizedSnapshotJson()!
+        await expect(refreshed.importBuildSnapshotJson(reexportedFromLegacy)).resolves.toMatchObject({ legacy: false })
+      }
+
+      // Finding 5 (round 3b, real WASM): agent 1641 charred-anomaly custom_skills[0].name tampered with uid must never leak
+      // while normal round-trip preserves exact WASM totals across both v1 snapshot and legacy CalculationInput.
+      const fioniPreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({
+            first: createDefaultPanelBuild(1641, catalog.agents.find((a) => a.id === 1641)),
+            rotation: 'charred-anomaly',
+            enemy: 'boss-70',
+          }),
+        ),
+      ) as PresetOutput
+      expect(fioniPreset.input.custom_skills.length).toBeGreaterThan(0)
+      const directFioniEval = JSON.parse(
+        engine.evaluate_combo(JSON.stringify(fioniPreset.input)),
+      ) as TracePath
+      const fioniSnap = {
+        ...baseSnapObj,
+        input: structuredClone(fioniPreset.input),
+        workbench: {
+          ...baseSnapObj.workbench,
+          combo_mode: 'preset' as const,
+          selected_rotation_id: 'charred-anomaly',
+          enemy_ui_mode: 'boss' as const,
+          selected_boss_key: 'boss-70',
+          selected_field_id: '',
+          selected_stage_id: '',
+          selected_field_buff_ids: [],
+        },
+      }
+      fioniSnap.input.field = null
+      ;(fioniSnap.input.custom_skills[0] as Record<string, unknown>).name = 'uid:1009876543'
+      await refreshed.importBuildSnapshotJson(JSON.stringify(fioniSnap))
+      expect(refreshed.trace.value!.totals).toEqual(directFioniEval.totals)
+      const exportedFioni = refreshed.buildSanitizedSnapshotJson()!
+      expect(exportedFioni).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+      // Legacy CalculationInput with tampered custom_skills[0].name also never leaks UID
+      const legacyFioni = structuredClone(fioniSnap.input)
+      await refreshed.importBuildSnapshotJson(JSON.stringify(legacyFioni))
+      expect(refreshed.trace.value!.totals).toEqual(directFioniEval.totals)
+      expect(refreshed.buildSanitizedSnapshotJson()!).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+
+      // Finding 9 (round 3, real WASM): missing selectable field buff override key must be rejected when default_enabled != UI selection
+      const daField = fields.presets.find((f) => f.mode === 'deadly_assault')!
+      const daStage = daField.stages[0]
+      const daSelectable = daStage.buff_groups.find((b) => b.selectable && !b.default_enabled)!
+      const daPreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({
+            first: createDefaultPanelBuild(1091, catalog.agents.find((a) => a.id === 1091)),
+            rotation: 'frost-burst',
+            field: { mode: 'preset', input: { id: daField.id, overrides: { stage: daStage.id } } },
+            field_buffs: [daSelectable.short_id],
+            enemy: daStage.default_enemy ? 'stage' : 'boss-70',
+          }),
+        ),
+      ) as PresetOutput
+      const validDaSnap = {
+        ...baseSnapObj,
+        input: structuredClone(daPreset.input),
+        workbench: {
+          ...baseSnapObj.workbench,
+          combo_mode: 'preset' as const,
+          selected_rotation_id: 'frost-burst',
+          enemy_ui_mode: 'field' as const,
+          selected_field_id: daField.id,
+          selected_stage_id: daStage.id,
+          selected_field_buff_ids: [daSelectable.short_id],
+        },
+      }
+      // Normal path: explicit override succeeds and round-trips
+      await refreshed.importBuildSnapshotJson(JSON.stringify(validDaSnap))
+      const daDamageWithBuff = refreshed.trace.value!.totals.damage
+      expect(daDamageWithBuff).toBeGreaterThan(0)
+      // Counterexample: delete the selected buff's override key while keeping UI selected -> rejected, state preserved
+      const missingOverrideSnap = structuredClone(validDaSnap)
+      delete missingOverrideSnap.input.buffs.groups[daSelectable.group_id]
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(missingOverrideSnap))).rejects.toThrow('开关状态与增益覆盖不一致')
+      expect(refreshed.trace.value!.totals.damage).toBe(daDamageWithBuff)
+
+      // Restore refreshed to Miyabi custom build before Finding 4 test
+      await refreshed.importBuildSnapshotJson(snapshotJson)
+
+      // Finding 4 (real WASM): editing level while switching Miyabi -> Nicole in custom mode still cleans up Miyabi skills
+      let resolveNicole!: (val: AgentPresetCatalog) => void
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementationOnce(
+        () => new Promise((resolve) => { resolveNicole = resolve }),
+      )
+      const switchToNicole = refreshed.selectAgentForSlot('first', 1031)
+      refreshed.updateAgentLevel('first', 50)
+      resolveNicole(JSON.parse(engine.list_agent_presets(BigInt(1031))) as AgentPresetCatalog)
+      await switchToNicole
+      await refreshed.runEvaluateNow()
+      expect(refreshed.evalError.value).toBeNull()
+      expect(refreshed.calcInput.value!.team.first.agent).toBe(1031)
+      expect(refreshed.calcInput.value!.team.first.training.level).toBe(50)
+      expect(refreshed.trace.value!.totals.damage).toBeGreaterThan(0)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      engine.free()
+    }
+  })
+
+  it('cleans up orphaned custom_skills on teammate removal/swap in custom mode while preserving valid skills and strict ownership import check', async () => {
+    ensureWasmInit()
+    const { manifest, bytes } = loadManifestAndBundle()
+    const engine = FairyEngine.from_bundle_bytes(bytes)
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return storage.size
+      },
+      clear: () => storage.clear(),
+      getItem: (k: string) => storage.get(k) ?? null,
+      key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+      removeItem: (k: string) => {
+        storage.delete(k)
+      },
+      setItem: (k: string, v: string) => {
+        storage.set(k, String(v))
+      },
+    } as Storage)
+
+    try {
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      const fields = JSON.parse(engine.list_field_presets(null)) as FieldPresetCatalog
+      const activeBundle: ActiveBundleInfo = {
+        summary,
+        catalog,
+        fields,
+        contentSha256: manifest.sha256,
+        sourceKind: 'same-origin',
+        sourceLabel: manifest.file,
+        fromCache: false,
+      }
+
+      vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(activeBundle)
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (agentId) =>
+        JSON.parse(engine.list_agent_presets(BigInt(agentId))) as AgentPresetCatalog,
+      )
+      vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (req) =>
+        JSON.parse(engine.build_preset_input(JSON.stringify(req))) as PresetOutput,
+      )
+      vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) => {
+        const resolved = structuredClone(input)
+        if (boss) {
+          resolved.enemy = { mode: 'preset', input: { id: boss, overrides: {} } }
+        }
+        const raw = JSON.parse(engine.evaluate_combo(JSON.stringify(resolved))) as TracePath
+        const validGroupIds = new Set(raw.buff_groups.map((g) => g.id))
+        const validEntryIds = new Set(raw.buff_groups.flatMap((g) => g.entries.map((e) => e.id)))
+        return {
+          enemy: resolved.enemy,
+          buffs: {
+            groups: Object.fromEntries(
+              Object.entries(resolved.buffs.groups).filter(([k]) => validGroupIds.has(k)),
+            ),
+            entries: Object.fromEntries(
+              Object.entries(resolved.buffs.entries).filter(([k]) => validEntryIds.has(k)),
+            ),
+            custom_buffs: [],
+          },
+          trace: raw,
+        }
+      })
+
+      const store = useWorkbench()
+      await store.bootBundle()
+      await store.selectAgentForSlot('first', 1641)
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      await store.runEvaluateNow()
+
+      const damageWithVelina = store.trace.value!.totals.damage
+      expect(damageWithVelina).toBeGreaterThan(0)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(true)
+
+      // Finding 10: remove teammate 2 (Velina 1561) in custom mode -> orphaned custom skill must be cleaned up
+      await store.removeTeammate('second')
+      await store.runEvaluateNow()
+
+      const damageAfterRemove = store.trace.value!.totals.damage
+      expect(store.evalError.value).toBeNull()
+      expect(damageAfterRemove).toBeGreaterThan(0)
+      expect(damageAfterRemove).toBeLessThan(damageWithVelina)
+      expect(store.calcInput.value!.team.second).toBeNull()
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1641),
+      ).toBe(true)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(false)
+
+      // Export, autosave, and refresh restore must all succeed with identical results
+      const exportedAfterRemove = store.buildSanitizedSnapshotJson()!
+      expect(exportedAfterRemove).toBeTruthy()
+      const autosavedRaw = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+      expect(autosavedRaw).toBeTruthy()
+      expect(JSON.parse(autosavedRaw).input.team.second).toBeNull()
+
+      const refreshed = useWorkbench()
+      await refreshed.bootBundle()
+      expect(refreshed.snapshotError.value).toBeNull()
+      expect(refreshed.calcInput.value!.team.second).toBeNull()
+      expect(refreshed.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+      // Swapping slot 2 from Velina (1561) to Nicole (1031) in custom mode also cleans up 1561 custom skill
+      await store.setComboMode('preset')
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      await store.selectAgentForSlot('second', 1031)
+      await store.runEvaluateNow()
+      expect(store.evalError.value).toBeNull()
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1641),
+      ).toBe(true)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(false)
+      const exportedAfterSwap = store.buildSanitizedSnapshotJson()!
+      expect(exportedAfterSwap).toBeTruthy()
+      const refreshedSwap = useWorkbench()
+      await refreshedSwap.bootBundle()
+      expect(refreshedSwap.snapshotError.value).toBeNull()
+      expect(refreshedSwap.calcInput.value!.team.second?.agent).toBe(1031)
+      expect(refreshedSwap.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+      // Finding 12 (real WASM): unrelated slot edit must preserve unreferenced custom_skills of in-team agents
+      await store.setComboMode('preset')
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      const fioniCustomSkill = store.calcInput.value!.custom_skills.find(
+        (s) => (s as { owner: number }).owner === 1641,
+      ) as { id: number; owner: number } | undefined
+      expect(fioniCustomSkill?.id).toBe(30016410)
+      const hitIdxToRemove = store.calcInput.value!.combo.hits.findIndex(
+        (h) => h.skill === 30016410,
+      )
+      expect(hitIdxToRemove).toBeGreaterThanOrEqual(0)
+      store.removeCustomHit(hitIdxToRemove)
+      await store.runEvaluateNow()
+      const exportedUnref = store.buildSanitizedSnapshotJson()!
+      await store.importBuildSnapshotJson(exportedUnref)
+      expect(
+        store.calcInput.value!.custom_skills.map((s) => (s as { id: number }).id),
+      ).toEqual([30016410, 30015610])
+
+      // Add Nicole (1031) into empty slot 3 -> Fioni (1641) is still in team so 30016410 must be preserved
+      await store.selectAgentForSlot('third', 1031)
+      await store.runEvaluateNow()
+      expect(store.evalError.value).toBeNull()
+      const exportedAfterSlot3 = store.buildSanitizedSnapshotJson()!
+      const parsedAfterSlot3 = JSON.parse(exportedAfterSlot3)
+      expect(
+        parsedAfterSlot3.input.custom_skills.map((s: { id: number }) => s.id),
+      ).toEqual([30016410, 30015610])
+
+      const refreshedSlot3 = useWorkbench()
+      await refreshedSlot3.bootBundle()
+      expect(refreshedSlot3.snapshotError.value).toBeNull()
+      expect(
+        refreshedSlot3.calcInput.value!.custom_skills.map((s) => (s as { id: number }).id),
+      ).toEqual([30016410, 30015610])
+      expect(refreshedSlot3.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+      // Strict import ownership validation must remain intact
+      const tamperedOrphan = JSON.parse(exportedAfterRemove)
+      tamperedOrphan.input.custom_skills.push({
+        id: 30015610,
+        owner: 1561,
+        name: '维琳娜·乱流',
+        damage_type: 'turbulence',
+        element: 'fire',
+        tags: [],
+        training_group: null,
+        required_anomaly_element: null,
+        segments: [{ multiplier: 1 }],
+      })
+      await expect(store.importBuildSnapshotJson(JSON.stringify(tamperedOrphan))).rejects.toThrow(
+        '不在当前队伍中',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      engine.free()
+    }
+  })
+
+  const bundle33Path = resolve(localBundleDir, 'bundle-3.3.json.gz')
+  it.skipIf(!existsSync(bundle33Path))(
+    'normalizes inactive 3.4-only boss selection when switching to 3.3 bundle while keeping strict import validation',
+    async () => {
+      ensureWasmInit()
+      const { manifest: manifest34, bytes: bytes34 } = loadManifestAndBundle()
+      const bytes33 = new Uint8Array(gunzipSync(readFileSync(bundle33Path)))
+      const sha33 = createHash('sha256').update(bytes33).digest('hex')
+
+      const engine34 = FairyEngine.from_bundle_bytes(bytes34)
+      const engine33 = FairyEngine.from_bundle_bytes(bytes33)
+      const storage = new Map<string, string>()
+      vi.stubGlobal('localStorage', {
+        get length() {
+          return storage.size
+        },
+        clear: () => storage.clear(),
+        getItem: (k: string) => storage.get(k) ?? null,
+        key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+        removeItem: (k: string) => {
+          storage.delete(k)
+        },
+        setItem: (k: string, v: string) => {
+          storage.set(k, String(v))
+        },
+      } as Storage)
+
+      try {
+        const makeActiveBundle = (
+          eng: FairyEngine,
+          sha: string,
+          label: string,
+        ): ActiveBundleInfo => ({
+          summary: JSON.parse(eng.summary_json()) as BundleSummary,
+          catalog: JSON.parse(eng.catalog_index_json()) as CatalogIndex,
+          fields: JSON.parse(eng.list_field_presets(null)) as FieldPresetCatalog,
+          contentSha256: sha,
+          sourceKind: 'same-origin',
+          sourceLabel: label,
+          fromCache: false,
+        })
+
+        const bundle34 = makeActiveBundle(engine34, manifest34.sha256, manifest34.file)
+        const bundle33 = makeActiveBundle(engine33, sha33, 'bundle-3.3.json.gz')
+
+        const bossIds33 = new Set(
+          bundle33.catalog.boss_presets.flatMap((p) => p.encounters.map((e) => e.enemy_preset_id)),
+        )
+        const exclusive34BossId = bundle34.catalog.boss_presets
+          .flatMap((p) => p.encounters.map((e) => e.enemy_preset_id))
+          .find((id) => !bossIds33.has(id))
+        expect(exclusive34BossId).toBeTruthy()
+
+        let currentEngine: FairyEngine = engine34
+        let currentBundle: ActiveBundleInfo = bundle34
+
+        vi.spyOn(engineClient, 'autoLoadBundle').mockImplementation(async () => currentBundle)
+        vi.spyOn(engineClient, 'getActiveBundleInfo').mockImplementation(() => currentBundle)
+        vi.spyOn(engineClient, 'loadFromFile').mockImplementation(async () => {
+          currentEngine = engine33
+          currentBundle = bundle33
+          return bundle33
+        })
+        vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (agentId) =>
+          JSON.parse(currentEngine.list_agent_presets(BigInt(agentId))) as AgentPresetCatalog,
+        )
+        vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (req) =>
+          JSON.parse(currentEngine.build_preset_input(JSON.stringify(req))) as PresetOutput,
+        )
+        vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) => {
+          const resolved = structuredClone(input)
+          if (boss) {
+            resolved.enemy = { mode: 'preset', input: { id: boss, overrides: {} } }
+          }
+          const raw = JSON.parse(currentEngine.evaluate_combo(JSON.stringify(resolved))) as TracePath
+          const validGroupIds = new Set(raw.buff_groups.map((g) => g.id))
+          const validEntryIds = new Set(raw.buff_groups.flatMap((g) => g.entries.map((e) => e.id)))
+          return {
+            enemy: resolved.enemy,
+            buffs: {
+              groups: Object.fromEntries(
+                Object.entries(resolved.buffs.groups).filter(([k]) => validGroupIds.has(k)),
+              ),
+              entries: Object.fromEntries(
+                Object.entries(resolved.buffs.entries).filter(([k]) => validEntryIds.has(k)),
+              ),
+              custom_buffs: [],
+            },
+            trace: raw,
+          }
+        })
+
+        // Step 1: Boot 3.4 and select 3.4-only boss
+        const store = useWorkbench()
+        await store.bootBundle()
+        store.enemyUiMode.value = 'boss'
+        store.selectedBossKey.value = exclusive34BossId!
+        store.applyFieldAndEnemyToInput()
+        await store.runEvaluateNow()
+        expect(store.selectedBossKey.value).toBe(exclusive34BossId)
+
+        // Step 2: Load 3.3 bundle and edit first agent level to 55
+        await store.loadBundleFromFile({ name: 'bundle-3.3.json.gz' } as File)
+        expect(store.bundleInfo.value?.summary.game_version).toBe('3.3')
+        expect(store.enemyUiMode.value).toBe('field')
+        store.updateAgentLevel('first', 55)
+        await store.runEvaluateNow()
+        expect(store.evalError.value).toBeNull()
+        expect(store.selectedBossKey.value).toBe('boss-70')
+
+        // Export, autosave, and refresh restore on 3.3 must all succeed with identical results
+        const exported33 = store.buildSanitizedSnapshotJson()!
+        expect(exported33).toBeTruthy()
+        const autosaved33 = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+        expect(autosaved33).toBeTruthy()
+        expect(JSON.parse(autosaved33).bundle.game_version).toBe('3.3')
+        expect(JSON.parse(autosaved33).input.team.first.training.level).toBe(55)
+
+        const refreshed33 = useWorkbench()
+        await refreshed33.bootBundle()
+        expect(refreshed33.snapshotError.value).toBeNull()
+        expect(refreshed33.calcInput.value!.team.first.training.level).toBe(55)
+        expect(refreshed33.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+        // Strict import validation must still reject a 3.3 snapshot tampered with the 3.4-only boss
+        const tamperedBoss = JSON.parse(exported33)
+        tamperedBoss.workbench.selected_boss_key = exclusive34BossId
+        await expect(
+          refreshed33.importBuildSnapshotJson(JSON.stringify(tamperedBoss)),
+        ).rejects.toThrow('不在当前运行包中')
+      } finally {
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+        engine34.free()
+        engine33.free()
+      }
+    },
+  )
 })

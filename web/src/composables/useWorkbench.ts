@@ -13,15 +13,24 @@ import {
   type ActiveBundleInfo,
 } from '../services/engineClient'
 import {
+  createWorkbenchSnapshot,
+  isBossKeyValidForBundle,
+  parseWorkbenchSnapshot,
+  serializeWorkbenchSnapshot,
+  type ParsedWorkbenchSnapshot,
+  type WorkbenchBuildSnapshot,
+} from '../services/buildSnapshot'
+import {
   clearSanitizedUserData,
+  loadAutosavedWorkbenchSnapshotRaw,
   loadSanitizedAgents,
   loadSanitizedInventory,
   loadThemePreference,
   mergeInventory,
+  saveAutosavedWorkbenchSnapshot,
   saveSanitizedAgents,
   saveSanitizedInventory,
   saveThemePreference,
-  serializeSanitizedCalculationInput,
   type ThemeMode,
 } from '../services/localStorageState'
 import type {
@@ -29,6 +38,7 @@ import type {
   AgentPresetCatalog,
   AgentSlot,
   AnalysisReport,
+  BuffControlOverride,
   CalculationInput,
   CatalogAgent,
   ComboEntry,
@@ -239,13 +249,19 @@ export function useWorkbench() {
   // Modals / toast feedback
   const importModalOpen = ref(false)
   const statusNotice = ref<string | null>(null)
+  const snapshotError = ref<string | null>(null)
 
   let evaluateDebounceTimer: ReturnType<typeof setTimeout> | null = null
   let noticeTimer: ReturnType<typeof setTimeout> | null = null
   let evalSeq = 0
   let presetSeq = 0
   let analysisSeq = 0
+  let bootSeq = 0
+  let bundleEpoch = 0
+  let snapshotEpoch = 0
+  let snapshotImportSeq = 0
   let inventoryRevision = 0
+  let autosaveSuspended = false
   const evaluatedRevision = ref(-1)
   const hasCurrentResult = computed(() => evaluatedRevision.value === inputRevision.value)
 
@@ -353,7 +369,6 @@ export function useWorkbench() {
     if (comboMode.value === 'preset') return
     const { combo } = calcInput.value
     if (slot === 'first') {
-      calcInput.value.custom_skills = []
       combo.hits = combo.hits.filter((hit) => hit.attribution.owner !== slot)
       const first = defaultHit('first')
       if (first) combo.hits.unshift(first)
@@ -380,6 +395,19 @@ export function useWorkbench() {
           delete hit.context
         }
       }
+    }
+
+    // Prune orphaned custom_skills whose owner agent is no longer in the team,
+    // preserving valid custom_skills owned by remaining team members even if unreferenced.
+    if (calcInput.value.custom_skills.length > 0) {
+      const occupiedAgentIds = new Set<number>([calcInput.value.team.first.agent])
+      if (calcInput.value.team.second) occupiedAgentIds.add(calcInput.value.team.second.agent)
+      if (calcInput.value.team.third) occupiedAgentIds.add(calcInput.value.team.third.agent)
+      calcInput.value.custom_skills = calcInput.value.custom_skills.filter((skill) => {
+        if (!skill || typeof skill !== 'object') return false
+        const rec = skill as { owner?: unknown }
+        return typeof rec.owner === 'number' && occupiedAgentIds.has(rec.owner)
+      })
     }
   }
 
@@ -443,6 +471,7 @@ export function useWorkbench() {
       if (activeTab.value === 'analysis') {
         void runAnalysis()
       }
+      persistAutosaveIfReady()
     } catch (err) {
       if (err instanceof StaleRequestError) return
       if (seq !== evalSeq || rev !== inputRevision.value) return
@@ -458,6 +487,7 @@ export function useWorkbench() {
     bumpRevision()
     if (evaluateDebounceTimer) clearTimeout(evaluateDebounceTimer)
     evaluateDebounceTimer = setTimeout(() => {
+      evaluateDebounceTimer = null
       void runEvaluateNow()
     }, delayMs)
   }
@@ -561,21 +591,266 @@ export function useWorkbench() {
     }
   }
 
-  async function initializeWorkbenchAfterBundle(info: ActiveBundleInfo) {
+  function buildCurrentWorkbenchSnapshot(): WorkbenchBuildSnapshot | null {
+    if (!bundleInfo.value || !calcInput.value || calcInput.value.combo.hits.length === 0) {
+      return null
+    }
+    return createWorkbenchSnapshot({
+      bundleInfo: bundleInfo.value,
+      input: calcInput.value,
+      workbench: {
+        combo_mode: comboMode.value,
+        selected_rotation_id: selectedRotationId.value,
+        enemy_ui_mode: enemyUiMode.value,
+        selected_field_id: selectedFieldId.value,
+        selected_stage_id: selectedStageId.value,
+        selected_field_buff_ids: [...selectedFieldBuffIds.value],
+        selected_boss_key: selectedBossKey.value,
+        custom_enemy: cloneJson(customEnemy.value),
+        sample_panel_slots: {
+          first: samplePanelSlots.first,
+          second: samplePanelSlots.second,
+          third: samplePanelSlots.third,
+        },
+      },
+    })
+  }
+
+  function persistAutosaveIfReady() {
+    if (autosaveSuspended || bundleStatus.value !== 'ready' || !hasCurrentResult.value) return
+    try {
+      const snapshot = buildCurrentWorkbenchSnapshot()
+      if (!snapshot) return
+      saveAutosavedWorkbenchSnapshot(snapshot)
+    } catch {
+      // Never let autosave errors disrupt live evaluation results.
+    }
+  }
+
+  function verifyEvaluatedBuffOverrides(
+    candidate: CalculationInput,
+    resultBuffs: BuffControlOverride,
+    resultTrace: TracePath,
+    strict: boolean,
+  ) {
+    const traceEntryById = new Map(
+      resultTrace.buff_groups.flatMap((group) =>
+        group.entries.map((entry) => [entry.id, entry] as const),
+      ),
+    )
+
+    if (strict) {
+      for (const groupId of Object.keys(candidate.buffs.groups)) {
+        if (!Object.prototype.hasOwnProperty.call(resultBuffs.groups, groupId)) {
+          throw new Error(`构筑快照包含当前构筑或运行包不支持的增益组：${groupId}`)
+        }
+      }
+      for (const entryId of Object.keys(candidate.buffs.entries)) {
+        if (!Object.prototype.hasOwnProperty.call(resultBuffs.entries, entryId)) {
+          throw new Error(`构筑快照包含当前构筑或运行包不支持的增益条目：${entryId}`)
+        }
+      }
+    }
+
+    // Enforce buff parameter key contracts for BOTH v1 snapshots and legacy CalculationInput
+    // so arbitrary parameter keys (such as uid) can never slip into autosave or re-export.
+    for (const [entryId, override] of Object.entries(resultBuffs.entries)) {
+      if (!override.parameters || traceEntryById.size === 0) continue
+      const traceEntry = traceEntryById.get(entryId)
+      for (const paramKey of Object.keys(override.parameters)) {
+        if (
+          !traceEntry ||
+          !Object.prototype.hasOwnProperty.call(traceEntry.defaults.parameters, paramKey)
+        ) {
+          throw new Error(`构筑快照包含不支持的增益参数：${entryId}.${paramKey}`)
+        }
+      }
+    }
+  }
+
+  async function validatePresetRotationForSnapshot(
+    parsed: ParsedWorkbenchSnapshot,
+  ): Promise<AgentPresetCatalog | null> {
+    const { selected_rotation_id } = parsed.snapshot.workbench
+    if (selected_rotation_id === 'auto') {
+      return null
+    }
+    const firstAgentId = parsed.snapshot.input.team.first.agent
+    const presets =
+      agentPresetMap[firstAgentId] ?? (await engineClient.listAgentPresets(firstAgentId))
+    if (!presets.rotations.some((rot) => rot.id === selected_rotation_id)) {
+      throw new Error(
+        `构筑快照中的预设排轴 "${selected_rotation_id}" 不适用于当前 1 号位代理人`,
+      )
+    }
+    return presets
+  }
+
+  async function applyVerifiedSnapshot(
+    parsed: ParsedWorkbenchSnapshot,
+    result: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath },
+    options: { persistAutosave: boolean; preloadedFirstPresets?: AgentPresetCatalog | null },
+  ) {
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
     ++presetSeq
-    bumpRevision()
+    ++analysisSeq
+    ++snapshotEpoch
+    const rev = bumpRevision()
+
+    const committedInput = cloneJson(parsed.snapshot.input)
+    committedInput.enemy = cloneJson(result.enemy)
+    committedInput.buffs = cloneJson(result.buffs)
+    normalizePanelInputsInPlace(committedInput)
+
+    const wb = parsed.snapshot.workbench
+    comboMode.value = wb.combo_mode
+    selectedRotationId.value = wb.selected_rotation_id || 'auto'
+    selectedRotationMeta.value = null
+    selectedTeamPresetId.value = 'none'
+    enemyUiMode.value = wb.enemy_ui_mode
+    selectedFieldId.value = wb.selected_field_id
+    selectedStageId.value = wb.selected_stage_id
+    selectedFieldBuffIds.value = [...wb.selected_field_buff_ids]
+    selectedBossKey.value = wb.selected_boss_key || 'boss-70'
+    customEnemy.value =
+      wb.enemy_ui_mode === 'custom' && committedInput.enemy.mode === 'custom'
+        ? cloneJson(committedInput.enemy.input)
+        : cloneJson(wb.custom_enemy)
+
+    samplePanelSlots.first = Boolean(wb.sample_panel_slots?.first)
+    samplePanelSlots.second = Boolean(wb.sample_panel_slots?.second)
+    samplePanelSlots.third = Boolean(wb.sample_panel_slots?.third)
+
+    slotBuildDrafts.clear()
+    saveDraftForSlot('first', committedInput.team.first)
+    if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
+    if (committedInput.team.third) saveDraftForSlot('third', committedInput.team.third)
+
+    calcInput.value = committedInput
+    trace.value = result.trace
+    evalError.value = null
+    evaluating.value = false
+    evaluatedRevision.value = rev
+    snapshotError.value = null
+
+    if (!getSlotBuild(activeSlot.value)) activeSlot.value = 'first'
+    if (!getSlotBuild(analysisSlot.value)) analysisSlot.value = 'first'
+    if (!getSlotBuild(optSlot.value)) optSlot.value = 'first'
+
+    if (options.persistAutosave) {
+      persistAutosaveIfReady()
+    }
+
+    const epochAtCommit = bundleEpoch
+    if (options.preloadedFirstPresets) {
+      agentPresetMap[committedInput.team.first.agent] = options.preloadedFirstPresets
+    }
+    await Promise.all([
+      ensureAgentPresets(committedInput.team.first.agent),
+      committedInput.team.second ? ensureAgentPresets(committedInput.team.second.agent) : null,
+      committedInput.team.third ? ensureAgentPresets(committedInput.team.third.agent) : null,
+    ])
+    if (epochAtCommit !== bundleEpoch || rev !== inputRevision.value) return
+
+    if (comboMode.value === 'preset') {
+      const matched = agentPresetMap[committedInput.team.first.agent]?.rotations.find(
+        (rot) => rot.id === selectedRotationId.value,
+      )
+      selectedRotationMeta.value = matched
+        ? { id: matched.id, name: matched.name, description: matched.description }
+        : null
+    }
+
+    if (activeTab.value === 'analysis') {
+      void runAnalysis()
+    }
+  }
+
+  async function initializeWorkbenchAfterBundle(info: ActiveBundleInfo, expectedBootSeq: number) {
+    autosaveSuspended = true
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
+    ++presetSeq
+    ++analysisSeq
+    ++snapshotEpoch
+    ++snapshotImportSeq
+    const initRev = bumpRevision()
     trace.value = null
+    evalError.value = null
+    snapshotError.value = null
     invalidateOptimization()
     for (const key of Object.keys(agentPresetMap)) delete agentPresetMap[Number(key)]
     slotBuildDrafts.clear()
+    const myBundleEpoch = ++bundleEpoch
     bundleInfo.value = info
-    bundleStatus.value = 'ready'
+    bundleStatus.value = 'loading'
     bundleError.value = null
+
+    function abortForNewerUserEdit(): boolean {
+      if (inputRevision.value === initRev) return false
+      bundleStatus.value = 'ready'
+      autosaveSuspended = false
+      if (calcInput.value && !hasCurrentResult.value && !evaluateDebounceTimer) {
+        void runEvaluateNow()
+      }
+      return true
+    }
+
+    // Try restoring autosaved snapshot for this bundle before default preset assembly so
+    // initial loading never overwrites a previously saved valid build, while keeping
+    // bundleStatus in 'loading' and guarding against concurrent edits.
+    const rawAutosave = loadAutosavedWorkbenchSnapshotRaw()
+    let autosaveWarning: string | null = null
+    if (rawAutosave) {
+      try {
+        const parsed = parseWorkbenchSnapshot(rawAutosave, info, {
+          allowLegacyRawInput: false,
+          defaultCustomEnemy: createDefaultCustomEnemy(),
+        })
+        const candidateInput = cloneJson(parsed.snapshot.input)
+        const candidateBoss =
+          parsed.snapshot.workbench.enemy_ui_mode === 'boss'
+            ? parsed.snapshot.workbench.selected_boss_key
+            : undefined
+        const [result, preloadedFirstPresets] = await Promise.all([
+          engineClient.evaluateCombo(candidateInput, candidateBoss, {
+            lane: 'snapshot-validate',
+          }),
+          validatePresetRotationForSnapshot(parsed),
+        ])
+        if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+        if (abortForNewerUserEdit()) return
+        verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, true)
+        bundleStatus.value = 'ready'
+        autosaveSuspended = false
+        await applyVerifiedSnapshot(parsed, result, {
+          persistAutosave: false,
+          preloadedFirstPresets,
+        })
+        return
+      } catch (err) {
+        if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+        if (abortForNewerUserEdit()) return
+        const msg = err instanceof Error ? err.message : String(err)
+        autosaveWarning = `本地自动保存的构筑快照未能恢复（${msg}），已回退至默认构筑。`
+      }
+    }
 
     const preferredField =
       info.fields.presets.find((f) => f.mode === 'deadly_assault') ??
       info.fields.presets[0] ??
       null
+
+    if (!isBossKeyValidForBundle(selectedBossKey.value, info)) {
+      selectedBossKey.value = 'boss-70'
+    }
 
     if (preferredField) {
       enemyUiMode.value = 'field'
@@ -587,6 +862,9 @@ export function useWorkbench() {
     } else {
       enemyUiMode.value = 'boss'
       selectedBossKey.value = 'boss-70'
+      selectedFieldId.value = ''
+      selectedStageId.value = ''
+      selectedFieldBuffIds.value = []
     }
 
     const preferredAgentIds = [1091, 1381, 1371, 1431, 1241]
@@ -621,32 +899,45 @@ export function useWorkbench() {
     }
 
     await ensureAgentPresets(firstBuild.agent)
+    if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+    if (abortForNewerUserEdit()) return
+    bundleStatus.value = 'ready'
     selectedRotationId.value = 'auto'
     selectedTeamPresetId.value = 'none'
     comboMode.value = 'preset'
     await assembleFromPreset()
+    if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+    autosaveSuspended = false
+    if (autosaveWarning) {
+      snapshotError.value = autosaveWarning
+    }
   }
 
   async function bootBundle(forceRefresh = false) {
+    const seq = ++bootSeq
     bundleStatus.value = 'loading'
     bundleError.value = null
     try {
       const loaded = await engineClient.autoLoadBundle(forceRefresh)
+      if (seq !== bootSeq) return
       if (!loaded) {
         bundleStatus.value = 'needs-file'
         return
       }
-      await initializeWorkbenchAfterBundle(loaded)
+      await initializeWorkbenchAfterBundle(loaded, seq)
+      if (seq !== bootSeq) return
       if (forceRefresh) {
         showNotice(`已刷新运行包 v${loaded.summary.game_version}`)
       }
     } catch (err) {
+      if (err instanceof StaleRequestError || seq !== bootSeq) return
       bundleError.value = err instanceof Error ? err.message : String(err)
       bundleStatus.value = 'error'
     }
   }
 
   async function loadBundleFromFile(file: File) {
+    const seq = ++bootSeq
     const hadReadyBundle = bundleStatus.value === 'ready' && bundleInfo.value !== null
     if (!hadReadyBundle) {
       bundleStatus.value = 'loading'
@@ -654,12 +945,26 @@ export function useWorkbench() {
     bundleError.value = null
     try {
       const loaded = await engineClient.loadFromFile(file)
-      await initializeWorkbenchAfterBundle(loaded)
+      if (seq !== bootSeq) return
+      await initializeWorkbenchAfterBundle(loaded, seq)
+      if (seq !== bootSeq) return
       showNotice(`已加载本地运行包 ${file.name}（v${loaded.summary.game_version}）`)
     } catch (err) {
+      if (err instanceof StaleRequestError || seq !== bootSeq) return
       const msg = err instanceof Error ? err.message : String(err)
       bundleError.value = msg
-      if (hadReadyBundle) {
+      const activeEngineBundle = engineClient.getActiveBundleInfo?.() ?? null
+      if (activeEngineBundle) {
+        if (
+          bundleInfo.value?.contentSha256 !== activeEngineBundle.contentSha256 ||
+          bundleStatus.value !== 'ready'
+        ) {
+          await initializeWorkbenchAfterBundle(activeEngineBundle, seq)
+          if (seq !== bootSeq) return
+        }
+        // Engine & workbench are reconciled to the committed active bundle.
+        evalError.value = `新运行包载入失败，已保留当前可用引擎：${msg}`
+      } else if (hadReadyBundle) {
         // Atomic worker replacement kept previous working engine intact!
         evalError.value = `新运行包载入失败，已保留当前可用引擎：${msg}`
       } else {
@@ -677,6 +982,8 @@ export function useWorkbench() {
   // Team & Agent mutations
   async function replaceSlotBuild(slot: AgentSlot, build: AgentBuildInput, sample: boolean) {
     if (!calcInput.value) return
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
     bumpRevision()
     const existing = getSlotBuild(slot)
     if (existing) saveDraftForSlot(slot, existing)
@@ -691,7 +998,13 @@ export function useWorkbench() {
     }
     const current = getSlotBuild(slot)
     await ensureAgentPresets(build.agent)
-    if (getSlotBuild(slot) !== current) return
+    if (
+      getSlotBuild(slot) !== current ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch
+    ) {
+      return
+    }
     if (changedAgent) cleanupSlotOverridesAndHits(slot, false)
     await refreshTeamComposition()
   }
@@ -896,6 +1209,50 @@ export function useWorkbench() {
       }
     }
 
+    if (enemyUiMode.value === 'field') {
+      const matchedField =
+        fieldPresets.value.find((f) => f.id === selectedFieldId.value) ??
+        fieldPresets.value.find((f) => f.mode === 'deadly_assault') ??
+        fieldPresets.value[0] ??
+        null
+      if (!matchedField) {
+        enemyUiMode.value = 'boss'
+        selectedBossKey.value = selectedBossKey.value || 'boss-70'
+      } else {
+        const fieldChanged = selectedFieldId.value !== matchedField.id
+        selectedFieldId.value = matchedField.id
+        const matchedStage =
+          matchedField.stages.find((s) => s.id === selectedStageId.value) ??
+          matchedField.stages[0] ??
+          null
+        if (!matchedStage) {
+          enemyUiMode.value = 'boss'
+          selectedBossKey.value = selectedBossKey.value || 'boss-70'
+        } else {
+          const stageChanged = selectedStageId.value !== matchedStage.id
+          selectedStageId.value = matchedStage.id
+          const selectableShortIds = new Set(
+            matchedStage.buff_groups.filter((b) => b.selectable).map((b) => b.short_id),
+          )
+          const validBuffs = selectedFieldBuffIds.value.filter((id) =>
+            selectableShortIds.has(id),
+          )
+          if (fieldChanged || stageChanged) {
+            const firstSelectable = matchedStage.buff_groups.find((b) => b.selectable)
+            selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
+          } else if (validBuffs.length !== selectedFieldBuffIds.value.length) {
+            selectedFieldBuffIds.value =
+              matchedField.mode === 'deadly_assault' ? validBuffs.slice(0, 1) : validBuffs
+          } else if (
+            matchedField.mode === 'deadly_assault' &&
+            selectedFieldBuffIds.value.length > 1
+          ) {
+            selectedFieldBuffIds.value = selectedFieldBuffIds.value.slice(0, 1)
+          }
+        }
+      }
+    }
+
     if (enemyUiMode.value === 'field' && currentFieldPreset.value && currentFieldStage.value) {
       const field = currentFieldPreset.value
       const stage = currentFieldStage.value
@@ -965,6 +1322,15 @@ export function useWorkbench() {
   async function setComboMode(mode: ComboMode) {
     comboMode.value = mode
     if (mode === 'preset') {
+      const rotations = firstAgentCatalog.value?.rotations
+      if (
+        selectedRotationId.value !== 'auto' &&
+        rotations &&
+        !rotations.some((rot) => rot.id === selectedRotationId.value)
+      ) {
+        selectedRotationId.value = 'auto'
+        selectedRotationMeta.value = null
+      }
       await assembleFromPreset({ preserveBuffOverrides: true })
     } else if (calcInput.value) {
       if (calcInput.value.combo.hits.length === 0) {
@@ -1348,18 +1714,147 @@ export function useWorkbench() {
     showNotice('已清空本地存储的脱敏角色与驱动盘背包')
   }
 
+  function buildSanitizedSnapshotJson(): string | null {
+    if (!calcInput.value || !hasCurrentResult.value || !bundleInfo.value) return null
+    const snapshot = buildCurrentWorkbenchSnapshot()
+    return snapshot ? serializeWorkbenchSnapshot(snapshot) : null
+  }
+
   function exportSanitizedBuildJson() {
-    if (!calcInput.value || !hasCurrentResult.value) return
-    const text = serializeSanitizedCalculationInput(calcInput.value)
+    let text: string | null = null
+    try {
+      text = buildSanitizedSnapshotJson()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      snapshotError.value = `导出构筑快照失败：${msg}`
+      return
+    }
+    if (!text || !calcInput.value) return
     const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
     const ver = summary.value?.game_version ?? '3.4'
-    a.download = `fairy-${ver}-build-${calcInput.value.team.first.agent}.json`
+    a.download = `fairy-${ver}-snapshot-${calcInput.value.team.first.agent}.json`
     a.click()
     URL.revokeObjectURL(url)
-    showNotice('已导出脱敏构筑配置文件 (.json)')
+    showNotice('已导出脱敏构筑快照 (.json)')
+  }
+
+  interface SnapshotImportContext {
+    bundle: ActiveBundleInfo
+    startBundleEpoch: number
+    myImportSeq: number
+    startRev: number
+  }
+
+  async function executeSnapshotImport(
+    rawText: string,
+    ctx: SnapshotImportContext,
+  ): Promise<ParsedWorkbenchSnapshot> {
+    const { bundle, startBundleEpoch, myImportSeq, startRev } = ctx
+    try {
+      if (startBundleEpoch !== bundleEpoch) {
+        throw new Error('运行包已切换，已取消本次构筑快照导入。')
+      }
+      if (myImportSeq !== snapshotImportSeq || startRev !== inputRevision.value) {
+        throw new Error('当前构筑已发生新的修改，已放弃较早的快照导入以避免覆盖最新输入。')
+      }
+      const parsed = parseWorkbenchSnapshot(rawText, bundle, {
+        allowLegacyRawInput: true,
+        defaultCustomEnemy: createDefaultCustomEnemy(),
+      })
+      const candidateInput = cloneJson(parsed.snapshot.input)
+      const candidateBoss =
+        parsed.snapshot.workbench.enemy_ui_mode === 'boss'
+          ? parsed.snapshot.workbench.selected_boss_key
+          : undefined
+      const [result, preloadedFirstPresets] = await Promise.all([
+        engineClient.evaluateCombo(candidateInput, candidateBoss, {
+          lane: 'snapshot-validate',
+        }),
+        validatePresetRotationForSnapshot(parsed),
+      ])
+      if (startBundleEpoch !== bundleEpoch) {
+        throw new Error('运行包已切换，已取消本次构筑快照导入。')
+      }
+      if (myImportSeq !== snapshotImportSeq || startRev !== inputRevision.value) {
+        throw new Error('当前构筑已发生新的修改，已放弃较早的快照导入以避免覆盖最新输入。')
+      }
+      verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, !parsed.legacy)
+      await applyVerifiedSnapshot(parsed, result, {
+        persistAutosave: true,
+        preloadedFirstPresets,
+      })
+      showNotice(
+        parsed.legacy
+          ? '已兼容导入旧版脱敏构筑 JSON（已按当前运行包校验）'
+          : `已导入构筑快照（v${parsed.snapshot.bundle.game_version} · ${parsed.snapshot.bundle.snapshot_sha256.slice(0, 8)}）`,
+      )
+      return parsed
+    } catch (err) {
+      if (err instanceof StaleRequestError) {
+        throw new Error('已有更新的构筑快照导入请求，已忽略较早请求。')
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      if (myImportSeq === snapshotImportSeq && startBundleEpoch === bundleEpoch) {
+        snapshotError.value = `构筑快照导入失败（已保留当前构筑）：${msg}`
+      }
+      throw err instanceof Error ? err : new Error(msg)
+    }
+  }
+
+  async function importBuildSnapshotJson(rawText: string): Promise<ParsedWorkbenchSnapshot> {
+    const bundle = bundleInfo.value
+    const startBundleEpoch = bundleEpoch
+    if (bundleStatus.value !== 'ready' || !bundle) {
+      const err = new Error('离线静态运行包尚未就绪，无法导入构筑快照。')
+      snapshotError.value = err.message
+      throw err
+    }
+    const myImportSeq = ++snapshotImportSeq
+    const startRev = inputRevision.value
+    return executeSnapshotImport(rawText, {
+      bundle,
+      startBundleEpoch,
+      myImportSeq,
+      startRev,
+    })
+  }
+
+  async function importBuildSnapshotFile(file: File): Promise<ParsedWorkbenchSnapshot | null> {
+    const bundle = bundleInfo.value
+    const startBundleEpoch = bundleEpoch
+    if (bundleStatus.value !== 'ready' || !bundle) {
+      snapshotError.value = '离线静态运行包尚未就绪，无法导入构筑快照。'
+      return null
+    }
+    const myImportSeq = ++snapshotImportSeq
+    const startRev = inputRevision.value
+    let text: string
+    try {
+      text = await file.text()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (myImportSeq === snapshotImportSeq && startBundleEpoch === bundleEpoch) {
+        snapshotError.value = `读取构筑快照文件失败：${msg}`
+      }
+      return null
+    }
+    try {
+      return await executeSnapshotImport(text, {
+        bundle,
+        startBundleEpoch,
+        myImportSeq,
+        startRev,
+      })
+    } catch {
+      return null
+    }
+  }
+
+  function dismissSnapshotError() {
+    snapshotError.value = null
   }
 
   watch(activeTab, (next) => {
@@ -1436,6 +1931,8 @@ export function useWorkbench() {
     optimizeBinding,
     importModalOpen,
     statusNotice,
+    snapshotError,
+    dismissSnapshotError,
     findAgentMeta,
     getSlotBuild,
     ensureAgentPresets,
@@ -1473,7 +1970,10 @@ export function useWorkbench() {
     applyOptimizedLoadout,
     runImportJson,
     clearImportedUserData,
+    buildSanitizedSnapshotJson,
     exportSanitizedBuildJson,
+    importBuildSnapshotJson,
+    importBuildSnapshotFile,
   }
 }
 
