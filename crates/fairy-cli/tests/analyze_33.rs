@@ -59,7 +59,8 @@ fn analyze_reads_a_real_snapshot_and_serializes_the_report() -> Result<()> {
     );
     assert!(report.main_stat_comparisons.is_empty());
     assert!(!report.hits.is_empty());
-    assert!(!report.needs_verify.is_empty());
+    assert!(report.needs_verify.is_empty());
+    assert!(report.verification_notices.is_empty());
     Ok(())
 }
 

@@ -362,6 +362,54 @@ pub fn evaluate(
     Ok(zones)
 }
 
+pub(crate) fn zone_bounds_clamped(hit: Hit<'_>, trigger: &StatSheet) -> bool {
+    use StatKey::*;
+    let radiance_penetration = if hit.kind == DamageType::Radiance {
+        trigger[PreCombatRadianceResistancePenetration]
+    } else {
+        0.0
+    };
+    let self_radiance = hit.kind == DamageType::Radiance && hit.rules.self_radiance;
+    if direct::common_zone_bounds_clamped(hit, true, radiance_penetration, self_radiance) {
+        return true;
+    }
+    if !self_radiance
+        && direct::exceeds_bounds(hit.stats[PreCombatAnomalyProficiency] / 100.0, [0.0, 10.0])
+    {
+        return true;
+    }
+    let damage_bonus = |key| trigger[key] + hit.enemy_stats[key];
+    let (bonus, crit_damage) = match hit.kind {
+        DamageType::Anomaly => (
+            damage_bonus(PreCombatAnomalyDamageBonus),
+            trigger[PreCombatAnomalyCritDamage],
+        ),
+        DamageType::Disorder | DamageType::PolarityDisorder => (
+            damage_bonus(PreCombatDisorderDamageBonus),
+            trigger[PreCombatDisorderCritDamage],
+        ),
+        DamageType::AnomalyRelease => (
+            damage_bonus(PreCombatAnomalyDamageBonus)
+                + damage_bonus(PreCombatAnomalyReleaseDamageBonus),
+            trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatAnomalyReleaseCritDamage],
+        ),
+        DamageType::Turbulence => (
+            damage_bonus(PreCombatAnomalyDamageBonus)
+                + damage_bonus(PreCombatTurbulenceDamageBonus),
+            trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatTurbulenceCritDamage],
+        ),
+        DamageType::Radiance => (
+            damage_bonus(PreCombatAnomalyDamageBonus) + damage_bonus(PreCombatRadianceDamageBonus),
+            trigger[PreCombatRadianceCritDamage],
+        ),
+        _ => return false,
+    };
+    if direct::exceeds_bounds(1.0 + bonus, [0.0, 3.0]) {
+        return true;
+    }
+    hit.rules.allow_anomaly_crit && direct::exceeds_bounds(crit_damage, [0.0, 2.0])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

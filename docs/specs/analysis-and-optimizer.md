@@ -6,7 +6,7 @@
 cargo run -p fairy-cli -- analyze --input <path> --version 3.3 --slot first --rolls 1
 ```
 
-报告返回全队招式组合的期望伤害、显示伤害、失衡与积蓄。伤害拆解保留各伤害路径的占比（0 至 1）、每个命中及每段乘区、附带结算归因和基线中的 `needs_verify`。基线伤害为零时占比为零，相对增幅为 `null`。
+报告返回全队招式组合的期望伤害、显示伤害、失衡与积蓄。伤害拆解保留各伤害路径的占比（0 至 1）、每个命中及每段乘区、附带结算归因，以及基线中实际命中的 `needs_verify` 与 `verification_notices`。基线伤害为零时占比为零，相对增幅为 `null`。
 
 ## 副词条
 

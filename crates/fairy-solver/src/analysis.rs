@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result, ensure};
 use fairy_formula::{
     direct::{Zones, damage_bonus_stat},
-    pipeline::{CompiledInput, Engine, FastPath, TracePath},
+    pipeline::{CompiledInput, Engine, FastPath, TracePath, VerificationNotice},
 };
 use fairy_schema::{
     AgentBuild, AgentSlot, CalculationInput, DamageType, DiscStat, Element, EntityId,
@@ -51,6 +51,8 @@ pub struct AnalysisReport {
     pub damage_paths: BTreeMap<DamageType, PathBreakdown>,
     pub hits: Vec<HitBreakdown>,
     pub needs_verify: BTreeSet<String>,
+    #[serde(default)]
+    pub verification_notices: Vec<VerificationNotice>,
     pub substat_weights: Vec<SubstatWeight>,
     pub main_stat_comparisons: Vec<MainStatComparison>,
 }
@@ -126,6 +128,7 @@ pub fn analyze(engine: &Engine<'_>, request: &AnalysisRequest) -> Result<Analysi
         totals: baseline,
         hits,
         needs_verify,
+        verification_notices,
         ..
     } = compiled.evaluate_combo()?;
     let mut damage_paths = BTreeMap::new();
@@ -180,6 +183,7 @@ pub fn analyze(engine: &Engine<'_>, request: &AnalysisRequest) -> Result<Analysi
         damage_paths,
         hits,
         needs_verify,
+        verification_notices,
         substat_weights,
         main_stat_comparisons,
     })
