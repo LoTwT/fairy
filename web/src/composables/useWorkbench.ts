@@ -620,28 +620,36 @@ export function useWorkbench() {
     resultTrace: TracePath,
     strict: boolean,
   ) {
-    if (!strict) return
-    for (const groupId of Object.keys(candidate.buffs.groups)) {
-      if (!Object.prototype.hasOwnProperty.call(resultBuffs.groups, groupId)) {
-        throw new Error(`构筑快照包含当前构筑或运行包不支持的增益组：${groupId}`)
+    const traceEntryById = new Map(
+      resultTrace.buff_groups.flatMap((group) =>
+        group.entries.map((entry) => [entry.id, entry] as const),
+      ),
+    )
+
+    if (strict) {
+      for (const groupId of Object.keys(candidate.buffs.groups)) {
+        if (!Object.prototype.hasOwnProperty.call(resultBuffs.groups, groupId)) {
+          throw new Error(`构筑快照包含当前构筑或运行包不支持的增益组：${groupId}`)
+        }
+      }
+      for (const entryId of Object.keys(candidate.buffs.entries)) {
+        if (!Object.prototype.hasOwnProperty.call(resultBuffs.entries, entryId)) {
+          throw new Error(`构筑快照包含当前构筑或运行包不支持的增益条目：${entryId}`)
+        }
       }
     }
-    const traceEntryById = new Map(
-      resultTrace.buff_groups.flatMap((group) => group.entries.map((entry) => [entry.id, entry] as const)),
-    )
-    for (const [entryId, override] of Object.entries(candidate.buffs.entries)) {
-      if (!Object.prototype.hasOwnProperty.call(resultBuffs.entries, entryId)) {
-        throw new Error(`构筑快照包含当前构筑或运行包不支持的增益条目：${entryId}`)
-      }
-      if (override.parameters && traceEntryById.size > 0) {
-        const traceEntry = traceEntryById.get(entryId)
-        for (const paramKey of Object.keys(override.parameters)) {
-          if (
-            !traceEntry ||
-            !Object.prototype.hasOwnProperty.call(traceEntry.defaults.parameters, paramKey)
-          ) {
-            throw new Error(`构筑快照包含不支持的增益参数：${entryId}.${paramKey}`)
-          }
+
+    // Enforce buff parameter key contracts for BOTH v1 snapshots and legacy CalculationInput
+    // so arbitrary parameter keys (such as uid) can never slip into autosave or re-export.
+    for (const [entryId, override] of Object.entries(resultBuffs.entries)) {
+      if (!override.parameters || traceEntryById.size === 0) continue
+      const traceEntry = traceEntryById.get(entryId)
+      for (const paramKey of Object.keys(override.parameters)) {
+        if (
+          !traceEntry ||
+          !Object.prototype.hasOwnProperty.call(traceEntry.defaults.parameters, paramKey)
+        ) {
+          throw new Error(`构筑快照包含不支持的增益参数：${entryId}.${paramKey}`)
         }
       }
     }
@@ -925,7 +933,18 @@ export function useWorkbench() {
       if (err instanceof StaleRequestError || seq !== bootSeq) return
       const msg = err instanceof Error ? err.message : String(err)
       bundleError.value = msg
-      if (hadReadyBundle) {
+      const activeEngineBundle = engineClient.getActiveBundleInfo?.() ?? null
+      if (activeEngineBundle) {
+        if (
+          bundleInfo.value?.contentSha256 !== activeEngineBundle.contentSha256 ||
+          bundleStatus.value !== 'ready'
+        ) {
+          await initializeWorkbenchAfterBundle(activeEngineBundle, seq)
+          if (seq !== bootSeq) return
+        }
+        // Engine & workbench are reconciled to the committed active bundle.
+        evalError.value = `新运行包载入失败，已保留当前可用引擎：${msg}`
+      } else if (hadReadyBundle) {
         // Atomic worker replacement kept previous working engine intact!
         evalError.value = `新运行包载入失败，已保留当前可用引擎：${msg}`
       } else {

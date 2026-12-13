@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
 import {
   looksLikeWorkbenchSnapshotJson,
+  parseWorkbenchSnapshot,
   WORKBENCH_SNAPSHOT_KIND,
   WORKBENCH_SNAPSHOT_VERSION,
   type WorkbenchBuildSnapshot,
@@ -905,6 +906,166 @@ it('restores active bundle A when Worker already committed stale load B and load
   expect(evaluatedWith).toEqual(['A'])
 })
 
+it('keeps engine, activeMeta, and cache consistent when load C fails during B cache write', async () => {
+  let releaseDelayedCacheWrite: (() => void) | null = null
+  const writtenCaches: string[] = []
+  vi.spyOn(bundleCache, 'writeCachedBundle').mockImplementation(async (record) => {
+    if (record.sourceLabel === 'B.json' || record.sourceLabel === 'B2.json') {
+      await new Promise<void>((resolve) => {
+        releaseDelayedCacheWrite = () => {
+          writtenCaches.push(record.sourceLabel)
+          resolve()
+        }
+      })
+      return
+    }
+    writtenCaches.push(record.sourceLabel)
+  })
+
+  let workerLoadedBundle = ''
+  const evaluatedWith: string[] = []
+  class MockWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onerror: ((event: ErrorEvent) => void) | null = null
+    terminate() {}
+    postMessage(msg: { id: number; type: string; bytes?: ArrayBuffer }) {
+      if (msg.type === 'loadBundleBytes') {
+        const name = new TextDecoder().decode(new Uint8Array(msg.bytes!))
+        workerLoadedBundle = name
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              data: {
+                summary: {
+                  schema_version: 1, game_version: name, snapshot_sha256: name,
+                  agents: 1, w_engines: 0, drive_discs: 0, bangboos: 0, monsters: 0,
+                  boss_presets: 0, field_presets: 0, effects: 0, skills: 1,
+                },
+                catalog: {
+                  schema_version: 1, game_version: name, snapshot_sha256: name,
+                  agents: [], w_engines: [], drive_discs: [], bangboos: [], boss_presets: [],
+                },
+                fields: { presets: [] },
+              },
+            },
+          } as MessageEvent)
+        })
+      } else if (msg.type === 'evaluateCombo') {
+        evaluatedWith.push(workerLoadedBundle)
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              data: {
+                enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+                buffs: { groups: {}, entries: {}, custom_buffs: [] },
+                trace: { hits: [], buff_groups: [], needs_verify: [], policy: {}, totals: { damage: 1, displayed_damage: 1, daze: 0, buildup: 0 } },
+              },
+            },
+          } as MessageEvent)
+        })
+      }
+    }
+  }
+
+  vi.stubGlobal('Worker', MockWorker)
+  const client = new FairyEngineClient()
+  const makeBundleFile = (label: string) =>
+    ({
+      name: `${label}.json`,
+      arrayBuffer: async () => new TextEncoder().encode(label).slice().buffer,
+    }) as unknown as File
+
+  await client.loadFromFile(makeBundleFile('A'))
+  expect(workerLoadedBundle).toBe('A')
+  expect(writtenCaches).toEqual(['A.json'])
+
+  // Start load B: once worker hydrated B and cache write is in-flight, load B must commit cleanly
+  // (no post-commit staleness window during cache write) so starting a failing C cannot cause split-brain.
+  const loadB = client.loadFromFile(makeBundleFile('B'))
+  await vi.waitFor(() => {
+    expect(releaseDelayedCacheWrite).not.toBeNull()
+  })
+
+  const failingC = {
+    name: 'C.json',
+    arrayBuffer: async () => {
+      throw new Error('C read failed')
+    },
+  } as unknown as File
+  await expect(client.loadFromFile(failingC)).rejects.toThrow('C read failed')
+
+  releaseDelayedCacheWrite!()
+  releaseDelayedCacheWrite = null
+  const committedB = await loadB
+  expect(committedB.summary.game_version).toBe('B')
+  expect(client.getActiveBundleInfo()?.summary.game_version).toBe('B')
+  expect(
+    (client as unknown as { activeMeta: { sourceLabel: string } | null }).activeMeta?.sourceLabel,
+  ).toBe('B.json')
+
+  await client.evaluateCombo({
+    team: { first: createDefaultPanelBuild(1091), second: null, third: null, bangboo: null },
+    enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+    field: null,
+    combo: {
+      hits: [
+        {
+          skill: 1091001, repetitions: 1, target_stunned: false,
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          include_delayed_damage: true, include_secondary_damage: true,
+        },
+      ],
+    },
+    buffs: { groups: {}, entries: {}, custom_buffs: [] },
+    custom_skills: [],
+  })
+  expect(workerLoadedBundle).toBe('B')
+  expect(evaluatedWith).toEqual(['B'])
+  expect(writtenCaches).toEqual(['A.json', 'B.json'])
+
+  // Normal path: when a newer valid load D commits while B2's cache write is still in-flight,
+  // serialized cacheWriteQueue ensures the final cache entry matches D (worker + activeMeta).
+  const loadB2 = client.loadFromFile(makeBundleFile('B2'))
+  await vi.waitFor(() => {
+    expect(releaseDelayedCacheWrite).not.toBeNull()
+  })
+  await loadB2
+  const committedD = await client.loadFromFile(makeBundleFile('D'))
+  expect(committedD.summary.game_version).toBe('D')
+  releaseDelayedCacheWrite!()
+  releaseDelayedCacheWrite = null
+  await vi.waitFor(() => {
+    expect(writtenCaches[writtenCaches.length - 1]).toBe('D.json')
+  })
+  expect(workerLoadedBundle).toBe('D')
+  expect(client.getActiveBundleInfo()?.summary.game_version).toBe('D')
+  expect(writtenCaches).toEqual(['A.json', 'B.json', 'B2.json', 'D.json'])
+
+  // Workbench-level reconciliation: if engineClient committed B before failing C ran,
+  // useWorkbench reconciles UI bundleInfo to B rather than leaving UI on A.
+  const bundleA = makeTestBundle({ contentSha: 'sha-bundle-a' })
+  const bundleB = makeTestBundle({ gameVersion: '3.4-B', contentSha: 'sha-bundle-b' })
+  setupSnapshotMocks(bundleA)
+  let activeEngineInfo: ActiveBundleInfo | null = bundleA
+  vi.spyOn(engineClient, 'getActiveBundleInfo').mockImplementation(() => activeEngineInfo)
+  const store = useWorkbench()
+  await store.bootBundle()
+  expect(store.bundleInfo.value?.contentSha256).toBe('sha-bundle-a')
+
+  vi.spyOn(engineClient, 'loadFromFile').mockImplementationOnce(async () => {
+    activeEngineInfo = bundleB
+    throw new Error('C read failed after B commit')
+  })
+  await store.loadBundleFromFile(failingC)
+  expect(store.bundleStatus.value).toBe('ready')
+  expect(store.bundleInfo.value?.contentSha256).toBe('sha-bundle-b')
+  expect(store.evalError.value).toContain('新运行包载入失败，已保留当前可用引擎')
+})
+
 it('completes slot cleanup and hit remapping when editing level while agent switch presets are loading', async () => {
   const bundle = makeTestBundle()
   const { listPresetsSpy } = setupSnapshotMocks(bundle)
@@ -1116,4 +1277,41 @@ it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, 
   expect(store.selectedStageId.value).toBe('69051101')
   const reexported = store.buildSanitizedSnapshotJson()!
   await expect(store.importBuildSnapshotJson(reexported)).resolves.toMatchObject({ legacy: false })
+
+  // Finding 9 (reverse polarity): selectable buff with default_enabled=true unselected in UI
+  // must fail when override key is omitted, and succeed when explicitly overridden to false.
+  const defaultEnabledBundle: ActiveBundleInfo = {
+    ...bundle,
+    fields: {
+      presets: [
+        {
+          ...bundle.fields.presets[0],
+          stages: [
+            {
+              ...bundle.fields.presets[0].stages[0],
+              buff_groups: [
+                {
+                  ...bundle.fields.presets[0].stages[0].buff_groups[0],
+                  default_enabled: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  }
+  const buffGroupId = bundle.fields.presets[0].stages[0].buff_groups[0].group_id
+  const missingFalseOverride = JSON.parse(reexported) as WorkbenchBuildSnapshot
+  missingFalseOverride.workbench.selected_field_buff_ids = []
+  delete missingFalseOverride.input.buffs.groups[buffGroupId]
+  const parseOpts = { allowLegacyRawInput: false, defaultCustomEnemy: createDefaultCustomEnemy() }
+  expect(() =>
+    parseWorkbenchSnapshot(JSON.stringify(missingFalseOverride), defaultEnabledBundle, parseOpts),
+  ).toThrow('开关状态与增益覆盖不一致')
+  missingFalseOverride.input.buffs.groups[buffGroupId] = false
+  expect(
+    parseWorkbenchSnapshot(JSON.stringify(missingFalseOverride), defaultEnabledBundle, parseOpts)
+      .snapshot.workbench.selected_field_buff_ids,
+  ).toEqual([])
 })

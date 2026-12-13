@@ -700,6 +700,105 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       withEmptyStageInCustom.workbench.selected_field_buff_ids = []
       await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withEmptyStageInCustom))).rejects.toThrow('关卡阶段')
 
+      // Finding 5 (round 3a, real WASM): legacy CalculationInput with unknown buff parameter uid must be rejected,
+      // while valid legacy CalculationInput imports and re-exports cleanly as a valid v1 snapshot.
+      if (firstAvailableEntry) {
+        const legacyWithUidParam = structuredClone(baseSnapObj.input)
+        legacyWithUidParam.buffs.entries[firstAvailableEntry.id] = { parameters: { uid: 1009876543 } }
+        await expect(refreshed.importBuildSnapshotJson(JSON.stringify(legacyWithUidParam))).rejects.toThrow('不支持的增益参数')
+
+        const validLegacy = structuredClone(baseSnapObj.input)
+        validLegacy.buffs.entries[firstAvailableEntry.id] = { enabled: true }
+        const importedValidLegacy = await refreshed.importBuildSnapshotJson(JSON.stringify(validLegacy))
+        expect(importedValidLegacy.legacy).toBe(true)
+        const reexportedFromLegacy = refreshed.buildSanitizedSnapshotJson()!
+        await expect(refreshed.importBuildSnapshotJson(reexportedFromLegacy)).resolves.toMatchObject({ legacy: false })
+      }
+
+      // Finding 5 (round 3b, real WASM): agent 1641 charred-anomaly custom_skills[0].name tampered with uid must never leak
+      // while normal round-trip preserves exact WASM totals across both v1 snapshot and legacy CalculationInput.
+      const fioniPreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({
+            first: createDefaultPanelBuild(1641, catalog.agents.find((a) => a.id === 1641)),
+            rotation: 'charred-anomaly',
+            enemy: 'boss-70',
+          }),
+        ),
+      ) as PresetOutput
+      expect(fioniPreset.input.custom_skills.length).toBeGreaterThan(0)
+      const directFioniEval = JSON.parse(
+        engine.evaluate_combo(JSON.stringify(fioniPreset.input)),
+      ) as TracePath
+      const fioniSnap = {
+        ...baseSnapObj,
+        input: structuredClone(fioniPreset.input),
+        workbench: {
+          ...baseSnapObj.workbench,
+          combo_mode: 'preset' as const,
+          selected_rotation_id: 'charred-anomaly',
+          enemy_ui_mode: 'boss' as const,
+          selected_boss_key: 'boss-70',
+          selected_field_id: '',
+          selected_stage_id: '',
+          selected_field_buff_ids: [],
+        },
+      }
+      fioniSnap.input.field = null
+      ;(fioniSnap.input.custom_skills[0] as Record<string, unknown>).name = 'uid:1009876543'
+      await refreshed.importBuildSnapshotJson(JSON.stringify(fioniSnap))
+      expect(refreshed.trace.value!.totals).toEqual(directFioniEval.totals)
+      const exportedFioni = refreshed.buildSanitizedSnapshotJson()!
+      expect(exportedFioni).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+      // Legacy CalculationInput with tampered custom_skills[0].name also never leaks UID
+      const legacyFioni = structuredClone(fioniSnap.input)
+      await refreshed.importBuildSnapshotJson(JSON.stringify(legacyFioni))
+      expect(refreshed.trace.value!.totals).toEqual(directFioniEval.totals)
+      expect(refreshed.buildSanitizedSnapshotJson()!).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+
+      // Finding 9 (round 3, real WASM): missing selectable field buff override key must be rejected when default_enabled != UI selection
+      const daField = fields.presets.find((f) => f.mode === 'deadly_assault')!
+      const daStage = daField.stages[0]
+      const daSelectable = daStage.buff_groups.find((b) => b.selectable && !b.default_enabled)!
+      const daPreset = JSON.parse(
+        engine.build_preset_input(
+          JSON.stringify({
+            first: createDefaultPanelBuild(1091, catalog.agents.find((a) => a.id === 1091)),
+            rotation: 'frost-burst',
+            field: { mode: 'preset', input: { id: daField.id, overrides: { stage: daStage.id } } },
+            field_buffs: [daSelectable.short_id],
+            enemy: daStage.default_enemy ? 'stage' : 'boss-70',
+          }),
+        ),
+      ) as PresetOutput
+      const validDaSnap = {
+        ...baseSnapObj,
+        input: structuredClone(daPreset.input),
+        workbench: {
+          ...baseSnapObj.workbench,
+          combo_mode: 'preset' as const,
+          selected_rotation_id: 'frost-burst',
+          enemy_ui_mode: 'field' as const,
+          selected_field_id: daField.id,
+          selected_stage_id: daStage.id,
+          selected_field_buff_ids: [daSelectable.short_id],
+        },
+      }
+      // Normal path: explicit override succeeds and round-trips
+      await refreshed.importBuildSnapshotJson(JSON.stringify(validDaSnap))
+      const daDamageWithBuff = refreshed.trace.value!.totals.damage
+      expect(daDamageWithBuff).toBeGreaterThan(0)
+      // Counterexample: delete the selected buff's override key while keeping UI selected -> rejected, state preserved
+      const missingOverrideSnap = structuredClone(validDaSnap)
+      delete missingOverrideSnap.input.buffs.groups[daSelectable.group_id]
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(missingOverrideSnap))).rejects.toThrow('开关状态与增益覆盖不一致')
+      expect(refreshed.trace.value!.totals.damage).toBe(daDamageWithBuff)
+
+      // Restore refreshed to Miyabi custom build before Finding 4 test
+      await refreshed.importBuildSnapshotJson(snapshotJson)
+
       // Finding 4 (real WASM): editing level while switching Miyabi -> Nicole in custom mode still cleans up Miyabi skills
       let resolveNicole!: (val: AgentPresetCatalog) => void
       vi.spyOn(engineClient, 'listAgentPresets').mockImplementationOnce(

@@ -1,4 +1,9 @@
-import { DENSE_STAT_SHEET_LENGTH, snapshotDensePanelToNamed } from '../constants/labels'
+import {
+  DAMAGE_TYPE_LABELS,
+  DENSE_STAT_SHEET_LENGTH,
+  ELEMENT_META,
+  snapshotDensePanelToNamed,
+} from '../constants/labels'
 import type {
   AgentBuild,
   AgentBuildInput,
@@ -903,6 +908,17 @@ function sanitizeCustomSkillSegment(value: unknown, label: string): Record<strin
   return seg
 }
 
+function buildTrustedCustomSkillName(
+  damageType: DamageType,
+  element: Element,
+  agentName: string,
+): string {
+  if (damageType === 'turbulence') {
+    return `${agentName}·乱流`
+  }
+  return `${agentName}·${ELEMENT_META[element].label}${DAMAGE_TYPE_LABELS[damageType]}`
+}
+
 function sanitizeCustomSkill(value: unknown, label: string): Record<string, unknown> {
   if (!isPlainRecord(value)) {
     throw new Error(`构筑快照字段 ${label} 必须为技能定义对象`)
@@ -914,12 +930,17 @@ function sanitizeCustomSkill(value: unknown, label: string): Record<string, unkn
   if (!Array.isArray(rawTags)) {
     throw new Error(`构筑快照字段 ${label}.tags 必须为数组`)
   }
+  // Validate name is a non-empty string, then rebuild strictly from trusted catalog metadata
+  // in validateSnapshotAgainstCatalog so untrusted text (e.g. uid) is never preserved.
+  requireNonEmptyString(value.name, `${label}.name`)
+  const damageType = requireDamageType(value.damage_type, `${label}.damage_type`)
+  const element = requireElement(value.element, `${label}.element`)
   return {
     id: requirePositiveInt(value.id, `${label}.id`),
     owner: requirePositiveInt(value.owner, `${label}.owner`),
-    name: assertSafeIdentifierString(value.name, `${label}.name`, false),
-    damage_type: requireDamageType(value.damage_type, `${label}.damage_type`),
-    element: requireElement(value.element, `${label}.element`),
+    name: `${ELEMENT_META[element].label}${DAMAGE_TYPE_LABELS[damageType]}`,
+    damage_type: damageType,
+    element,
     tags: rawTags.map((tag, idx) => requireSkillTag(tag, `${label}.tags[${idx}]`)),
     training_group:
       value.training_group === undefined || value.training_group === null
@@ -1257,6 +1278,7 @@ function validateSnapshotAgainstCatalog(
   const bangbooIds = new Set(catalog.bangboos.map((b) => b.id))
 
   const occupiedSlots = new Set<AgentSlot>(['first'])
+  const occupiedAgentIds = new Set<number>()
   const slotEntries: Array<[AgentSlot, AgentBuildInput | null]> = [
     ['first', input.team.first],
     ['second', input.team.second],
@@ -1266,6 +1288,7 @@ function validateSnapshotAgainstCatalog(
   for (const [slot, build] of slotEntries) {
     if (!build) continue
     occupiedSlots.add(slot)
+    occupiedAgentIds.add(build.agent)
     const agentMeta = agentMap.get(build.agent)
     if (!agentMeta) {
       throw new Error(`构筑快照中的代理人 #${build.agent} 不在当前运行包目录中`)
@@ -1296,6 +1319,20 @@ function validateSnapshotAgainstCatalog(
 
   if (input.team.bangboo && !bangbooIds.has(input.team.bangboo.bangboo)) {
     throw new Error(`构筑快照中的邦布 #${input.team.bangboo.bangboo} 不在当前运行包目录中`)
+  }
+
+  for (let i = 0; i < input.custom_skills.length; i++) {
+    const skill = input.custom_skills[i] as {
+      owner: number
+      name: string
+      damage_type: DamageType
+      element: Element
+    }
+    const ownerMeta = agentMap.get(skill.owner)
+    if (!ownerMeta || !occupiedAgentIds.has(skill.owner)) {
+      throw new Error(`构筑快照第 ${i + 1} 条自定义技能的归属代理人 #${skill.owner} 不在当前队伍中`)
+    }
+    skill.name = buildTrustedCustomSkillName(skill.damage_type, skill.element, ownerMeta.name)
   }
 
   const allowedHitStateTags = catalog.hit_state_tags ? new Set(catalog.hit_state_tags) : null
@@ -1393,8 +1430,8 @@ function validateSnapshotAgainstCatalog(
     for (const buff of stage.buff_groups) {
       if (!buff.selectable) continue
       const inUi = workbench.selected_field_buff_ids.includes(buff.short_id)
-      const groupOverride = input.buffs.groups[buff.group_id]
-      if (groupOverride !== undefined && groupOverride !== inUi) {
+      const effectiveEnabled = input.buffs.groups[buff.group_id] ?? buff.default_enabled
+      if (effectiveEnabled !== inUi) {
         throw new Error(`构筑快照中场地增益 ${buff.short_id} 的开关状态与增益覆盖不一致`)
       }
     }
@@ -1488,7 +1525,7 @@ function inferWorkbenchStateFromLegacyInput(
     selected_field_id = field.id
     selected_stage_id = stage.id
     selected_field_buff_ids = stage.buff_groups
-      .filter((b) => b.selectable && input.buffs.groups[b.group_id] === true)
+      .filter((b) => b.selectable && (input.buffs.groups[b.group_id] ?? b.default_enabled) === true)
       .map((b) => b.short_id)
   } else if (input.enemy.mode === 'custom') {
     enemy_ui_mode = 'custom'

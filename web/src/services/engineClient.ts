@@ -25,6 +25,7 @@ import {
   writeCachedBundle,
   type BundleManifest,
   type BundleSourceKind,
+  type CachedBundleRecord,
 } from './bundleCache'
 
 export interface ActiveBundleInfo {
@@ -90,6 +91,8 @@ export class FairyEngineClient {
   private activeRehydratePromise: Promise<void> | null = null
   private nextId = 1
   private bundleLoadSeq = 0
+  private bundleCommitSeq = 0
+  private cacheWriteQueue: Promise<void> = Promise.resolve()
   private pending = new Map<number, PendingCall>()
   private latestLaneId = new Map<string, number>()
 
@@ -100,6 +103,11 @@ export class FairyEngineClient {
 
   private activeBytes: Uint8Array | null = null
   private activeMeta: Omit<ActiveBundleInfo, 'summary' | 'catalog' | 'fields'> | null = null
+  private activeBundleInfo: ActiveBundleInfo | null = null
+
+  getActiveBundleInfo(): ActiveBundleInfo | null {
+    return this.activeBundleInfo
+  }
 
   private ensureMainWorker(): Worker {
     if (!this.worker) {
@@ -309,6 +317,20 @@ export class FairyEngineClient {
     }
   }
 
+  private enqueueCacheWrite(commitSeq: number, record: CachedBundleRecord): void {
+    this.cacheWriteQueue = this.cacheWriteQueue
+      .catch(() => {})
+      .then(async () => {
+        if (
+          commitSeq !== this.bundleCommitSeq ||
+          this.activeMeta?.contentSha256 !== record.contentSha256
+        ) {
+          return
+        }
+        await writeCachedBundle(record)
+      })
+  }
+
   private async loadRawBytes(
     rawBytes: Uint8Array,
     meta: {
@@ -335,6 +357,17 @@ export class FairyEngineClient {
     const loaded = await this.hydrateMainWorker(jsonBytes, contentSha256, loadSeq)
     this.assertCurrentBundleLoad(loadSeq)
 
+    const committedInfo: ActiveBundleInfo = {
+      ...loaded,
+      contentSha256,
+      sourceKind: meta.sourceKind,
+      sourceLabel: meta.sourceLabel,
+      fromCache: Boolean(meta.fromCache),
+    }
+
+    // Synchronous atomic commit: no await after activeBytes/activeMeta update, eliminating
+    // any post-commit staleness window while keeping cache persistence ordered and consistent.
+    const commitSeq = ++this.bundleCommitSeq
     this.activeBytes = jsonBytes
     this.activeMeta = {
       contentSha256,
@@ -342,12 +375,13 @@ export class FairyEngineClient {
       sourceLabel: meta.sourceLabel,
       fromCache: Boolean(meta.fromCache),
     }
+    this.activeBundleInfo = committedInfo
 
     // Reset optimize worker sha so it hydrates the fresh bundle on next solve
     this.optimizeWorkerSha = null
 
     if (!meta.fromCache) {
-      await writeCachedBundle({
+      this.enqueueCacheWrite(commitSeq, {
         bytes: jsonBytes.slice().buffer,
         contentSha256,
         snapshotSha256: loaded.summary.snapshot_sha256,
@@ -358,16 +392,9 @@ export class FairyEngineClient {
         sourceUrl: meta.sourceUrl,
         cachedAt: Date.now(),
       })
-      this.assertCurrentBundleLoad(loadSeq)
     }
 
-    return {
-      ...loaded,
-      contentSha256,
-      sourceKind: meta.sourceKind,
-      sourceLabel: meta.sourceLabel,
-      fromCache: Boolean(meta.fromCache),
-    }
+    return committedInfo
   }
 
   private async fetchBinary(url: string): Promise<FetchDiagnostic> {
@@ -653,7 +680,12 @@ export class FairyEngineClient {
   }
 
   async clearCacheAndReset(): Promise<void> {
-    await clearCachedBundle()
+    ++this.bundleCommitSeq
+    const clearOp = this.cacheWriteQueue
+      .catch(() => {})
+      .then(() => clearCachedBundle())
+    this.cacheWriteQueue = clearOp
+    await clearOp
   }
 
   evaluateCombo(
