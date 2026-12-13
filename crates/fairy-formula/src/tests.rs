@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 use anyhow::Result;
 use fairy_schema::{AgentSlot::*, StatKey::*, *};
@@ -2565,5 +2568,546 @@ fn core_training_group_and_segment_direct_multiplier_and_skill_unlock_work() -> 
     assert!(engine.evaluate_fast(&lock_input).is_err());
     lock_input.team.first.training.potential = 1;
     assert!(engine.evaluate_fast(&lock_input).is_ok());
+    Ok(())
+}
+
+fn bound_skill(skill: SkillSpec, evidence: EvidenceLevel) -> BoundSkill {
+    BoundSkill {
+        source: RuleSource::Agent {
+            id: skill.owner.clone(),
+        },
+        text: SourceLocation {
+            path: String::new(),
+            pointer: String::new(),
+        },
+        source_text_hash: String::new(),
+        evidence,
+        unlock: RuleUnlock::default(),
+        ignored_clauses: Vec::new(),
+        coefficient_pointers: Vec::new(),
+        skill,
+    }
+}
+
+#[test]
+fn verification_notices_filter_stale_and_irrelevant_policies_while_preserving_boundaries()
+-> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Fire, Element::Ice);
+    catalog.w_engines.push(WEngineRecord {
+        id: EntityId(9001),
+        name: "测试音擎".into(),
+        specialty: Specialty::Attack,
+        rarity: 4,
+        base_attribute: AttributeValue {
+            stat: Some(PreCombatAttack),
+            is_base: true,
+            name: "基础攻击力".into(),
+            raw_value: 100.0,
+            format: "{0}".into(),
+        },
+        advanced_attribute: AttributeValue {
+            stat: Some(PreCombatAttackPercent),
+            is_base: false,
+            name: "攻击力".into(),
+            raw_value: 0.1,
+            format: "{0:0.0%}".into(),
+        },
+        level_curves: BTreeMap::from([
+            (
+                50,
+                WeaponLevel {
+                    base_attribute_growth: 1.0,
+                    advanced_attribute_factor: 0.8,
+                },
+            ),
+            (
+                60,
+                WeaponLevel {
+                    base_attribute_growth: 2.0,
+                    advanced_attribute_factor: 1.0,
+                },
+            ),
+        ]),
+        promotion_curves: BTreeMap::from([
+            (
+                4,
+                WeaponPromotion {
+                    base_attribute_growth: 0.5,
+                    advanced_attribute_growth: 0.5,
+                },
+            ),
+            (
+                5,
+                WeaponPromotion {
+                    base_attribute_growth: 1.0,
+                    advanced_attribute_growth: 1.0,
+                },
+            ),
+        ]),
+        refinements: BTreeMap::from([(
+            1,
+            TextEffect {
+                name: "精炼一".into(),
+                description: SourceText {
+                    text: String::new(),
+                    source_text_hash: String::new(),
+                },
+            },
+        )]),
+    });
+    rules.skills.push(bound_skill(
+        skill(
+            40,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    input.combo.hits[0].skill = EntityId(40);
+    rules.skills.push(bound_skill(
+        skill(
+            41,
+            DamageType::Sharpen,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 2.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            42,
+            DamageType::Anomaly,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            43,
+            DamageType::AnomalyRelease,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                release_share: Some(0.1),
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // 1. Normal direct hit with max-level (60/5) W-Engine emits zero notices.
+    input.team.first.engine = Some(WEngineInput {
+        engine: EntityId(9001),
+        level: 60,
+        promotion: 5,
+        refinement: 1,
+    });
+    let clean = engine.evaluate_combo(&input)?;
+    assert!(clean.needs_verify.is_empty(), "{:?}", clean.needs_verify);
+    assert!(clean.verification_notices.is_empty());
+    assert_eq!(clean.totals, engine.evaluate_fast(&input)?);
+
+    // 2. Low-level W-Engine (< 60 / < 5) triggers weapon_growth_and_white_stat_rounding.
+    let mut low_weapon = input.clone();
+    low_weapon.team.first.engine = Some(WEngineInput {
+        engine: EntityId(9001),
+        level: 50,
+        promotion: 4,
+        refinement: 1,
+    });
+    let low_trace = engine.evaluate_combo(&low_weapon)?;
+    assert_eq!(
+        low_trace.needs_verify,
+        BTreeSet::from(["policy/weapon_growth_and_white_stat_rounding".to_owned()])
+    );
+    assert_eq!(low_trace.verification_notices.len(), 1);
+    assert_eq!(
+        low_trace.verification_notices[0].kind,
+        crate::pipeline::VerificationNoticeKind::Policy
+    );
+    assert_eq!(
+        low_trace.verification_notices[0].evidence,
+        EvidenceLevel::NeedsVerify
+    );
+
+    // 3. Zone bounds notice fires ONLY when a zone is actually clamped.
+    let mut clamped_input = input.clone();
+    add(
+        &mut clamped_input,
+        First,
+        stat(
+            "huge_dmg",
+            CombatDirectDamageBonus,
+            6.0,
+            TargetScope::SelfOnly,
+        ),
+    );
+    let clamped = engine.evaluate_combo(&clamped_input)?;
+    assert_eq!(
+        clamped.needs_verify,
+        BTreeSet::from(["policy/3.3_zone_bounds".to_owned()])
+    );
+    assert_eq!(clamped.totals, engine.evaluate_fast(&clamped_input)?);
+
+    // 4. Sharpen (including >200% crit overcap under confirmed 200% cap) emits NO stale notice;
+    //    custom sharpen_crit_cap clamping or other zone bounds trigger 3.3_zone_bounds.
+    let mut sharpen_input = input.clone();
+    sharpen_input.combo.hits[0].skill = EntityId(41);
+    if let AgentBuild::Panel(panel) = &mut sharpen_input.team.first.build {
+        panel.stats[PreCombatDefense] = 1000.0;
+        panel.stats[PreCombatCritRate] = 2.05;
+        panel.stats[PreCombatSharpCritDamage] = 1.5;
+    }
+    let sharpen_ok = engine.evaluate_combo(&sharpen_input)?;
+    assert!(
+        sharpen_ok.needs_verify.is_empty(),
+        "{:?}",
+        sharpen_ok.needs_verify
+    );
+    assert_eq!(sharpen_ok.totals, engine.evaluate_fast(&sharpen_input)?);
+
+    sharpen_input.policy.sharpen_crit_cap = 1.5;
+    let sharpen_custom_cap = engine.evaluate_combo(&sharpen_input)?;
+    assert_eq!(
+        sharpen_custom_cap.needs_verify,
+        BTreeSet::from(["policy/3.3_zone_bounds".to_owned()])
+    );
+
+    // 5. Imbue/damage penalty notice fires ONLY on direct hits where imbue or damage penalty is non-zero.
+    let mut imbue_input = input.clone();
+    add(
+        &mut imbue_input,
+        First,
+        stat(
+            "imbue_10",
+            CombatDirectImbueDamageBonus,
+            0.1,
+            TargetScope::SelfOnly,
+        ),
+    );
+    let imbue_direct = engine.evaluate_combo(&imbue_input)?;
+    assert_eq!(
+        imbue_direct.needs_verify,
+        BTreeSet::from(["policy/imbue_and_damage_penalty".to_owned()])
+    );
+    let mut imbue_anomaly = imbue_input.clone();
+    imbue_anomaly.combo.hits[0].skill = EntityId(42);
+    imbue_anomaly.combo.hits[0].attribution.anomaly_provider = Some(First);
+    imbue_anomaly.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    assert!(
+        engine
+            .evaluate_combo(&imbue_anomaly)?
+            .needs_verify
+            .is_empty()
+    );
+
+    // 6. AnomalyRelease preserves anomaly_attribution_and_additional_multiplier.
+    let mut release_input = input.clone();
+    release_input.combo.hits[0].skill = EntityId(43);
+    release_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    release_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    let release_trace = engine.evaluate_combo(&release_input)?;
+    assert_eq!(
+        release_trace.needs_verify,
+        BTreeSet::from(["policy/anomaly_attribution_and_additional_multiplier".to_owned()])
+    );
+
+    // 7. Radiance: single self-Lumen emits zero policy notice; multi-sample / hetero-element emits policy/radiance_multi_sample_attribution.
+    let (rad_catalog, mut rad_input, mut rad_rules) = fixture(Element::Lumen, Element::Ice);
+    rad_rules.skills.push(bound_skill(
+        skill(
+            44,
+            DamageType::Radiance,
+            Element::Lumen,
+            DamageSegment {
+                multiplier: 1.8,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::VerifiedInGame,
+    ));
+    let rad_engine = Engine {
+        catalog: &rad_catalog,
+        rules: &rad_rules,
+        registry: &registry,
+    };
+    rad_input.combo.hits[0].skill = EntityId(44);
+    rad_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    rad_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    let self_rad = rad_engine.evaluate_combo(&rad_input)?;
+    assert!(
+        self_rad.needs_verify.is_empty(),
+        "{:?}",
+        self_rad.needs_verify
+    );
+    rad_input.combo.hits[0].context.radiance_samples = vec![
+        RadianceSample {
+            provider: First,
+            element: Element::Lumen,
+            snapshot: None,
+        },
+        RadianceSample {
+            provider: Second,
+            element: Element::Ice,
+            snapshot: None,
+        },
+    ];
+    let multi_rad = rad_engine.evaluate_combo(&rad_input)?;
+    assert_eq!(
+        multi_rad.needs_verify,
+        BTreeSet::from(["policy/radiance_multi_sample_attribution".to_owned()])
+    );
+
+    // 8. Turbulence preserves policy/turbulence_compensation.
+    let (wind_catalog, mut wind_input, mut wind_rules) = fixture(Element::Wind, Element::Fire);
+    wind_rules.skills.push(bound_skill(
+        skill(
+            45,
+            DamageType::Turbulence,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    let wind_engine = Engine {
+        catalog: &wind_catalog,
+        rules: &wind_rules,
+        registry: &registry,
+    };
+    wind_input.combo.hits[0].skill = EntityId(45);
+    wind_input.combo.hits[0].attribution.anomaly_provider = Some(Second);
+    wind_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    wind_input.combo.hits[0].context.remaining_seconds = Some(4.0);
+    let turb = wind_engine.evaluate_combo(&wind_input)?;
+    assert_eq!(
+        turb.needs_verify,
+        BTreeSet::from(["policy/turbulence_compensation".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_track_only_actually_hit_effects_and_skills() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Electric);
+    rules.skills.push(bound_skill(
+        skill(
+            50,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    input.combo.hits[0].skill = EntityId(50);
+    rules.skills.push(bound_skill(
+        skill(
+            51,
+            DamageType::Sharpen,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 2.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            52,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.5,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    // Irrelevant NeedsVerify effects on a RegularDirect First hit:
+    // - StunRecoveryRate on enemy (never enters damage/daze/buildup)
+    // - SharpCritDamage on First (unused by RegularDirect)
+    // - Impact on Second (Second is not attacking)
+    // - StatConvert below threshold (delta == 0)
+    // - Delayed TriggeredDamage when include_delayed_damage == false
+    let mut stun_rec = stat(
+        "enemy_stun_rec",
+        CombatDirectStunRecoveryRate,
+        -0.15,
+        TargetScope::Enemy,
+    );
+    stun_rec.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, stun_rec);
+
+    let mut sharp_cd = stat(
+        "field_sharp_cd",
+        CombatDirectSharpCritDamage,
+        0.30,
+        TargetScope::Team,
+    );
+    sharp_cd.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, sharp_cd);
+
+    let mut second_impact = stat(
+        "second_impact",
+        CombatDirectImpact,
+        50.0,
+        TargetScope::SelfOnly,
+    );
+    second_impact.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, Second, second_impact);
+
+    let mut zero_conv = effect(
+        "below_threshold_conv",
+        EffectPayload::StatConvert {
+            from_owner: StatOwner::Source,
+            from: PreCombatAttack,
+            from_stage: ReadStage::PreCombat,
+            to: CombatDirectDamageBonus,
+            threshold: 500.0,
+            ratio: 0.01,
+            absolute_cap: None,
+            scaling: None,
+            step_size: None,
+            subtract_pre_combat: false,
+        },
+        TargetScope::SelfOnly,
+    );
+    zero_conv.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, zero_conv);
+
+    let mut delayed_trigger = effect(
+        "delayed_proc",
+        EffectPayload::TriggeredDamage {
+            skill: EntityId(52),
+            damage_type: DamageType::RegularDirect,
+            delayed: true,
+            repetitions: 1,
+        },
+        TargetScope::SelfOnly,
+    );
+    delayed_trigger.condition = Condition::SkillIs(EntityId(50));
+    delayed_trigger.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, delayed_trigger);
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    input.combo.hits[0].include_secondary_damage = true;
+    input.combo.hits[0].include_delayed_damage = false;
+    let direct_trace = engine.evaluate_combo(&input)?;
+    assert!(
+        direct_trace.needs_verify.is_empty(),
+        "irrelevant effects must not appear: {:?}",
+        direct_trace.needs_verify
+    );
+
+    // Enable delayed damage -> delayed_proc actually fires and appears.
+    let mut delayed_input = input.clone();
+    delayed_input.combo.hits[0].include_delayed_damage = true;
+    let delayed_trace = engine.evaluate_combo(&delayed_input)?;
+    assert_eq!(
+        delayed_trace.needs_verify,
+        BTreeSet::from(["custom/delayed_proc".to_owned()])
+    );
+
+    // Switch to Sharpen hit -> field_sharp_cd now actually hits and appears.
+    let mut sharpen_input = input.clone();
+    sharpen_input.combo.hits[0].skill = EntityId(51);
+    if let AgentBuild::Panel(panel) = &mut sharpen_input.team.first.build {
+        panel.stats[PreCombatDefense] = 1000.0;
+        panel.stats[PreCombatCritRate] = 1.0;
+        panel.stats[PreCombatSharpCritDamage] = 1.5;
+    }
+    let sharpen_trace = engine.evaluate_combo(&sharpen_input)?;
+    assert_eq!(
+        sharpen_trace.needs_verify,
+        BTreeSet::from(["custom/field_sharp_cd".to_owned()])
+    );
+
+    // Custom skill (Provisional) + chained NeedsVerify conversion (Second HP -> First ATK).
+    let mut chain_input = input.clone();
+    chain_input.custom_skills.push(skill(
+        9901,
+        DamageType::RegularDirect,
+        Element::Fire,
+        DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        },
+    ));
+    chain_input.combo.hits[0].skill = EntityId(9901);
+    let mut second_hp = stat(
+        "second_hp_nv",
+        CombatDirectHp,
+        1000.0,
+        TargetScope::SelfOnly,
+    );
+    second_hp.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut chain_input, Second, second_hp);
+    add(
+        &mut chain_input,
+        Second,
+        effect(
+            "hp_to_team_atk",
+            EffectPayload::StatConvert {
+                from_owner: StatOwner::Source,
+                from: PreCombatHp,
+                from_stage: ReadStage::CombatBeforeConversion,
+                to: CombatDirectAttack,
+                threshold: 0.0,
+                ratio: 0.1,
+                absolute_cap: None,
+                scaling: None,
+                step_size: None,
+                subtract_pre_combat: false,
+            },
+            TargetScope::Team,
+        ),
+    );
+    let chain_trace = engine.evaluate_combo(&chain_input)?;
+    assert_eq!(
+        chain_trace.needs_verify,
+        BTreeSet::from(["custom/second_hp_nv".to_owned(), "skill/9901".to_owned()])
+    );
+    assert_eq!(
+        chain_trace
+            .verification_notices
+            .iter()
+            .map(|n| (n.id.as_str(), n.evidence))
+            .collect::<Vec<_>>(),
+        vec![
+            ("custom/second_hp_nv", EvidenceLevel::NeedsVerify),
+            ("skill/9901", EvidenceLevel::Provisional),
+        ]
+    );
     Ok(())
 }

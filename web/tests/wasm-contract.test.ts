@@ -457,6 +457,8 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
             (h) => h.damage_type === 'sharpen' && h.element === 'genesis_flare' && h.totals.damage > 0,
           ),
         ).toBe(true)
+        expect(sbTrace.needs_verify).toEqual([])
+        expect(sbTrace.verification_notices).toEqual([])
 
         const kafka = catalog.agents.find((a) => a.id === 1651)
         expect(kafka).toBeDefined()
@@ -474,6 +476,16 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
         expect(kTrace.totals.damage).toBeGreaterThan(10_000)
         expect(
           kTrace.hits.some((h) => h.damage_type === 'polarity_disorder' && h.totals.damage > 0),
+        ).toBe(true)
+        expect(kTrace.needs_verify).toContain('policy/anomaly_attribution_and_additional_multiplier')
+        expect(
+          kTrace.verification_notices?.some(
+            (n) =>
+              n.id === 'policy/anomaly_attribution_and_additional_multiplier' &&
+              n.evidence === 'needs_verify' &&
+              n.title.length > 0 &&
+              n.detail.length > 0,
+          ),
         ).toBe(true)
 
         const robin = catalog.agents.find((a) => a.id === 1661)

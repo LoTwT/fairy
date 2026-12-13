@@ -522,12 +522,23 @@ export interface HitTrace {
   radiance_samples?: RadianceSampleTrace[]
 }
 
+export type VerificationNoticeKind = 'policy' | 'skill' | 'effect'
+
+export interface VerificationNotice {
+  id: string
+  kind: VerificationNoticeKind
+  evidence: EvidenceLevel
+  title: string
+  detail: string
+}
+
 export interface TracePath {
   totals: FastPath
   policy: Record<string, unknown>
   buff_groups: BuffGroup[]
   hits: HitTrace[]
   needs_verify: string[]
+  verification_notices?: VerificationNotice[]
 }
 
 export interface ToggleDelta {
@@ -575,6 +586,7 @@ export interface AnalysisReport {
   damage_paths: Partial<Record<DamageType, PathBreakdown>>
   hits: unknown[]
   needs_verify: string[]
+  verification_notices?: VerificationNotice[]
   substat_weights: SubstatWeight[]
   main_stat_comparisons: MainStatComparison[]
 }

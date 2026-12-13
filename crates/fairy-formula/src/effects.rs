@@ -676,7 +676,7 @@ pub fn source_slot(source: &EffectSource) -> Option<AgentSlot> {
     }
 }
 
-fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
+pub(crate) fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
     match source {
         EffectSource::Enemy { .. } => Some(EffectRecipient::Enemy),
         EffectSource::Bangboo { .. } => Some(EffectRecipient::Bangboo),

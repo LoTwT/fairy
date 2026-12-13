@@ -196,10 +196,29 @@ pub fn format_calc_markdown(
         );
     }
 
-    if !trace.needs_verify.is_empty() {
+    if !trace.verification_notices.is_empty() {
         let _ = writeln!(
             out,
-            "\n> 注：本次计算涉及 {} 项 `NeedsVerify` 待实测条目。",
+            "\n## 本次命中的待确认条目（{} 项）\n",
+            trace.verification_notices.len()
+        );
+        for notice in &trace.verification_notices {
+            let level = match notice.evidence {
+                fairy_schema::EvidenceLevel::VerifiedInGame => "已实测 / VerifiedInGame",
+                fairy_schema::EvidenceLevel::Consensus => "双源共识 / Consensus",
+                fairy_schema::EvidenceLevel::NeedsVerify => "待实测 / NeedsVerify",
+                fairy_schema::EvidenceLevel::Provisional => "暂定口径 / Provisional",
+            };
+            let _ = writeln!(
+                out,
+                "- **{}**（{}，`{}`）：{}",
+                notice.title, level, notice.id, notice.detail
+            );
+        }
+    } else if !trace.needs_verify.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n> 注：本次计算涉及 {} 项待确认条目（未附带中文说明，保留原始标识）。",
             trace.needs_verify.len()
         );
     }

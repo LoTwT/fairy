@@ -12,6 +12,11 @@ import {
   formatSignedPercent,
   SLOT_LABELS,
 } from '../constants/labels'
+import {
+  resolveVerificationNotices,
+  summarizeEvidenceCounts,
+  type DisplayVerificationNotice,
+} from '../constants/verificationNotices'
 import type { DamageType, HitTrace, SegmentTrace } from '../types/fairy'
 
 const props = defineProps<{
@@ -22,6 +27,27 @@ const expandedHits = reactive<Record<number, boolean>>({})
 const needsVerifyExpanded = ref(false)
 
 const trace = computed(() => props.store.trace.value)
+
+const verificationNotices = computed<DisplayVerificationNotice[]>(() =>
+  resolveVerificationNotices(trace.value),
+)
+
+const verificationSummaryBadges = computed(() =>
+  summarizeEvidenceCounts(verificationNotices.value),
+)
+
+function evidenceBadgeClass(tone: DisplayVerificationNotice['evidence']['tone']): string {
+  switch (tone) {
+    case 'provisional':
+      return 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]'
+    case 'unknown':
+      return 'border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+    case 'verified':
+      return 'border-[var(--positive)] bg-[var(--positive-soft)] text-[var(--positive)]'
+    default:
+      return 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]'
+  }
+}
 
 const totalDamage = computed(() => trace.value?.totals.damage ?? 0)
 
@@ -185,26 +211,34 @@ function toggleExpand(index: number) {
       </div>
     </div>
 
-    <!-- Compact collapsible NeedsVerify notice strip (preserves first-screen hierarchy) -->
+    <!-- Compact collapsible verification notice strip (only actually-hit items) -->
     <div
-      v-if="trace.needs_verify.length > 0"
+      v-if="verificationNotices.length > 0"
       role="status"
       class="rounded-[8px] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3.5 py-2.5 text-xs"
     >
       <button
         type="button"
-        class="flex w-full items-center justify-between gap-2 text-left"
+        class="flex w-full flex-wrap items-center justify-between gap-2 text-left"
         :aria-expanded="needsVerifyExpanded"
         @click="needsVerifyExpanded = !needsVerifyExpanded"
       >
-        <span class="flex items-center gap-2 font-medium text-[var(--warning)]">
+        <span class="flex flex-wrap items-center gap-2 font-medium text-[var(--warning)]">
           <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
           <span>
-            本次计算命中 {{ trace.needs_verify.length }} 项待实测确认条目（NeedsVerify）
+            本次计算实际命中 {{ verificationNotices.length }} 项待确认条目
+          </span>
+          <span
+            v-for="badge in verificationSummaryBadges"
+            :key="`${badge.tone}-${badge.label}`"
+            class="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+            :class="evidenceBadgeClass(badge.tone)"
+          >
+            {{ badge.label }} {{ badge.count }}
           </span>
         </span>
         <span class="flex shrink-0 items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-          <span>{{ needsVerifyExpanded ? '收起' : '查看条目' }}</span>
+          <span>{{ needsVerifyExpanded ? '收起说明' : '查看说明' }}</span>
           <ChevronDown v-if="needsVerifyExpanded" class="h-3.5 w-3.5" />
           <ChevronRight v-else class="h-3.5 w-3.5" />
         </span>
@@ -215,17 +249,42 @@ function toggleExpand(index: number) {
         class="mt-2.5 space-y-2 border-t border-[var(--warning-border)] pt-2.5"
       >
         <p class="text-[11px] text-[var(--text-secondary)]">
-          以下规则或机制系数尚未完成全部游戏内实测，当前结果供参考对比，后续可能随实测修订：
+          仅列出本次组合实际参与结算、且尚未完成全部游戏内实测的规则或边界，当前结果供参考对比：
         </p>
-        <div class="flex flex-wrap gap-1.5">
-          <code
-            v-for="item in trace.needs_verify"
-            :key="item"
-            class="font-mono-num rounded-[5px] border border-[var(--warning-border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-primary)]"
+        <ul class="space-y-2">
+          <li
+            v-for="notice in verificationNotices"
+            :key="notice.id"
+            class="rounded-[6px] border border-[var(--warning-border)] bg-[var(--bg-surface)] px-3 py-2"
           >
-            {{ item }}
-          </code>
-        </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                >
+                  {{ notice.kindLabel }}
+                </span>
+                <span class="font-medium text-[var(--text-primary)]">
+                  {{ notice.title }}
+                </span>
+              </div>
+              <span
+                class="rounded-[4px] border px-1.5 py-0.5 text-[10px] font-medium"
+                :class="evidenceBadgeClass(notice.evidence.tone)"
+              >
+                {{ notice.evidence.label }} · {{ notice.evidence.code }}
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+              {{ notice.detail }}
+            </p>
+            <div class="mt-1">
+              <code class="font-mono-num text-[10px] text-[var(--text-muted)]">
+                {{ notice.id }}
+              </code>
+            </div>
+          </li>
+        </ul>
       </div>
     </div>
 
