@@ -2772,3 +2772,366 @@ it('preserves independent account ownership across default merge, single-disc re
     available: false,
   })
 })
+
+it('retains known disc identity on inventory replacement and refuses stat fallback to another account disc', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const acctASlot1: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:42',
+    slot: 1,
+    equipped_by: 1091,
+    locked: true,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  store.inventoryDiscs.value = [acctASlot1]
+  await store.applyImportedAgentToSlot('first', {
+    name: '星见雅',
+    build: {
+      ...store.calcInput.value!.team.first,
+      build: {
+        mode: 'disc',
+        input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+      },
+    },
+  })
+  await store.runEvaluateNow()
+  expect(store.getEquippedInventoryDisc('first', 0)?.id).toBe(acctASlot1.id)
+
+  // Replace inventory with ONLY Account B's :99 (same agent, slot, and identical stats) + a free disc
+  const acctBSameStats99: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:99',
+    slot: 1,
+    equipped_by: 1091,
+    locked: true,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  const acctBFree100: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:100',
+    slot: 1,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }],
+    },
+  }
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [acctBSameStats99, acctBFree100],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'replace-inventory',
+  )
+
+  // Tracked identity (:42) must NOT be lost or fall back to stat-matching Account B's :99
+  expect(store.getEquippedInventoryDisc('first', 0)).toBeNull()
+  const candidatesAfterReplace = new Map(
+    store.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(candidatesAfterReplace.get(acctBSameStats99.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+  const calcBeforeReject = JSON.stringify(store.calcInput.value)
+  const invBeforeReject = JSON.stringify(store.inventoryDiscs.value)
+  const evalsBeforeReject = evalSpy.mock.calls.length
+  expect((await store.replaceSlotDisc('first', 0, acctBSameStats99.id)).ok).toBe(false)
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBeforeReject)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBeforeReject)
+  expect(evalSpy.mock.calls.length).toBe(evalsBeforeReject)
+
+  // A second replace-inventory still remembers mismatched identity :42 and never guesses :99
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [acctBSameStats99, acctBFree100],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'replace-inventory',
+  )
+  expect(store.getEquippedInventoryDisc('first', 0)).toBeNull()
+
+  // Replacing slot 1 with the free disc updates only :100 and leaves Account B's :99 untouched
+  expect(await store.replaceSlotDisc('first', 0, acctBFree100.id)).toEqual({ ok: true })
+  const invAfterFreeReplace = new Map(store.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(invAfterFreeReplace.get(acctBFree100.id)).toMatchObject({ equipped_by: 1091, locked: false })
+  expect(invAfterFreeReplace.get(acctBSameStats99.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+
+  // Clearing local inventory then importing Account B also preserves seeded Account A identity
+  store.inventoryDiscs.value = [acctASlot1]
+  await store.applyImportedAgentToSlot('first', {
+    name: '星见雅',
+    build: {
+      ...store.calcInput.value!.team.first,
+      build: {
+        mode: 'disc',
+        input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+      },
+    },
+  })
+  store.clearImportedUserData()
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [acctBSameStats99],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'merge',
+  )
+  expect(store.getEquippedInventoryDisc('first', 0)).toBeNull()
+  expect(
+    store.getDiscSlotCandidates('first', 0).find((c) => c.disc.id === acctBSameStats99.id),
+  ).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+})
+
+it('preserves newly merged explicit ownership on previously free discs without an explicit replacement record', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: {
+      mode: 'disc',
+      input: { discs: teammateDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof teammateDiscs },
+    },
+  }
+
+  const packX: InventoryDisc = {
+    id: 'pack-X',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  const packYFree: InventoryDisc = {
+    id: 'pack-Y',
+    slot: 1,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [{ stat: 'pre_combat_attack_percent', value: 0.06 }],
+    },
+  }
+  const packFree1: InventoryDisc = {
+    id: 'pack-free-1',
+    slot: 1,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 1800 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  const packFree2: InventoryDisc = {
+    id: 'pack-free-2',
+    slot: 1,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }],
+    },
+  }
+  store.inventoryDiscs.value = [packX, packYFree, packFree1, packFree2]
+  await store.runEvaluateNow()
+
+  // Default merge imports pack-Y explicitly equipped by 1091 without any replacement of pack-Y
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [{ ...packYFree, equipped_by: 1091 }],
+    warnings: [],
+  })
+  await store.runImportJson('[]', 'drive-discs', 'merge')
+
+  // pack-Y MUST preserve explicit equipped_by: 1091 (not wiped because it was previously null)
+  const afterMerge = new Map(store.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(afterMerge.get('pack-X')).toMatchObject({ equipped_by: 1091, locked: false })
+  expect(afterMerge.get('pack-Y')).toMatchObject({ equipped_by: 1091, locked: true })
+
+  // Agent 1011 (second) must see pack-Y as occupied and cannot equip it
+  expect(
+    store.getDiscSlotCandidates('second', 0).find((c) => c.disc.id === 'pack-Y'),
+  ).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」装备',
+  })
+  const calcBeforeReject = JSON.stringify(store.calcInput.value)
+  const invBeforeReject = JSON.stringify(store.inventoryDiscs.value)
+  const evalsBeforeReject = evalSpy.mock.calls.length
+  expect((await store.replaceSlotDisc('second', 0, 'pack-Y')).ok).toBe(false)
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBeforeReject)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBeforeReject)
+  expect(evalSpy.mock.calls.length).toBe(evalsBeforeReject)
+
+  // Agent 1091 (first) sees pack-Y with neutral occupancy wording
+  expect(
+    store.getDiscSlotCandidates('first', 0).find((c) => c.disc.id === 'pack-Y'),
+  ).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」其他配装占用',
+  })
+
+  // Contrast: explicit replacement chain (pack-X -> pack-free-1 -> pack-free-2) DOES clear pack-X
+  // upon re-importing the original backpack, while still keeping unreplaced pack-Y at 1091
+  expect(await store.replaceSlotDisc('first', 0, 'pack-free-1')).toEqual({ ok: true })
+  expect(await store.replaceSlotDisc('first', 0, 'pack-free-2')).toEqual({ ok: true })
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [
+      { ...packX, equipped_by: 1091 },
+      { ...packYFree, equipped_by: 1091 },
+      { ...packFree1, equipped_by: null },
+      { ...packFree2, equipped_by: null },
+    ],
+    warnings: [],
+  })
+  await store.runImportJson('[]', 'drive-discs', 'merge')
+
+  const afterChainReimport = new Map(store.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(afterChainReimport.get('pack-X')?.equipped_by).toBeNull()
+  expect(afterChainReimport.get('pack-free-1')?.equipped_by).toBeNull()
+  expect(afterChainReimport.get('pack-free-2')).toMatchObject({ equipped_by: 1091, locked: true })
+  expect(afterChainReimport.get('pack-Y')).toMatchObject({ equipped_by: 1091, locked: true })
+})
+
+it('shows cross-account occupancy wording only when both discs have known distinct Enka account prefixes', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+
+  const altPiece: DiscPiece = {
+    set: 31000,
+    level: 15,
+    rank: 4,
+    main_stat: { stat: 'pre_combat_hp', value: 2200 },
+    sub_stats: [{ stat: 'pre_combat_attack_percent', value: 0.06 }],
+  }
+
+  const currentEnkaA: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:42',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  const genericBackupOccupied: InventoryDisc = {
+    id: 'backup-generic-99',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: altPiece,
+  }
+  const sameEnkaOccupied: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:99',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: altPiece,
+  }
+  const otherEnkaOccupied: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:99',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: altPiece,
+  }
+
+  store.inventoryDiscs.value = [
+    currentEnkaA,
+    genericBackupOccupied,
+    sameEnkaOccupied,
+    otherEnkaOccupied,
+  ]
+  await store.runEvaluateNow()
+
+  const byIdFromEnka = new Map(
+    store.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(byIdFromEnka.get(currentEnkaA.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+    unavailableReason: '当前已装备',
+  })
+  expect(byIdFromEnka.get(genericBackupOccupied.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」其他配装占用',
+  })
+  expect(byIdFromEnka.get(sameEnkaOccupied.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」其他配装占用',
+  })
+  expect(byIdFromEnka.get(otherEnkaOccupied.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+
+  // Reverse direction: generic current disc vs Enka-prefixed candidate also stays neutral
+  const currentGeneric: InventoryDisc = {
+    id: 'backup-generic-42',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  store.inventoryDiscs.value = [currentGeneric, otherEnkaOccupied]
+  const byIdFromGeneric = new Map(
+    store.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(byIdFromGeneric.get(otherEnkaOccupied.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」其他配装占用',
+  })
+})

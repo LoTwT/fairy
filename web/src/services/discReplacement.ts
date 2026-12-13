@@ -76,15 +76,25 @@ export interface DiscIdPrefixMigration {
   toPrefix: string
 }
 
+export interface ExplicitDiscReplacementRecord {
+  unequippedDiscId: string
+  replacedByDiscId: string
+  agentId: number
+  discSlot: number
+}
+
 export function extractEnkaAccountPrefix(discId: string): string | null {
   return ENKA_ACCOUNT_PREFIX_RE.exec(discId)?.[1] ?? null
 }
 
-export function hasConflictingAccountScope(idA: string, idB: string): boolean {
+export function areKnownDifferentAccounts(
+  idA: string | null | undefined,
+  idB: string | null | undefined,
+): boolean {
+  if (!idA || !idB) return false
   const acctA = extractEnkaAccountPrefix(idA)
   const acctB = extractEnkaAccountPrefix(idB)
-  if (acctA === null && acctB === null) return false
-  return acctA !== acctB
+  return acctA !== null && acctB !== null && acctA !== acctB
 }
 
 export type DiscCandidateStatus =
@@ -364,15 +374,15 @@ export function matchInventoryDiscForSlot(params: {
     areDiscPiecesEqual(item.piece, currentPiece)
 
   if (trackedDiscId) {
+    // Rule 1: When an exact disc ID is already known for this slot, match strictly by full ID
+    // and never fall back to stat-based guessing if that ID is absent or belongs elsewhere.
     const tracked = inventory.find(
       (item) =>
         baseMatches(item) &&
         item.id === trackedDiscId &&
         (item.equipped_by === agentId || item.equipped_by === null),
     )
-    if (tracked) {
-      return { disc: tracked, ambiguousIds: new Set() }
-    }
+    return { disc: tracked ?? null, ambiguousIds: new Set() }
   }
 
   const matches = inventory.filter((item) => baseMatches(item) && item.equipped_by === agentId)
@@ -452,35 +462,66 @@ function mapDiscIdWithMigration(
   return discId
 }
 
+function isExplicitlySupersededByActiveDisc(
+  discId: string,
+  agentId: number,
+  discSlot: number,
+  explicitlyReplacedById: ReadonlyMap<string, ExplicitDiscReplacementRecord>,
+  reconciledOwnerById: ReadonlyMap<string, number>,
+): boolean {
+  const visited = new Set<string>()
+  let cursor = discId
+  while (!visited.has(cursor)) {
+    visited.add(cursor)
+    const record = explicitlyReplacedById.get(cursor)
+    if (!record || record.agentId !== agentId || record.discSlot !== discSlot) {
+      return false
+    }
+    if (reconciledOwnerById.get(record.replacedByDiscId) === agentId) {
+      return true
+    }
+    cursor = record.replacedByDiscId
+  }
+  return false
+}
+
 export function reconcileInventoryWithActiveTeam(params: {
-  previousInventory: readonly InventoryDisc[]
   nextInventory: readonly InventoryDisc[]
   activeTeamRefs: readonly ActiveTeamDiscRef[]
+  explicitlyReplacedRecords?: readonly ExplicitDiscReplacementRecord[]
   idMigration?: DiscIdPrefixMigration | null
 }): {
   inventory: InventoryDisc[]
-  survivingTrackedRefs: ActiveTeamDiscRef[]
+  preservedTrackedRefs: ActiveTeamDiscRef[]
+  migratedReplacementRecords: ExplicitDiscReplacementRecord[]
 } {
-  const { previousInventory, nextInventory, activeTeamRefs, idMigration } = params
+  const { nextInventory, activeTeamRefs, explicitlyReplacedRecords = [], idMigration } = params
+
+  const migratedReplacementRecords = explicitlyReplacedRecords.map((record) => ({
+    ...record,
+    unequippedDiscId: mapDiscIdWithMigration(record.unequippedDiscId, idMigration),
+    replacedByDiscId: mapDiscIdWithMigration(record.replacedByDiscId, idMigration),
+  }))
+
   if (activeTeamRefs.length === 0) {
-    return { inventory: [...nextInventory], survivingTrackedRefs: [] }
+    return {
+      inventory: [...nextInventory],
+      preservedTrackedRefs: [],
+      migratedReplacementRecords,
+    }
   }
 
   const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
-  const previouslyUnequippedIds = new Set<string>()
-  for (const prev of previousInventory) {
-    if (!isPlainObject(prev) || typeof prev.id !== 'string' || prev.equipped_by !== null) continue
-    previouslyUnequippedIds.add(mapDiscIdWithMigration(prev.id, idMigration))
-  }
-
   const reconciledOwnerById = new Map<string, number>()
-  const claimedSlotsByAgent = new Map<string, Set<string>>()
-  const survivingTrackedRefs: ActiveTeamDiscRef[] = []
+  const preservedTrackedRefs: ActiveTeamDiscRef[] = []
 
   for (const ref of activeTeamRefs) {
     const discSlot = ref.discIndex + 1
     // Only map a legacy disc ID when explicit same-account migration evidence is supplied.
     const expectedDiscId = mapDiscIdWithMigration(ref.discId, idMigration)
+    // Rule 1: Always retain the known disc identity for this slot even when absent from
+    // nextInventory, so subsequent lookups never lose identity and guess another disc by stats.
+    preservedTrackedRefs.push({ ...ref, discId: expectedDiscId })
 
     const matched = nextInventory.find(
       (item) =>
@@ -502,11 +543,11 @@ export function reconcileInventoryWithActiveTeam(params: {
     }
 
     reconciledOwnerById.set(matched.id, ref.agentId)
-    const slotKey = `${ref.agentId}:${discSlot}`
-    const slotIds = claimedSlotsByAgent.get(slotKey) ?? new Set<string>()
-    slotIds.add(matched.id)
-    claimedSlotsByAgent.set(slotKey, slotIds)
-    survivingTrackedRefs.push({ ...ref, discId: matched.id })
+  }
+
+  const explicitlyReplacedById = new Map<string, ExplicitDiscReplacementRecord>()
+  for (const record of migratedReplacementRecords) {
+    explicitlyReplacedById.set(record.unequippedDiscId, record)
   }
 
   const inventory = nextInventory.map((item) => {
@@ -515,26 +556,25 @@ export function reconcileInventoryWithActiveTeam(params: {
     if (reconciledAgent !== undefined) {
       return item.equipped_by === reconciledAgent ? item : { ...item, equipped_by: reconciledAgent }
     }
+    // Rule 3: Only clear an incoming equipped_by when an explicit replaceSlotDisc operation
+    // unequipped this exact disc in favor of a disc still actively reconciled on that agent.
     if (
       typeof item.equipped_by === 'number' &&
       typeof item.slot === 'number' &&
-      previouslyUnequippedIds.has(item.id)
+      isExplicitlySupersededByActiveDisc(
+        item.id,
+        item.equipped_by,
+        item.slot,
+        explicitlyReplacedById,
+        reconciledOwnerById,
+      )
     ) {
-      const slotIds = claimedSlotsByAgent.get(`${item.equipped_by}:${item.slot}`)
-      if (
-        slotIds &&
-        !slotIds.has(item.id) &&
-        Array.from(slotIds).some((claimedId) => !hasConflictingAccountScope(claimedId, item.id))
-      ) {
-        // Only clear a disc that was already explicitly unequipped in previousInventory within
-        // a non-conflicting account scope; never clear another account's or newly imported ownership.
-        return { ...item, equipped_by: null }
-      }
+      return { ...item, equipped_by: null }
     }
     return item
   })
 
-  return { inventory, survivingTrackedRefs }
+  return { inventory, preservedTrackedRefs, migratedReplacementRecords }
 }
 
 export function evaluateDiscReplacementCandidate(params: {
@@ -542,6 +582,7 @@ export function evaluateDiscReplacementCandidate(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
+  knownCurrentDiscId?: string | null
   ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
@@ -553,6 +594,7 @@ export function evaluateDiscReplacementCandidate(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
+    knownCurrentDiscId,
     ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
@@ -611,13 +653,16 @@ export function evaluateDiscReplacementCandidate(params: {
 
   if (disc.equipped_by === targetAgentId) {
     const ownerName = resolveAgentName(targetAgentId)
-    const conflictingAccount =
-      currentEquippedDiscId !== null && hasConflictingAccountScope(currentEquippedDiscId, disc.id)
+    // Rule 4: Only describe cross-account occupancy when BOTH discs have known, distinct account prefixes.
+    const confirmedCrossAccount = areKnownDifferentAccounts(
+      currentEquippedDiscId ?? knownCurrentDiscId ?? null,
+      disc.id,
+    )
     return {
       disc,
       status: 'occupied-other',
       available: false,
-      unavailableReason: conflictingAccount
+      unavailableReason: confirmedCrossAccount
         ? ownerName
           ? `已被其他账号的「${ownerName}」装备`
           : `已被其他账号的角色 #${targetAgentId} 装备`
@@ -668,6 +713,7 @@ export function listDiscSlotCandidates(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
+  knownCurrentDiscId?: string | null
   ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
@@ -679,6 +725,7 @@ export function listDiscSlotCandidates(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
+    knownCurrentDiscId,
     ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
@@ -694,6 +741,7 @@ export function listDiscSlotCandidates(params: {
         expectedSlot,
         targetAgentId,
         currentEquippedDiscId,
+        knownCurrentDiscId,
         ambiguousCurrentDiscIds,
         otherTeamSlotOccupants,
         knownSetIds,

@@ -46,6 +46,7 @@ import {
   type ActiveTeamDiscRef,
   type DiscReplacementCandidate,
   type DiscReplacementResult,
+  type ExplicitDiscReplacementRecord,
   type MatchedInventoryDiscResult,
 } from '../services/discReplacement'
 import type {
@@ -214,6 +215,8 @@ export function useWorkbench() {
     string,
     [string | null, string | null, string | null, string | null, string | null, string | null]
   >()
+  // Explicit session-scoped replacement history: only discs actually unequipped by replaceSlotDisc
+  const explicitlyReplacedRecords = new Map<string, ExplicitDiscReplacementRecord>()
   const samplePanelSlots = reactive<Record<AgentSlot, boolean>>({
     first: false,
     second: false,
@@ -444,6 +447,17 @@ export function useWorkbench() {
     return matchEquippedInventoryDisc(slot, discIndex).disc
   }
 
+  function seedTrackedEquippedDiscIdsForSlot(slot: AgentSlot, build: AgentBuildInput) {
+    if (build.build.mode !== 'disc') return
+    for (let discIndex = 0; discIndex < 6; discIndex += 1) {
+      if (getTrackedEquippedDiscId(slot, build.agent, discIndex) !== null) continue
+      const matched = matchEquippedInventoryDisc(slot, discIndex).disc
+      if (matched) {
+        setTrackedEquippedDiscId(slot, build.agent, discIndex, matched.id)
+      }
+    }
+  }
+
   function parseDraftKey(key: string): { slot: AgentSlot; agentId: number } | null {
     const sep = key.indexOf(':')
     if (sep <= 0) return null
@@ -482,7 +496,12 @@ export function useWorkbench() {
               duplicateIds: duplicateInventoryDiscIds.value,
               excludeIds: claimedIds,
             })
-        const discId = matched && !claimedIds.has(matched.id) ? matched.id : null
+        const discId =
+          matched && !claimedIds.has(matched.id)
+            ? matched.id
+            : trackedId && !claimedIds.has(trackedId)
+              ? trackedId
+              : null
         if (!discId) continue
         claimedIds.add(discId)
         refs.push({
@@ -535,6 +554,7 @@ export function useWorkbench() {
       expectedSlot: discIndex + 1,
       targetAgentId: build.agent,
       currentEquippedDiscId: currentMatch.disc?.id ?? null,
+      knownCurrentDiscId: getTrackedEquippedDiscId(slot, build.agent, discIndex),
       ambiguousCurrentDiscIds: currentMatch.ambiguousIds,
       otherTeamSlotOccupants,
       knownSetIds: knownDriveDiscSetIds.value,
@@ -591,6 +611,7 @@ export function useWorkbench() {
       expectedSlot: discSlot,
       targetAgentId: agentId,
       currentEquippedDiscId: previousEquipped?.id ?? null,
+      knownCurrentDiscId: getTrackedEquippedDiscId(slot, agentId, discIndex),
       ambiguousCurrentDiscIds: previousMatch.ambiguousIds,
       otherTeamSlotOccupants,
       knownSetIds: knownDriveDiscSetIds.value,
@@ -612,6 +633,15 @@ export function useWorkbench() {
     // Sync ownership strictly on the explicit target and unambiguously replaced disc;
     // never bulk-clear other discs (including other accounts' discs) sharing agentId + slot.
     const previousId = previousEquipped?.id ?? null
+    explicitlyReplacedRecords.delete(candidate.id)
+    if (previousId !== null) {
+      explicitlyReplacedRecords.set(previousId, {
+        unequippedDiscId: previousId,
+        replacedByDiscId: candidate.id,
+        agentId,
+        discSlot,
+      })
+    }
     inventoryDiscs.value = inventoryDiscs.value.map((item) => {
       if (!item || typeof item !== 'object') return item
       if (item.id === candidate.id) {
@@ -1028,11 +1058,19 @@ export function useWorkbench() {
 
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
+    explicitlyReplacedRecords.clear()
     saveDraftForSlot('first', committedInput.team.first)
     if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
     if (committedInput.team.third) saveDraftForSlot('third', committedInput.team.third)
 
     calcInput.value = committedInput
+    seedTrackedEquippedDiscIdsForSlot('first', committedInput.team.first)
+    if (committedInput.team.second) {
+      seedTrackedEquippedDiscIdsForSlot('second', committedInput.team.second)
+    }
+    if (committedInput.team.third) {
+      seedTrackedEquippedDiscIdsForSlot('third', committedInput.team.third)
+    }
     trace.value = result.trace
     evalError.value = null
     evaluating.value = false
@@ -1091,6 +1129,7 @@ export function useWorkbench() {
     for (const key of Object.keys(agentPresetMap)) delete agentPresetMap[Number(key)]
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
+    explicitlyReplacedRecords.clear()
     const myBundleEpoch = ++bundleEpoch
     bundleInfo.value = info
     bundleStatus.value = 'loading'
@@ -1295,6 +1334,7 @@ export function useWorkbench() {
       trackedEquippedDiscIds.delete(draftKey(slot, build.agent))
     }
     setSlotBuild(slot, build)
+    seedTrackedEquippedDiscIdsForSlot(slot, build)
     samplePanelSlots[slot] = sample
     if (!sample) saveDraftForSlot(slot, build)
     if (slot === 'first' && changedAgent) {
@@ -1413,6 +1453,7 @@ export function useWorkbench() {
         }
       }
       samplePanelSlots[slot] = false
+      seedTrackedEquippedDiscIdsForSlot(slot, build)
     }
     scheduleEvaluate(80)
   }
@@ -1957,6 +1998,9 @@ export function useWorkbench() {
     const chosenIds = new Set(discIds)
     const agentId = build.agent
     setTrackedEquippedDiscIdsForLoadout(targetSlot, agentId, discIds)
+    for (const id of discIds) {
+      explicitlyReplacedRecords.delete(id)
+    }
     inventoryDiscs.value = inventoryDiscs.value.map((item) => {
       if (chosenIds.has(item.id)) {
         return { ...item, equipped_by: agentId }
@@ -2011,14 +2055,18 @@ export function useWorkbench() {
           ? result.inventory
           : mergeInventory(previousInventory, result.inventory, payload)
       const reconciled = reconcileInventoryWithActiveTeam({
-        previousInventory,
         nextInventory: mergedInventory,
         activeTeamRefs,
+        explicitlyReplacedRecords: Array.from(explicitlyReplacedRecords.values()),
         idMigration,
       })
       trackedEquippedDiscIds.clear()
-      for (const ref of reconciled.survivingTrackedRefs) {
+      for (const ref of reconciled.preservedTrackedRefs) {
         setTrackedEquippedDiscId(ref.slot, ref.agentId, ref.discIndex, ref.discId)
+      }
+      explicitlyReplacedRecords.clear()
+      for (const record of reconciled.migratedReplacementRecords) {
+        explicitlyReplacedRecords.set(record.unequippedDiscId, record)
       }
       inventoryDiscs.value = reconciled.inventory
       saveSanitizedInventory(inventoryDiscs.value)
@@ -2029,7 +2077,7 @@ export function useWorkbench() {
 
   function clearImportedUserData() {
     invalidateOptimization()
-    trackedEquippedDiscIds.clear()
+    explicitlyReplacedRecords.clear()
     importedAgents.value = []
     inventoryDiscs.value = []
     lastImportResult.value = null
