@@ -3407,8 +3407,9 @@ fn verification_notices_respect_condition_short_circuit_and_state_scope() -> Res
     ]);
     add(&mut input, First, short_circuit_buff);
 
-    // 2. Same-name SelfOnly state granted by Second (NeedsVerify) is invisible to First;
-    //    First's Consensus grant satisfies First's HasTag without blaming Second.
+    // 2. Same-name SelfOnly state granted by Second (NeedsVerify) is invisible to First,
+    //    and a visible Enemy NeedsVerify grant of the same tag must NOT be blamed when
+    //    First's own Consensus grant already short-circuits HasTag in recipient order.
     let shared_tag = StateTag("shared_self_state".to_owned());
     let first_grant = effect(
         "first_state_consensus",
@@ -3424,6 +3425,14 @@ fn verification_notices_respect_condition_short_circuit_and_state_scope() -> Res
     );
     second_grant.evidence = EvidenceLevel::NeedsVerify;
     add(&mut input, Second, second_grant);
+
+    let mut enemy_grant = effect(
+        "enemy_state_nv",
+        EffectPayload::StateGrant(shared_tag.clone()),
+        TargetScope::Enemy,
+    );
+    enemy_grant.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, Second, enemy_grant);
 
     let mut scoped_buff = stat(
         "first_uses_shared_state",
@@ -3443,17 +3452,26 @@ fn verification_notices_respect_condition_short_circuit_and_state_scope() -> Res
     let clean_trace = engine.evaluate_combo(&input)?;
     assert!(
         clean_trace.needs_verify.is_empty(),
-        "short-circuited branch and invisible same-name state must not be reported: {:?}",
+        "short-circuited branch, invisible state, and later visible state must not be reported: {:?}",
         clean_trace.needs_verify
     );
 
-    // Positive check: when First's visible grant itself is NeedsVerify, it IS reported.
+    // Positive check 1: when First's visible grant itself is NeedsVerify, it IS reported.
     let mut visible_nv_input = input.clone();
     visible_nv_input.buffs.custom_buffs[2].effect.evidence = EvidenceLevel::NeedsVerify;
     let visible_trace = engine.evaluate_combo(&visible_nv_input)?;
     assert_eq!(
         visible_trace.needs_verify,
         BTreeSet::from(["custom/first_state_consensus".to_owned()])
+    );
+
+    // Positive check 2: when First's own grant is removed, HasTag falls through to Enemy's grant.
+    let mut fallback_enemy_input = input.clone();
+    fallback_enemy_input.buffs.custom_buffs.remove(2);
+    let fallback_enemy_trace = engine.evaluate_combo(&fallback_enemy_input)?;
+    assert_eq!(
+        fallback_enemy_trace.needs_verify,
+        BTreeSet::from(["custom/enemy_state_nv".to_owned()])
     );
     Ok(())
 }
@@ -3670,6 +3688,19 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
         ),
         EvidenceLevel::Consensus,
     ));
+    rules.skills.push(bound_skill(
+        skill(
+            71,
+            DamageType::Turbulence,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 10.0,
+                time_compensation: None,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
 
     let registry = CustomRuleRegistry::standard();
     let engine = Engine {
@@ -3683,17 +3714,21 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
     input.combo.hits[0].attribution.anomaly_trigger = Some(First);
     input.combo.hits[0].context.remaining_seconds = Some(4.0);
 
-    // 1. Default table reports dual-P1 default table wording.
+    // 1. Default table reports both base and compensation from dual-P1 default table.
     let default_trace = engine.evaluate_combo(&input)?;
     assert_eq!(default_trace.verification_notices.len(), 1);
     assert_eq!(
         default_trace.verification_notices[0].id,
         "policy/turbulence_compensation"
     );
+    assert_eq!(
+        default_trace.verification_notices[0].title,
+        "乱流基础倍率表与时间补偿"
+    );
     assert!(
         default_trace.verification_notices[0]
             .detail
-            .contains("双 P1 共识"),
+            .contains("均采用双 P1 共识的六属性默认表"),
         "{}",
         default_trace.verification_notices[0].detail
     );
@@ -3709,6 +3744,10 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
     });
     let ctx_trace = engine.evaluate_combo(&ctx_override)?;
     assert_eq!(ctx_trace.verification_notices.len(), 1);
+    assert_eq!(
+        ctx_trace.verification_notices[0].title,
+        "乱流显式参数与机制归属"
+    );
     assert!(
         ctx_trace.verification_notices[0].detail.contains("显式"),
         "{}",
@@ -3727,10 +3766,9 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
     seg_override.combo.hits[0].skill = EntityId(68);
     let seg_trace = engine.evaluate_combo(&seg_override)?;
     assert_eq!(seg_trace.verification_notices.len(), 1);
-    assert!(
-        seg_trace.verification_notices[0].detail.contains("显式"),
-        "{}",
-        seg_trace.verification_notices[0].detail
+    assert_eq!(
+        seg_trace.verification_notices[0].title,
+        "乱流显式参数与机制归属"
     );
     assert!(
         !seg_trace.verification_notices[0]
@@ -3740,15 +3778,66 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
         seg_trace.verification_notices[0].detail
     );
 
-    // 4. Combo with explicit hit then default-table hit upgrades wording to mention default table.
+    // 4. Explicit base multiplier + default time compensation (multiplier: 10.0, time_compensation: None)
+    //    must report explicit base + default compensation instead of full default table.
+    let mut partial_override = input.clone();
+    partial_override.combo.hits[0].skill = EntityId(71);
+    let partial_trace = engine.evaluate_combo(&partial_override)?;
+    assert_eq!(partial_trace.verification_notices.len(), 1);
+    assert_eq!(
+        partial_trace.verification_notices[0].title,
+        "乱流显式基础倍率与默认时间补偿"
+    );
+    assert!(
+        partial_trace.verification_notices[0]
+            .detail
+            .contains("显式提供的基础倍率"),
+        "{}",
+        partial_trace.verification_notices[0].detail
+    );
+    assert!(
+        partial_trace.verification_notices[0]
+            .detail
+            .contains("仅时间补偿采用双 P1 共识默认表"),
+        "{}",
+        partial_trace.verification_notices[0].detail
+    );
+    assert!(
+        !partial_trace.verification_notices[0]
+            .detail
+            .contains("六属性默认表"),
+        "{}",
+        partial_trace.verification_notices[0].detail
+    );
+
+    // 5. Combo with explicit hit + default-table hit reports mixed parameter sources,
+    //    not uniformly default table.
     let mut mixed = seg_override.clone();
     mixed.combo.hits.push(input.combo.hits[0].clone());
     let mixed_trace = engine.evaluate_combo(&mixed)?;
     assert_eq!(mixed_trace.verification_notices.len(), 1);
+    assert_eq!(
+        mixed_trace.verification_notices[0].title,
+        "乱流混合参数来源与机制归属"
+    );
     assert!(
         mixed_trace.verification_notices[0]
             .detail
-            .contains("双 P1 共识"),
+            .contains("混合参数来源"),
+        "{}",
+        mixed_trace.verification_notices[0].detail
+    );
+    assert!(
+        mixed_trace.verification_notices[0]
+            .detail
+            .contains("同时包含双 P1 共识默认表与显式参数"),
+        "{}",
+        mixed_trace.verification_notices[0].detail
+    );
+    assert!(
+        !mixed_trace.verification_notices[0]
+            .detail
+            .contains("均采用双 P1 共识"),
         "{}",
         mixed_trace.verification_notices[0].detail
     );

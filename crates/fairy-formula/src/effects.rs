@@ -1014,22 +1014,18 @@ impl Contexts<'_> {
                 (!matched, child_deps)
             }
             Condition::HasTag(tag) => {
-                let mut matched_states = Vec::new();
-                for recipient in visible_state_recipients(candidate, self.event, tag) {
-                    if states.contains(&(recipient, tag))
-                        && !matched_states.contains(&(recipient, tag))
-                    {
-                        matched_states.push((recipient, tag));
-                    }
+                match visible_state_recipients(candidate, self.event, tag)
+                    .find(|&recipient| states.contains(&(recipient, tag)))
+                {
+                    Some(recipient) => (
+                        true,
+                        ConditionDeps {
+                            stats: Vec::new(),
+                            states: vec![(recipient, tag)],
+                        },
+                    ),
+                    None => (false, ConditionDeps::default()),
                 }
-                let matched = !matched_states.is_empty();
-                (
-                    matched,
-                    ConditionDeps {
-                        stats: Vec::new(),
-                        states: matched_states,
-                    },
-                )
             }
             Condition::StatAtLeast {
                 owner,

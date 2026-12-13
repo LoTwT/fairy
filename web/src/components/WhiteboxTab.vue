@@ -13,6 +13,7 @@ import {
   SLOT_LABELS,
 } from '../constants/labels'
 import {
+  describeVerificationBanner,
   resolveVerificationNotices,
   summarizeEvidenceCounts,
   type DisplayVerificationNotice,
@@ -34,6 +35,10 @@ const verificationNotices = computed<DisplayVerificationNotice[]>(() =>
 
 const verificationSummaryBadges = computed(() =>
   summarizeEvidenceCounts(verificationNotices.value),
+)
+
+const verificationBannerCopy = computed(() =>
+  describeVerificationBanner(verificationNotices.value),
 )
 
 function evidenceBadgeClass(tone: DisplayVerificationNotice['evidence']['tone']): string {
@@ -226,7 +231,7 @@ function toggleExpand(index: number) {
         <span class="flex flex-wrap items-center gap-2 font-medium text-[var(--warning)]">
           <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
           <span>
-            本次计算实际命中 {{ verificationNotices.length }} 项待确认条目
+            {{ verificationBannerCopy.heading }}
           </span>
           <span
             v-for="badge in verificationSummaryBadges"
@@ -249,7 +254,7 @@ function toggleExpand(index: number) {
         class="mt-2.5 space-y-2 border-t border-[var(--warning-border)] pt-2.5"
       >
         <p class="text-[11px] text-[var(--text-secondary)]">
-          仅列出本次组合实际参与结算、且尚未完成全部游戏内实测的规则或边界，当前结果供参考对比：
+          {{ verificationBannerCopy.lead }}
         </p>
         <ul class="space-y-2">
           <li

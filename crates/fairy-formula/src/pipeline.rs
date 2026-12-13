@@ -66,23 +66,6 @@ impl TracePath {
         }
     }
 
-    fn record_turbulence_notice(&mut self, uses_default_table: bool) {
-        let notice = turbulence_policy_notice(uses_default_table);
-        if self.needs_verify.insert(notice.id.clone()) {
-            let pos = self
-                .verification_notices
-                .binary_search_by(|existing| existing.id.cmp(&notice.id))
-                .unwrap_or_else(|idx| idx);
-            self.verification_notices.insert(pos, notice);
-        } else if uses_default_table
-            && let Ok(pos) = self
-                .verification_notices
-                .binary_search_by(|existing| existing.id.as_str().cmp(notice.id.as_str()))
-        {
-            self.verification_notices[pos] = notice;
-        }
-    }
-
     pub fn displayed_uncritical_damage(&self) -> f64 {
         self.hits
             .iter()
@@ -803,6 +786,7 @@ impl Prepared<'_> {
         mut panels: Option<&mut PanelSamples>,
     ) -> Result<FastPath> {
         let mut totals = FastPath::default();
+        let mut turbulence_sources = TurbulenceParamSources::default();
         for (combo_index, combo) in self.input.combo.hits.iter().enumerate() {
             let (skill, evidence, unlock) = self.skill(&combo.skill)?;
             let attack = Attack {
@@ -821,7 +805,13 @@ impl Prepared<'_> {
                 &mut Vec::new(),
                 trace.as_deref_mut(),
                 panels.as_deref_mut(),
+                &mut turbulence_sources,
             )?);
+        }
+        if let Some(trace) = trace.as_mut()
+            && turbulence_sources.any()
+        {
+            trace.record_notice(turbulence_policy_notice(turbulence_sources));
         }
         Ok(totals)
     }
@@ -840,6 +830,7 @@ impl Prepared<'_> {
         lineage: &mut Vec<&'a str>,
         mut trace: Option<&mut TracePath>,
         mut panels: Option<&mut PanelSamples>,
+        turbulence_sources: &mut TurbulenceParamSources,
     ) -> Result<FastPath> {
         let owner = self.party.agent(attack.attribution.owner)?;
         ensure!(
@@ -1155,6 +1146,12 @@ impl Prepared<'_> {
                         segment.multiplier = values.base;
                         segment.time_compensation = Some(values.compensation);
                     }
+                    if kind == DamageType::Turbulence && trace.is_some() {
+                        turbulence_sources.record_segment(
+                            segment.multiplier,
+                            segment.time_compensation.is_some(),
+                        );
+                    }
                     anomaly::evaluate(
                         hit,
                         &trigger.stats,
@@ -1370,6 +1367,7 @@ impl Prepared<'_> {
                 lineage,
                 trace.as_deref_mut(),
                 panels.as_deref_mut(),
+                turbulence_sources,
             )?);
             lineage.pop();
         }
@@ -1573,24 +1571,83 @@ fn needs_verification(evidence: EvidenceLevel) -> bool {
     )
 }
 
-fn turbulence_policy_notice(uses_default_table: bool) -> VerificationNotice {
-    let (title, detail) = if uses_default_table {
-        (
-            "乱流基础倍率表与时间补偿",
-            "当前乱流采用双 P1 共识的六属性默认倍率表与类紊乱时间补偿，各元素实测常量与减防归属仍待游戏内终验。",
-        )
-    } else {
-        (
-            "乱流显式参数与机制归属",
-            "当前乱流使用输入或技能段显式提供的基础倍率与时间补偿参数（未使用默认倍率表），但时间补偿结算与减防归属仍待游戏内终验。",
-        )
+#[derive(Clone, Copy, Default)]
+struct TurbulenceParamSources {
+    default_base: bool,
+    explicit_base: bool,
+    default_compensation: bool,
+    explicit_compensation: bool,
+}
+
+impl TurbulenceParamSources {
+    fn record_segment(&mut self, effective_multiplier: f64, has_explicit_compensation: bool) {
+        if has_explicit_compensation {
+            self.explicit_base = true;
+            self.explicit_compensation = true;
+        } else {
+            self.default_compensation = true;
+            if effective_multiplier == 0.0 {
+                self.default_base = true;
+            } else {
+                self.explicit_base = true;
+            }
+        }
+    }
+
+    fn any(self) -> bool {
+        self.default_base
+            || self.explicit_base
+            || self.default_compensation
+            || self.explicit_compensation
+    }
+}
+
+fn turbulence_policy_notice(sources: TurbulenceParamSources) -> VerificationNotice {
+    let (title, detail) = match (
+        sources.default_base,
+        sources.explicit_base,
+        sources.default_compensation,
+        sources.explicit_compensation,
+    ) {
+        (true, false, true, false) => (
+            "乱流基础倍率表与时间补偿".to_owned(),
+            "当前乱流的基础倍率与时间补偿均采用双 P1 共识的六属性默认表，各元素实测常量与减防归属仍待游戏内终验。".to_owned(),
+        ),
+        (false, true, false, true) => (
+            "乱流显式参数与机制归属".to_owned(),
+            "当前乱流的基础倍率与时间补偿均使用显式提供参数（未使用默认表），但时间补偿结算与减防归属仍待游戏内终验。".to_owned(),
+        ),
+        (false, true, true, false) => (
+            "乱流显式基础倍率与默认时间补偿".to_owned(),
+            "当前乱流使用显式提供的基础倍率，仅时间补偿采用双 P1 共识默认表，时间补偿常量与减防归属仍待游戏内终验。".to_owned(),
+        ),
+        (default_base, explicit_base, default_comp, explicit_comp) => {
+            let base_desc = match (default_base, explicit_base) {
+                (true, true) => "基础倍率同时包含双 P1 共识默认表与显式参数",
+                (true, false) => "基础倍率采用双 P1 共识默认表",
+                (false, true) => "基础倍率使用显式参数",
+                (false, false) => "基础倍率来源待确认",
+            };
+            let comp_desc = match (default_comp, explicit_comp) {
+                (true, true) => "时间补偿同时包含双 P1 共识默认表与显式参数",
+                (true, false) => "时间补偿采用双 P1 共识默认表",
+                (false, true) => "时间补偿使用显式参数",
+                (false, false) => "时间补偿来源待确认",
+            };
+            (
+                "乱流混合参数来源与机制归属".to_owned(),
+                format!(
+                    "本次组合中的乱流包含混合参数来源：{base_desc}，{comp_desc}；各元素实测常量与减防归属仍待游戏内终验。"
+                ),
+            )
+        }
     };
     VerificationNotice {
         id: "policy/turbulence_compensation".into(),
         kind: VerificationNoticeKind::Policy,
         evidence: EvidenceLevel::NeedsVerify,
-        title: title.into(),
-        detail: detail.into(),
+        title,
+        detail,
     }
 }
 
@@ -1611,10 +1668,6 @@ fn policy_notice(id: &str) -> VerificationNotice {
         "policy/radiance_multi_sample_attribution" => (
             "多份 / 异元素虚曜耀变归属与取整",
             "单人及顺位流明抗性继承已获实测确认，但多份虚曜样本、非本人提供者或异元素耀变的逐份取整与元素增伤归属仍待实测。",
-        ),
-        "policy/turbulence_compensation" => (
-            "乱流基础倍率表与时间补偿",
-            "当前乱流采用双 P1 共识的六属性倍率表与类紊乱时间补偿，各元素实测常量与减防归属仍待游戏内终验。",
         ),
         "policy/anomaly_attribution_and_additional_multiplier" => (
             "极性紊乱 / 异放额外项归属",
@@ -1728,14 +1781,6 @@ fn add_sample_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
             || ctx.hit.element != Element::Lumen)
     {
         trace.record_notice(policy_notice("policy/radiance_multi_sample_attribution"));
-    }
-    if ctx.hit.kind == DamageType::Turbulence {
-        let uses_default_table = ctx.attack.combo.context.turbulence_coefficients.is_none()
-            && ctx
-                .evaluated_segments
-                .iter()
-                .any(|(_, seg)| seg.time_compensation.is_none());
-        trace.record_turbulence_notice(uses_default_table);
     }
     if matches!(
         ctx.hit.kind,

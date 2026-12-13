@@ -4,6 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import WhiteboxTab from '../src/components/WhiteboxTab.vue'
 import { useWorkbench } from '../src/composables/useWorkbench'
 import {
+  describeVerificationBanner,
   getEvidenceLevelMeta,
   resolveVerificationNotices,
   summarizeEvidenceCounts,
@@ -231,7 +232,38 @@ describe('WhiteboxTab verification notice rendering', () => {
     expect(html).not.toContain('role="status"')
   })
 
-  it('renders Chinese hit count and evidence level pills when unverified entries are hit', async () => {
+  it('renders structured hit heading when all notices are structured engine notices', async () => {
+    const store = useWorkbench()
+    store.trace.value = minimalTrace({
+      needs_verify: ['policy/3.3_zone_bounds', 'skill/9901'],
+      verification_notices: [
+        {
+          id: 'policy/3.3_zone_bounds',
+          kind: 'policy',
+          evidence: 'needs_verify',
+          title: '乘区上下限裁剪边界',
+          detail: '本次计算中有乘区触及并被上下限裁剪。',
+        },
+        {
+          id: 'skill/9901',
+          kind: 'skill',
+          evidence: 'provisional',
+          title: '招式 · 自定义测试技',
+          detail: '本次命中了自定义或暂定口径招式。',
+        },
+      ],
+    })
+    const banner = describeVerificationBanner(resolveVerificationNotices(store.trace.value))
+    expect(banner.heading).toBe('本次计算实际命中 2 项待确认条目')
+    expect(banner.lead).toContain('仅列出本次组合实际参与结算')
+
+    const html = await renderToString(createSSRApp({ render: () => h(WhiteboxTab, { store }) }))
+    expect(html).toContain('本次计算实际命中 2 项待确认条目')
+    expect(html).toContain('待实测 1')
+    expect(html).toContain('暂定 1')
+  })
+
+  it('avoids assertive hit wording when trace contains mixed fallback entries', async () => {
     const store = useWorkbench()
     store.trace.value = minimalTrace({
       needs_verify: ['policy/3.3_zone_bounds', 'skill/9901', 'custom/mystery_rule'],
@@ -252,10 +284,34 @@ describe('WhiteboxTab verification notice rendering', () => {
         },
       ],
     })
+    const banner = describeVerificationBanner(resolveVerificationNotices(store.trace.value))
+    expect(banner.heading).toBe('包含 3 项待确认条目（含旧版或未登记回退）')
+    expect(banner.lead).toContain('无法据此确认触发细节')
+    expect(banner.lead).not.toContain('仅列出本次组合实际参与结算')
+
     const html = await renderToString(createSSRApp({ render: () => h(WhiteboxTab, { store }) }))
-    expect(html).toContain('本次计算实际命中 3 项待确认条目')
+    expect(html).toContain('包含 3 项待确认条目（含旧版或未登记回退）')
+    expect(html).not.toContain('本次计算实际命中')
     expect(html).toContain('待实测 1')
     expect(html).toContain('暂定 1')
     expect(html).toContain('未分级 1')
+  })
+
+  it('renders conservative legacy banner copy in SSR without claiming actual hit', async () => {
+    const store = useWorkbench()
+    store.trace.value = minimalTrace({
+      needs_verify: ['policy/3.3_zone_bounds'],
+      verification_notices: undefined,
+    })
+    const banner = describeVerificationBanner(resolveVerificationNotices(store.trace.value))
+    expect(banner.heading).toBe('包含 1 项旧版 / 回退待确认条目')
+    expect(banner.lead).toContain('无法据此确认全部条目均在本次组合中实际触发')
+    expect(banner.lead).not.toContain('仅列出本次组合实际参与结算')
+
+    const html = await renderToString(createSSRApp({ render: () => h(WhiteboxTab, { store }) }))
+    expect(html).toContain('包含 1 项旧版 / 回退待确认条目')
+    expect(html).toContain('未分级 1')
+    expect(html).not.toContain('本次计算实际命中')
+    expect(html).not.toContain('仅列出本次组合实际参与结算')
   })
 })

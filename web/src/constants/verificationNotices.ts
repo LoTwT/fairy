@@ -288,6 +288,35 @@ export function resolveVerificationNotices(
   return resolved
 }
 
+export interface VerificationBannerCopy {
+  heading: string
+  lead: string
+}
+
+export function describeVerificationBanner(
+  notices: DisplayVerificationNotice[],
+): VerificationBannerCopy {
+  const count = notices.length
+  const hasFallback = notices.some((notice) => notice.isFallback)
+  if (!hasFallback) {
+    return {
+      heading: `本次计算实际命中 ${count} 项待确认条目`,
+      lead: '仅列出本次组合实际参与结算、且尚未完成全部游戏内实测的规则或边界，当前结果供参考对比：',
+    }
+  }
+  const allFallback = notices.every((notice) => notice.isFallback)
+  if (allFallback) {
+    return {
+      heading: `包含 ${count} 项旧版 / 回退待确认条目`,
+      lead: '以下条目来自旧版告警标识或未登记回退，无法据此确认全部条目均在本次组合中实际触发，已保留原始标识供核查：',
+    }
+  }
+  return {
+    heading: `包含 ${count} 项待确认条目（含旧版或未登记回退）`,
+    lead: '结构化条目对应本次组合实际参与结算、尚未完成全部游戏内实测的规则或边界；旧版或未登记回退条目无法据此确认触发细节，已保留原始标识供核查：',
+  }
+}
+
 export function summarizeEvidenceCounts(
   notices: DisplayVerificationNotice[],
 ): Array<{ label: string; count: number; tone: EvidenceLevelMeta['tone'] }> {
