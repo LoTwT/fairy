@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { AlertTriangle, BarChart3, Cpu, Layers, Loader2, X } from 'lucide-vue-next'
 import AnalysisTab from './components/AnalysisTab.vue'
+import BuildBaselinePanel from './components/BuildBaselinePanel.vue'
 import BundleLoader from './components/BundleLoader.vue'
 import ComboBuffPanel from './components/ComboBuffPanel.vue'
 import EnemyFieldPanel from './components/EnemyFieldPanel.vue'
@@ -10,10 +11,12 @@ import OptimizerTab from './components/OptimizerTab.vue'
 import TeamPanel from './components/TeamPanel.vue'
 import TopBar from './components/TopBar.vue'
 import WhiteboxTab from './components/WhiteboxTab.vue'
+import { useBuildBaseline } from './composables/useBuildBaseline'
 import { useWorkbench, type ResultTab } from './composables/useWorkbench'
 import { formatCompactDamage } from './constants/labels'
 
 const store = useWorkbench()
+const baseline = useBuildBaseline(store)
 const mobilePane = ref<'config' | 'results'>('results')
 
 const tabs: Array<{ id: ResultTab; label: string; icon: typeof Layers }> = [
@@ -180,6 +183,8 @@ onMounted(() => {
               <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
               <span>{{ store.evalError.value }}</span>
             </div>
+
+            <BuildBaselinePanel :baseline="baseline" />
 
             <WhiteboxTab v-if="store.activeTab.value === 'whitebox'" :store="store" />
             <AnalysisTab v-else-if="store.activeTab.value === 'analysis'" :store="store" />
