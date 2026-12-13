@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { AlertTriangle, BarChart3, Cpu, Layers, Loader2 } from 'lucide-vue-next'
+import { AlertTriangle, BarChart3, Cpu, Layers, Loader2, X } from 'lucide-vue-next'
 import AnalysisTab from './components/AnalysisTab.vue'
 import BundleLoader from './components/BundleLoader.vue'
 import ComboBuffPanel from './components/ComboBuffPanel.vue'
@@ -151,6 +151,25 @@ onMounted(() => {
                 </span>
                 <span v-else class="font-mono-num">离线引擎就绪</span>
               </div>
+            </div>
+
+            <div
+              v-if="store.snapshotError.value"
+              role="alert"
+              class="mb-4 flex items-start justify-between gap-2 rounded-[10px] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
+            >
+              <div class="flex items-start gap-2">
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{{ store.snapshotError.value }}</span>
+              </div>
+              <button
+                type="button"
+                class="wb-btn wb-btn-ghost h-6 w-6 shrink-0 p-0 text-[var(--warning)]"
+                aria-label="关闭构筑快照提示"
+                @click="store.dismissSnapshotError()"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
             </div>
 
             <div

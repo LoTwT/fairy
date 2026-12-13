@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { describe, expect, it } from 'vitest'
-import { createDefaultPanelBuild } from '../src/composables/useWorkbench'
+import { describe, expect, it, vi } from 'vitest'
+import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
 import {
   DENSE_STAT_INDEX,
   elementDamageBonusStat,
@@ -11,7 +11,9 @@ import {
   snapshotDensePanelToNamed,
 } from '../src/constants/labels'
 import { isGzipPayload, type BundleManifest } from '../src/services/bundleCache'
+import { engineClient, type ActiveBundleInfo } from '../src/services/engineClient'
 import {
+  AUTOSAVE_SNAPSHOT_KEY,
   mergeInventory,
   sanitizeLegacyEnkaDiscId,
   sanitizeLegacyInventory,
@@ -482,6 +484,173 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
         expect(robin!.specialty).toBe('defense')
       }
     } finally {
+      engine.free()
+    }
+  })
+
+  it('round-trips and refreshes sanitized workbench snapshots with identical real WASM results across panel & Enka disc modes', async () => {
+    ensureWasmInit()
+    const { manifest, bytes } = loadManifestAndBundle()
+    const engine = FairyEngine.from_bundle_bytes(bytes)
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return storage.size
+      },
+      clear: () => storage.clear(),
+      getItem: (key: string) => storage.get(key) ?? null,
+      key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+      removeItem: (key: string) => {
+        storage.delete(key)
+      },
+      setItem: (key: string, val: string) => {
+        storage.set(key, String(val))
+      },
+    })
+
+    try {
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      const fields = JSON.parse(engine.list_field_presets(null)) as FieldPresetCatalog
+      const activeBundle: ActiveBundleInfo = {
+        summary,
+        catalog,
+        fields,
+        contentSha256: manifest.sha256,
+        sourceKind: 'file',
+        sourceLabel: manifest.file,
+        fromCache: false,
+      }
+
+      vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(activeBundle)
+      vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) =>
+        JSON.parse(engine.evaluate_workbench(JSON.stringify(input), boss)),
+      )
+      vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (request) =>
+        JSON.parse(engine.build_preset_input(JSON.stringify(request))),
+      )
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (id) =>
+        JSON.parse(engine.list_agent_presets(BigInt(id))),
+      )
+      vi.spyOn(engineClient, 'importJson').mockImplementation(async (payload, format) =>
+        JSON.parse(engine.import_json(payload, format)),
+      )
+
+      const store = useWorkbench()
+      await store.bootBundle()
+
+      // 1. Import an Enka showcase (with raw UID & nickname) -> disc mode on slot 1 + panel mode on slot 2
+      const syntheticUid = '1009876543'
+      const showcase = {
+        uid: syntheticUid,
+        PlayerInfo: {
+          Nickname: 'ShouldNeverAppear',
+          ShowcaseDetail: {
+            AvatarList: [
+              {
+                Id: 1091,
+                Level: 60,
+                PromotionLevel: 6,
+                CoreSkillEnhancement: 6,
+                SkillLevelList: [
+                  { Index: 0, Level: 12 },
+                  { Index: 1, Level: 12 },
+                  { Index: 2, Level: 12 },
+                  { Index: 3, Level: 12 },
+                  { Index: 6, Level: 12 },
+                ],
+                EquippedList: [
+                  {
+                    Slot: 1,
+                    Equipment: {
+                      Uid: '9988771',
+                      SetId: 32700,
+                      Rarity: 4,
+                      Level: 15,
+                      MainPropertyList: [{ PropertyId: 11103, PropertyValue: 550 }],
+                      RandomPropertyList: [],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }
+      const imported = await store.runImportJson(JSON.stringify(showcase), 'enka', 'replace-inventory')
+      expect(imported.agents).toHaveLength(1)
+      expect(store.inventoryDiscs.value).toHaveLength(1)
+
+      await store.applyImportedAgentToSlot('first', imported.agents[0])
+      await store.selectAgentForSlot('second', 1011)
+      if (store.calcInput.value!.team.second?.build.mode === 'panel') {
+        ;(store.calcInput.value!.team.second.build.input.stats as Record<string, number>).pre_combat_attack = 2650
+      }
+
+      // Customize combo + custom enemy + buff toggle override
+      await store.setComboMode('custom')
+      store.calcInput.value!.combo.hits[0].repetitions = 2
+      store.calcInput.value!.combo.hits[0].target_stunned = true
+      store.enemyUiMode.value = 'custom'
+      store.customEnemy.value = { ...createDefaultCustomEnemy(), defense: 1120, stunned_multiplier: 1.8 }
+      store.calcInput.value!.field = null
+      store.calcInput.value!.enemy = { mode: 'custom', input: { ...store.customEnemy.value } }
+      await store.runEvaluateNow()
+
+      const availableGroup = store.trace.value!.buff_groups.find((g) =>
+        g.entries.some((e) => e.availability.kind === 'available'),
+      )
+      expect(availableGroup).toBeDefined()
+      store.calcInput.value!.buffs.groups[availableGroup!.id] = false
+      await store.runEvaluateNow()
+
+      const expectedTotals = { ...store.trace.value!.totals }
+      expect(expectedTotals.damage).toBeGreaterThan(0)
+
+      // Export & verify zero sensitive data leakage
+      const snapshotJson = store.buildSanitizedSnapshotJson()!
+      expect(snapshotJson).not.toContain(syntheticUid)
+      expect(snapshotJson).not.toContain('ShouldNeverAppear')
+      expect(snapshotJson).not.toContain('PlayerInfo')
+      expect(snapshotJson).not.toContain('enka:')
+      expect(snapshotJson).not.toContain('inventory')
+
+      const rawAutosave = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+      expect(rawAutosave).toBeDefined()
+      expect(rawAutosave).not.toContain(syntheticUid)
+      expect(rawAutosave).not.toContain('ShouldNeverAppear')
+      expect(rawAutosave).not.toContain('enka:')
+
+      // Mutate current build & verify damage changes, then import snapshot back -> exact same WASM totals
+      store.calcInput.value!.combo.hits[0].repetitions = 5
+      await store.runEvaluateNow()
+      expect(store.trace.value!.totals.damage).not.toBeCloseTo(expectedTotals.damage, 2)
+
+      await store.importBuildSnapshotJson(snapshotJson)
+      expect(store.trace.value!.totals).toEqual(expectedTotals)
+      expect(store.calcInput.value!.team.first.build.mode).toBe('disc')
+      expect(store.calcInput.value!.team.second?.build.mode).toBe('panel')
+      expect(store.enemyUiMode.value).toBe('custom')
+      expect(store.customEnemy.value.defense).toBe(1120)
+
+      // Simulate page refresh -> autosave restores exact same WASM totals
+      const refreshed = useWorkbench()
+      await refreshed.bootBundle()
+      expect(refreshed.trace.value!.totals).toEqual(expectedTotals)
+      expect(refreshed.calcInput.value!.team.first.build.mode).toBe('disc')
+      expect(refreshed.calcInput.value!.team.second?.build.mode).toBe('panel')
+      expect(refreshed.comboMode.value).toBe('custom')
+      expect(refreshed.calcInput.value!.buffs.groups[availableGroup!.id]).toBe(false)
+
+      // Tamper with an unknown buff group -> real WASM evaluation rejects without clobbering valid state
+      const tampered = JSON.parse(snapshotJson)
+      tampered.input.buffs.groups['first/nonexistent.group'] = true
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(tampered))).rejects.toThrow('不支持的增益组')
+      expect(refreshed.trace.value!.totals).toEqual(expectedTotals)
+      expect(refreshed.evalError.value).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
       engine.free()
     }
   })

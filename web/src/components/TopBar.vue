@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Database,
   Download,
+  FolderOpen,
   Moon,
   RefreshCw,
   Sun,
@@ -18,6 +19,7 @@ const props = defineProps<{
 const menuOpen = ref(false)
 const confirmClearCache = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const triggerBtnRef = ref<HTMLButtonElement | null>(null)
 
 function closeMenu(restoreFocus = false) {
@@ -48,6 +50,19 @@ function handleFileChange(event: Event) {
   const file = target.files?.[0]
   if (file) {
     void props.store.loadBundleFromFile(file)
+  }
+  target.value = ''
+}
+
+function triggerSnapshotPick() {
+  snapshotFileInputRef.value?.click()
+}
+
+function handleSnapshotFileChange(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (file) {
+    void props.store.importBuildSnapshotFile(file)
   }
   target.value = ''
 }
@@ -221,8 +236,21 @@ function handleClearCache() {
         <button
           type="button"
           class="wb-btn h-8 px-2.5 text-xs"
-          :disabled="!store.hasCurrentResult.value"
-          title="导出脱敏后的构筑配置文件（不含原始导入数据与 UID）"
+          :disabled="store.bundleStatus.value !== 'ready'"
+          aria-label="导入构筑快照"
+          title="导入脱敏构筑快照 (.json) 并恢复队伍、装备、排轴、敌人场地与增益覆盖"
+          @click="triggerSnapshotPick"
+        >
+          <FolderOpen class="h-3.5 w-3.5" />
+          <span class="hidden sm:inline">导入构筑</span>
+        </button>
+
+        <button
+          type="button"
+          class="wb-btn h-8 px-2.5 text-xs"
+          :disabled="!store.hasCurrentResult.value || !store.bundleInfo.value"
+          aria-label="导出构筑快照"
+          title="导出带格式版本与规则包指纹的脱敏构筑快照（不含原始导入数据、UID 或背包）"
           @click="store.exportSanitizedBuildJson()"
         >
           <Download class="h-3.5 w-3.5" />
@@ -248,6 +276,13 @@ function handleClearCache() {
       accept=".json,.gz,application/json,application/gzip"
       class="hidden"
       @change="handleFileChange"
+    />
+    <input
+      ref="snapshotFileInputRef"
+      type="file"
+      accept=".json,application/json"
+      class="hidden"
+      @change="handleSnapshotFileChange"
     />
   </header>
 </template>

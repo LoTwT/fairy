@@ -3,13 +3,16 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AlertTriangle, CheckCircle2, FileUp, Trash2, X } from 'lucide-vue-next'
 import type { ImportMergeMode, WorkbenchStore } from '../composables/useWorkbench'
 import { formatStatValue } from '../constants/labels'
+import { looksLikeWorkbenchSnapshotJson } from '../services/buildSnapshot'
 import type { ImportFormat, ImportResult, ScreenshotImportReport } from '../types/fairy'
+
+type ModalImportFormat = ImportFormat | 'build-snapshot'
 
 const props = defineProps<{
   store: WorkbenchStore
 }>()
 
-const format = ref<ImportFormat>('auto')
+const format = ref<ModalImportFormat>('auto')
 const mergeMode = ref<ImportMergeMode>('merge')
 const rawText = ref('')
 const dragging = ref(false)
@@ -89,6 +92,15 @@ async function handleImport() {
   errorMsg.value = null
   result.value = null
   try {
+    if (
+      format.value === 'build-snapshot' ||
+      (format.value === 'auto' && looksLikeWorkbenchSnapshotJson(text))
+    ) {
+      await props.store.importBuildSnapshotJson(text)
+      rawText.value = ''
+      closeModal()
+      return
+    }
     const imported = await props.store.runImportJson(text, format.value, mergeMode.value)
     result.value = imported
     rawText.value = ''
@@ -166,6 +178,7 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
               <span>格式</span>
               <select v-model="format" class="wb-select h-8 px-2 text-xs">
                 <option value="auto">自动识别</option>
+                <option value="build-snapshot">构筑快照 (.json)</option>
                 <option value="enka">Enka.Network 展柜</option>
                 <option value="drive-discs">通用驱动盘 / zzz_calculator</option>
                 <option value="screenshot-draft">米游社截图草稿</option>
@@ -174,7 +187,11 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
 
             <label class="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               <span>背包处理</span>
-              <select v-model="mergeMode" class="wb-select h-8 px-2 text-xs">
+              <select
+                v-model="mergeMode"
+                class="wb-select h-8 px-2 text-xs"
+                :disabled="format === 'build-snapshot'"
+              >
                 <option value="merge">合并去重</option>
                 <option value="replace-inventory">替换为本次背包</option>
               </select>
@@ -214,7 +231,7 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
             v-model="rawText"
             rows="6"
             class="wb-textarea w-full resize-y border-none bg-transparent p-1 font-mono-num text-xs focus:outline-none"
-            placeholder="拖入 .json 文件到此处，或直接粘贴 Enka 展柜 / zzz_calculator 备份 / 驱动盘列表 / 截图草稿 JSON..."
+            placeholder="拖入 .json 文件到此处，或直接粘贴构筑快照 / Enka 展柜 / zzz_calculator 备份 / 驱动盘列表 / 截图草稿 JSON..."
           />
         </div>
 

@@ -38,7 +38,7 @@ pnpm --dir web preview
 2. **同源清单 `/bundle-manifest.json` -> `/bundle-3.4.json.gz` / `/bundle-3.4.json`**（兼容 `3.3` 回退）：本地开发由 Vite 中间件从 `web/.local-bundle/` 提供，命中 IndexedDB 缓存时自动以 `no-cache` 比对 manifest 的 `sha256`，运行包更新后自动拉新并失效旧缓存。
 3. **手动拖入 / 选择本地文件**：未配置远端或同源运行包时，用户可在浏览器中拖入 `fairy-bundle-3.4.json` 或 `.json.gz`，缓存至本地 IndexedDB 离线复用。
 
-> **隐私与快照隔离说明**：`data/raw/`、`web/.local-bundle/`、`web/public/bundle-*.json*`、`web/src/wasm/`、`web/dist/` 与 `web/node_modules/` 均已纳入 `.gitignore`。导入 Enka 展柜时引擎自动对账号 UID 执行不可逆短哈希，前端仅在本地存储脱敏后的角色构筑与驱动盘背包，不保存原始 JSON、明文 UID 或昵称。
+> **隐私与快照隔离说明**：`data/raw/`、`web/.local-bundle/`、`web/public/bundle-*.json*`、`web/src/wasm/`、`web/dist/` 与 `web/node_modules/` 均已纳入 `.gitignore`。导入 Enka 展柜时引擎自动对账号 UID 执行不可逆短哈希，前端仅在本地存储脱敏后的角色构筑与驱动盘背包，不保存原始 JSON、明文 UID 或昵称。构筑快照导出/导入与本地自动保存恢复统一使用带格式版本（`format_version`）和规则包版本/指纹（`schema_version`、`game_version`、`snapshot_sha256`、`content_sha256`）的脱敏快照格式，仅记录当前队伍、装备/手填面板、排轴、敌人场地与增益覆盖，不包含原始 UID 或驱动盘背包，且损坏或不兼容快照不会覆盖当前有效构筑。
 
 ## Cloudflare Pages 公开部署
 

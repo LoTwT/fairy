@@ -1,14 +1,41 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
+import {
+  looksLikeWorkbenchSnapshotJson,
+  WORKBENCH_SNAPSHOT_KIND,
+  WORKBENCH_SNAPSHOT_VERSION,
+  type WorkbenchBuildSnapshot,
+} from '../src/services/buildSnapshot'
 import { engineClient, type ActiveBundleInfo } from '../src/services/engineClient'
-import type { CalculationInput, InventoryDisc, OptimizeReport } from '../src/types/fairy'
+import { AUTOSAVE_SNAPSHOT_KEY } from '../src/services/localStorageState'
+import type { CalculationInput, DiscPiece, InventoryDisc, OptimizeReport } from '../src/types/fairy'
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>()
+  return {
+    get length() {
+      return map.size
+    },
+    clear: () => map.clear(),
+    getItem: (key: string) => map.get(key) ?? null,
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      map.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      map.set(key, String(value))
+    },
+  }
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.stubGlobal('localStorage', createMemoryStorage())
 })
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -138,4 +165,510 @@ it('discards pending searches and rejects stale loadouts after replacing invento
   await store.applyOptimizedLoadout(old.discs, old.disc_ids)
   expect(store.calcInput.value!.team.first.build.mode).toBe('panel')
   expect(store.optimizeError.value).toContain('重新求解')
+})
+
+function makeTestBundle(overrides?: {
+  gameVersion?: string
+  snapshotSha?: string
+  contentSha?: string
+}): ActiveBundleInfo {
+  const gameVersion = overrides?.gameVersion ?? '3.4'
+  const snapshotSha = overrides?.snapshotSha ?? 'snap-34-abcdef123456'
+  const contentSha = overrides?.contentSha ?? 'content-34-abcdef123456'
+  const metadata = {
+    schema_version: 1,
+    game_version: gameVersion,
+    snapshot_sha256: snapshotSha,
+  }
+  return {
+    summary: {
+      ...metadata,
+      agents: 2,
+      w_engines: 1,
+      drive_discs: 2,
+      bangboos: 1,
+      monsters: 1,
+      boss_presets: 1,
+      field_presets: 1,
+      effects: 4,
+      skills: 4,
+    },
+    catalog: {
+      ...metadata,
+      agents: [
+        { id: 1091, name: '星见雅', element: 'frost', specialty: 'anomaly', faction: '对空六课', rarity: 5, max_potential: 0 },
+        { id: 1011, name: '安比', element: 'electric', specialty: 'stun', faction: '狡兔屋', rarity: 4, max_potential: 0 },
+      ],
+      w_engines: [{ id: 14109, name: '霰落星殿', specialty: 'anomaly', rarity: 5 }],
+      drive_discs: [
+        { id: 31000, name: '啄木鸟电音' },
+        { id: 32700, name: '折枝剑歌' },
+      ],
+      bangboos: [{ id: 54001, name: '阿全', rarity: 5 }],
+      boss_presets: [
+        {
+          id: 9001,
+          name: '危局首领',
+          field_id: '690511',
+          encounters: [
+            {
+              enemy_preset_id: '690511#69051101#1#100',
+              stage_id: '69051101',
+              room: '1',
+              name: '牲鬼',
+              level: 70,
+              hp: 100_000_000,
+              defense: 952.8,
+              stun_threshold: 3000,
+              weakness: ['ice'],
+              resistant: [],
+            },
+          ],
+        },
+      ],
+    },
+    fields: {
+      presets: [
+        {
+          id: '690511',
+          mode: 'deadly_assault',
+          name: '危局强袭战',
+          starts_at: '2026-01-01',
+          ends_at: null,
+          has_structured_rules: true,
+          stages: [
+            {
+              id: '69051101',
+              name: '第一间',
+              level: 70,
+              default_enemy: {
+                enemy_preset_id: '690511#69051101#1#100',
+                name: '牲鬼',
+                level: 70,
+                hp: 100_000_000,
+                defense: 952.8,
+                weakness: ['ice'],
+              },
+              buff_groups: [
+                {
+                  group_id: 'field/690511/buff_a',
+                  short_id: 'buff_a',
+                  name: '淬火',
+                  label: '淬火',
+                  selectable: true,
+                  default_enabled: true,
+                },
+                {
+                  group_id: 'field/690511/buff_b',
+                  short_id: 'buff_b',
+                  name: '极魄',
+                  label: '极魄',
+                  selectable: true,
+                  default_enabled: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    contentSha256: contentSha,
+    sourceKind: 'file',
+    sourceLabel: `bundle-${gameVersion}.json`,
+    fromCache: false,
+  }
+}
+
+function makeSixDiscs(setId = 32700): [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece] {
+  return [
+    { set: setId, level: 15, rank: 4, main_stat: { stat: 'pre_combat_hp', value: 2200 }, sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }] },
+    { set: setId, level: 15, rank: 4, main_stat: { stat: 'pre_combat_attack', value: 316 }, sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }] },
+    { set: setId, level: 15, rank: 4, main_stat: { stat: 'pre_combat_defense', value: 184 }, sub_stats: [{ stat: 'pre_combat_attack_percent', value: 0.06 }] },
+    { set: setId, level: 15, rank: 4, main_stat: { stat: 'pre_combat_crit_rate', value: 0.24 }, sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }] },
+    { set: 31000, level: 15, rank: 4, main_stat: { stat: 'pre_combat_ice_damage_bonus', value: 0.3 }, sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }] },
+    { set: 31000, level: 15, rank: 4, main_stat: { stat: 'pre_combat_attack_percent', value: 0.3 }, sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }] },
+  ]
+}
+
+function setupSnapshotMocks(bundle: ActiveBundleInfo) {
+  const evalSpy = vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) => {
+    const firstAtk = input.team.first.build.mode === 'panel'
+      ? Number((input.team.first.build.input.stats as Record<string, number>).pre_combat_attack ?? 0)
+      : input.team.first.build.input.discs.reduce((acc, d) => acc + (d ? d.level * 100 : 0), 0)
+    const reps = input.combo.hits.reduce((sum, h) => sum + h.repetitions, 0)
+    const buffBonus = input.buffs.groups['first/custom_toggle'] === false ? 0.5 : 1
+    const bossBonus = boss === 'boss-70-weak' ? 1.2 : 1
+    const damage = (firstAtk + reps * 100) * buffBonus * bossBonus
+    return {
+      enemy: input.enemy,
+      buffs: input.buffs,
+      trace: {
+        hits: [],
+        buff_groups: [],
+        needs_verify: [],
+        policy: {},
+        totals: { damage, displayed_damage: damage, daze: 100, buildup: 50 },
+      },
+    }
+  })
+  const listPresetsSpy = vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (id) => ({
+    agent_id: id,
+    agent: id === 1091 ? '星见雅' : '安比',
+    rotations: [{ id: 'frost-burst', name: '霜烈爆发', description: '样例轴', hits: [] }],
+    teams: [],
+    skills: [
+      {
+        id: id * 1000 + 1,
+        name: '普攻',
+        damage_type: 'regular_direct' as const,
+        element: 'frost' as const,
+        tags: [],
+        total_multiplier: 1,
+      },
+    ],
+  }))
+  const buildPresetSpy = vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (request) => ({
+    input: {
+      team: {
+        first: request.first,
+        second: request.second ?? null,
+        third: request.third ?? null,
+        bangboo: request.bangboo ?? null,
+      },
+      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+      field: request.field ?? null,
+      combo: {
+        hits: [
+          {
+            skill: request.first.agent * 1000 + 1,
+            repetitions: 1,
+            target_stunned: false,
+            attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+            include_delayed_damage: true,
+            include_secondary_damage: true,
+          },
+        ],
+      },
+      buffs: { groups: {}, entries: {}, custom_buffs: [] },
+      custom_skills: [],
+    },
+    agent: '',
+    agent_id: request.first.agent,
+    team_members: [],
+    enabled_buffs: [],
+    enemy_label: '',
+    rotation_id: request.rotation ?? 'auto',
+    rotation_name: '自动',
+    description: '',
+  }))
+  vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(bundle)
+  return { evalSpy, listPresetsSpy, buildPresetSpy }
+}
+
+it('round-trips and autosaves/restores full panel + disc team, custom combo, enemy/field, and buff overrides without leaking UID or inventory', async () => {
+  const bundle = makeTestBundle()
+  const { buildPresetSpy } = setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  // Populate inventory with sensitive Enka-like disc IDs to ensure snapshots never leak them
+  store.inventoryDiscs.value = [
+    {
+      id: 'enka:1009876543:998877',
+      slot: 1,
+      equipped_by: 1091,
+      locked: true,
+      piece: makeSixDiscs()[0],
+    },
+  ]
+
+  // Configure disc-mode lead + panel-mode teammate + W-Engine + Bangboo
+  const leadDiscs = makeSixDiscs(32700)
+  // Attach stray sensitive fields onto runtime objects to verify whitelist stripping
+  const pollutedDisc = { ...leadDiscs[0], id: 'enka:1009876543:998877', uid: '1009876543', PlayerInfo: { Nickname: 'SecretUser' } } as unknown as DiscPiece
+  store.calcInput.value!.team.first = {
+    agent: 1091,
+    training: { level: 60, promotion: 5, core_level: 6, mindscape: 2, potential: 0, skill_levels: { basic: 12, dodge: 12, assist: 12, special: 12, chain: 12 } },
+    engine: { engine: 14109, level: 60, promotion: 5, refinement: 2 },
+    build: { mode: 'disc', input: { discs: [pollutedDisc, leadDiscs[1], leadDiscs[2], leadDiscs[3], leadDiscs[4], leadDiscs[5]] } },
+  }
+  const secondPanel = createDefaultPanelBuild(1011)
+  if (secondPanel.build.mode === 'panel') {
+    ;(secondPanel.build.input.stats as Record<string, number>).pre_combat_attack = 2468
+    secondPanel.build.input.equipped_set_counts = { '31000': 4 }
+  }
+  store.calcInput.value!.team.second = secondPanel
+  store.calcInput.value!.team.bangboo = { bangboo: 54001, level: 60, promotion: 5, refinement: 3 }
+
+  // Custom combo + field mode + buff overrides
+  store.comboMode.value = 'custom'
+  store.calcInput.value!.combo.hits = [
+    {
+      skill: 1091001,
+      repetitions: 3,
+      target_stunned: true,
+      attribution: { owner: 'first', anomaly_provider: 'second', anomaly_trigger: 'first' },
+      include_delayed_damage: true,
+      include_secondary_damage: false,
+      context: { remaining_seconds: 6.5 },
+    },
+  ]
+  store.enemyUiMode.value = 'field'
+  store.selectedFieldId.value = '690511'
+  store.selectedStageId.value = '69051101'
+  store.selectedFieldBuffIds.value = ['buff_b']
+  store.calcInput.value!.field = { mode: 'preset', input: { id: '690511', overrides: { stage: '69051101' } } }
+  store.calcInput.value!.buffs.groups['field/690511/buff_a'] = false
+  store.calcInput.value!.buffs.groups['field/690511/buff_b'] = true
+  store.calcInput.value!.buffs.groups['first/custom_toggle'] = false
+  store.calcInput.value!.buffs.entries['first/stack_buff'] = { stacks: 4, parameters: { ratio: 0.75 } }
+
+  await store.runEvaluateNow()
+  const expectedDamage = store.trace.value!.totals.damage
+
+  // Export snapshot & verify version/fingerprint + sanitization
+  const exported = store.buildSanitizedSnapshotJson()!
+  expect(exported).not.toBeNull()
+  const parsedExport = JSON.parse(exported) as WorkbenchBuildSnapshot
+  expect(parsedExport.kind).toBe(WORKBENCH_SNAPSHOT_KIND)
+  expect(parsedExport.format_version).toBe(WORKBENCH_SNAPSHOT_VERSION)
+  expect(parsedExport.bundle).toEqual({
+    schema_version: 1,
+    game_version: '3.4',
+    snapshot_sha256: bundle.summary.snapshot_sha256,
+    content_sha256: bundle.contentSha256,
+  })
+  expect(exported).not.toContain('1009876543')
+  expect(exported).not.toContain('SecretUser')
+  expect(exported).not.toContain('PlayerInfo')
+  expect(exported).not.toContain('enka:')
+  expect(exported).not.toContain('inventory')
+
+  // Verify autosave matches sanitized schema & never leaks UID/inventory
+  const rawAutosave = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!
+  expect(rawAutosave).not.toBeNull()
+  expect(rawAutosave).not.toContain('1009876543')
+  expect(rawAutosave).not.toContain('enka:')
+  expect(rawAutosave).not.toContain('SecretUser')
+
+  // Mutate state completely, then import exported snapshot back (same-bundle round-trip)
+  store.calcInput.value!.team.second = null
+  store.comboMode.value = 'preset'
+  store.enemyUiMode.value = 'boss'
+  store.selectedBossKey.value = 'boss-70-weak'
+  await store.runEvaluateNow()
+  expect(store.trace.value!.totals.damage).not.toBe(expectedDamage)
+
+  await store.importBuildSnapshotJson(exported)
+  const restored = store.calcInput.value!
+  expect(store.trace.value!.totals.damage).toBe(expectedDamage)
+  expect(restored.team.first.build.mode).toBe('disc')
+  expect(restored.team.second?.build.mode).toBe('panel')
+  expect(restored.team.bangboo?.bangboo).toBe(54001)
+  expect(store.comboMode.value).toBe('custom')
+  expect(restored.combo.hits[0].repetitions).toBe(3)
+  expect(restored.combo.hits[0].context?.remaining_seconds).toBe(6.5)
+  expect(store.enemyUiMode.value).toBe('field')
+  expect(store.selectedFieldBuffIds.value).toEqual(['buff_b'])
+  expect(restored.buffs.groups['first/custom_toggle']).toBe(false)
+  expect(restored.buffs.entries['first/stack_buff']).toEqual({ stacks: 4, parameters: { ratio: 0.75 } })
+
+  // Simulate full page refresh: new store boots from autosave WITHOUT calling buildPresetInput
+  buildPresetSpy.mockClear()
+  const refreshed = useWorkbench()
+  await refreshed.bootBundle()
+  expect(buildPresetSpy).not.toHaveBeenCalled()
+  expect(refreshed.trace.value!.totals.damage).toBe(expectedDamage)
+  expect(refreshed.calcInput.value!.team.first.build.mode).toBe('disc')
+  expect(refreshed.calcInput.value!.team.second?.agent).toBe(1011)
+  expect(refreshed.comboMode.value).toBe('custom')
+  expect(refreshed.enemyUiMode.value).toBe('field')
+  expect(refreshed.selectedFieldBuffIds.value).toEqual(['buff_b'])
+  expect(refreshed.calcInput.value!.buffs.entries['first/stack_buff']).toEqual({ stacks: 4, parameters: { ratio: 0.75 } })
+})
+
+it('preserves valid state and autosave on corrupt, version-mismatched, fingerprint-mismatched, or engine-rejected snapshots', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+  if (store.calcInput.value!.team.first.build.mode === 'panel') {
+    ;(store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack = 4321
+  }
+  await store.runEvaluateNow()
+
+  const validExport = store.buildSanitizedSnapshotJson()!
+  const validSnapshotObj = JSON.parse(validExport) as WorkbenchBuildSnapshot
+  const validDamage = store.trace.value!.totals.damage
+  const validRev = store.inputRevision.value
+  const validAutosave = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+
+  const badPayloads = [
+    '{broken json',
+    'null',
+    JSON.stringify({ ...validSnapshotObj, format_version: 99 }),
+    JSON.stringify({ ...validSnapshotObj, bundle: { ...validSnapshotObj.bundle, game_version: '3.3' } }),
+    JSON.stringify({ ...validSnapshotObj, bundle: { ...validSnapshotObj.bundle, snapshot_sha256: 'wrong-sha' } }),
+    JSON.stringify({ ...validSnapshotObj, bundle: { ...validSnapshotObj.bundle, content_sha256: 'wrong-content' } }),
+    JSON.stringify({ ...validSnapshotObj, input: { ...validSnapshotObj.input, team: { ...validSnapshotObj.input.team, first: { ...validSnapshotObj.input.team.first, agent: 99999 } } } }),
+  ]
+
+  for (const bad of badPayloads) {
+    await expect(store.importBuildSnapshotJson(bad)).rejects.toThrow()
+    expect(store.trace.value!.totals.damage).toBe(validDamage)
+    expect(store.inputRevision.value).toBe(validRev)
+    expect(store.hasCurrentResult.value).toBe(true)
+    expect(store.evalError.value).toBeNull()
+    expect(store.snapshotError.value).toContain('已保留当前构筑')
+    expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(validAutosave)
+  }
+
+  // Engine rejection & dropped unknown buff overrides must also leave valid state untouched
+  evalSpy.mockRejectedValueOnce(new Error('unknown skill'))
+  await expect(store.importBuildSnapshotJson(validExport)).rejects.toThrow('unknown skill')
+  expect(store.trace.value!.totals.damage).toBe(validDamage)
+  expect(store.evalError.value).toBeNull()
+
+  const withUnknownBuff: WorkbenchBuildSnapshot = {
+    ...validSnapshotObj,
+    input: {
+      ...validSnapshotObj.input,
+      buffs: { ...validSnapshotObj.input.buffs, groups: { 'first/removed_in_patch': true } },
+    },
+  }
+  evalSpy.mockImplementationOnce(async (input) => ({
+    enemy: input.enemy,
+    buffs: { groups: {}, entries: {}, custom_buffs: [] },
+    trace: { hits: [], buff_groups: [], needs_verify: [], policy: {}, totals: { damage: 1, displayed_damage: 1, daze: 0, buildup: 0 } },
+  }))
+  await expect(store.importBuildSnapshotJson(JSON.stringify(withUnknownBuff))).rejects.toThrow('不支持的增益组')
+  expect(store.trace.value!.totals.damage).toBe(validDamage)
+
+  // Corrupt autosave on fresh boot falls back cleanly to default workbench without crashing
+  localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, '{corrupt')
+  const booted = useWorkbench()
+  await booted.bootBundle()
+  expect(booted.bundleStatus.value).toBe('ready')
+  expect(booted.calcInput.value).not.toBeNull()
+  expect(booted.hasCurrentResult.value).toBe(true)
+  expect(booted.snapshotError.value).toContain('未能恢复')
+})
+
+it('stays compatible with external imports and legacy raw CalculationInput JSON', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+
+  // ImportModal auto-detection must NOT intercept Enka / drive-discs / screenshot-draft
+  expect(looksLikeWorkbenchSnapshotJson(JSON.stringify({ uid: '1009876543', PlayerInfo: {} }))).toBe(false)
+  expect(looksLikeWorkbenchSnapshotJson(JSON.stringify({ driveDiscs: [] }))).toBe(false)
+  expect(looksLikeWorkbenchSnapshotJson(JSON.stringify({ format: 'fairy-screenshot-draft', drafts: [] }))).toBe(false)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  // Legacy raw CalculationInput (pre-PR-02 export) still imports cleanly
+  const legacyRawInput: CalculationInput = {
+    team: { first: createDefaultPanelBuild(1011), second: null, third: null, bangboo: null },
+    enemy: { mode: 'custom', input: { ...createDefaultCustomEnemy(), defense: 1200 } },
+    field: null,
+    combo: {
+      hits: [
+        {
+          skill: 1011001,
+          repetitions: 2,
+          target_stunned: true,
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          include_delayed_damage: true,
+          include_secondary_damage: true,
+        },
+      ],
+    },
+    buffs: { groups: {}, entries: {}, custom_buffs: [] },
+    custom_skills: [],
+  }
+  const legacyText = JSON.stringify(legacyRawInput)
+  expect(looksLikeWorkbenchSnapshotJson(legacyText)).toBe(true)
+  const parsed = await store.importBuildSnapshotJson(legacyText)
+  expect(parsed.legacy).toBe(true)
+  expect(store.calcInput.value!.team.first.agent).toBe(1011)
+  expect(store.enemyUiMode.value).toBe('custom')
+  expect(store.customEnemy.value.defense).toBe(1200)
+  expect(store.comboMode.value).toBe('custom')
+})
+
+it('prevents stale async evaluations, preset builds, or late snapshot imports from overwriting restored/newer inputs', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy, buildPresetSpy } = setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  // Build snapshot A (ATK = 5000)
+  if (store.calcInput.value!.team.first.build.mode === 'panel') {
+    ;(store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack = 5000
+  }
+  await store.runEvaluateNow()
+  const snapshotA = store.buildSanitizedSnapshotJson()!
+  const damageA = store.trace.value!.totals.damage
+
+  // Switch to ATK = 2000 and start a slow in-flight buildPresetInput
+  if (store.calcInput.value!.team.first.build.mode === 'panel') {
+    ;(store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack = 2000
+  }
+  let resolveSlowPreset!: (val: Awaited<ReturnType<typeof engineClient.buildPresetInput>>) => void
+  buildPresetSpy.mockImplementationOnce(
+    () => new Promise((resolve) => { resolveSlowPreset = resolve }),
+  )
+  const slowPresetPromise = store.selectRotationPreset('frost-burst')
+
+  // Import snapshot A while slowPreset is still in-flight
+  await store.importBuildSnapshotJson(snapshotA)
+  expect(store.trace.value!.totals.damage).toBe(damageA)
+
+  // Now the stale preset resolves late: must NOT overwrite restored snapshot A!
+  resolveSlowPreset({
+    input: {
+      team: { first: createDefaultPanelBuild(1011), second: null, third: null, bangboo: null },
+      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+      field: null,
+      combo: { hits: [{ skill: 1011001, repetitions: 1, target_stunned: false, attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null }, include_delayed_damage: true, include_secondary_damage: true }] },
+      buffs: { groups: {}, entries: {}, custom_buffs: [] },
+      custom_skills: [],
+    },
+    agent: '安比',
+    agent_id: 1011,
+    team_members: [],
+    enabled_buffs: [],
+    enemy_label: '',
+    rotation_id: 'frost-burst',
+    rotation_name: '',
+    description: '',
+  })
+  await slowPresetPromise
+  expect(store.calcInput.value!.team.first.agent).toBe(1091)
+  expect(store.trace.value!.totals.damage).toBe(damageA)
+
+  // Reverse race: user edits ATK while a slow snapshot import is validating -> late import must abort and NOT overwrite edit!
+  let resolveSlowImport!: (val: Awaited<ReturnType<typeof engineClient.evaluateCombo>>) => void
+  evalSpy.mockImplementationOnce(
+    () => new Promise((resolve) => { resolveSlowImport = resolve }),
+  )
+  const slowImport = store.importBuildSnapshotJson(snapshotA)
+  if (store.calcInput.value!.team.first.build.mode === 'panel') {
+    ;(store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack = 7777
+  }
+  store.markPanelEdited('first')
+  resolveSlowImport({
+    enemy: store.calcInput.value!.enemy,
+    buffs: store.calcInput.value!.buffs,
+    trace: { hits: [], buff_groups: [], needs_verify: [], policy: {}, totals: { damage: 1, displayed_damage: 1, daze: 0, buildup: 0 } },
+  })
+  await expect(slowImport).rejects.toThrow('新的修改')
+  expect(
+    (store.calcInput.value!.team.first.build.mode === 'panel'
+      ? (store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack
+      : 0),
+  ).toBe(7777)
 })

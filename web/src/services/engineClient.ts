@@ -524,10 +524,15 @@ export class FairyEngineClient {
     await clearCachedBundle()
   }
 
-  evaluateCombo(input: CalculationInput, boss?: string): Promise<
-    Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
-  > {
-    return this.callMainWorker({ type: 'evaluateCombo', input, boss }, { lane: 'evaluate' })
+  evaluateCombo(
+    input: CalculationInput,
+    boss?: string,
+    options?: { lane?: string },
+  ): Promise<Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }> {
+    return this.callMainWorker(
+      { type: 'evaluateCombo', input, boss },
+      { lane: options?.lane ?? 'evaluate' },
+    )
   }
 
   evaluateGroupToggleDiff(input: CalculationInput, groupId: string): Promise<ToggleDelta> {

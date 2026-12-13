@@ -1,8 +1,14 @@
 import type { CalculationInput, ImportedAgent, InventoryDisc } from '../types/fairy'
+import {
+  sanitizeCalculationInput,
+  serializeWorkbenchSnapshot,
+  type WorkbenchBuildSnapshot,
+} from './buildSnapshot'
 
 const AGENTS_KEY = 'fairy.sanitized.agents.v1'
 const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
 const THEME_KEY = 'fairy.workbench.theme.v1'
+export const AUTOSAVE_SNAPSHOT_KEY = 'fairy.workbench.autosave.v1'
 
 export type ThemeMode = 'dark' | 'light'
 
@@ -144,9 +150,33 @@ export function saveThemePreference(theme: ThemeMode): void {
   }
 }
 
+export function loadAutosavedWorkbenchSnapshotRaw(): string | null {
+  try {
+    return localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function saveAutosavedWorkbenchSnapshot(snapshot: WorkbenchBuildSnapshot): void {
+  try {
+    localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, serializeWorkbenchSnapshot(snapshot))
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
+export function clearAutosavedWorkbenchSnapshot(): void {
+  try {
+    localStorage.removeItem(AUTOSAVE_SNAPSHOT_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /**
  * Export strictly sanitized CalculationInput JSON (never raw import payloads or UIDs).
  */
 export function serializeSanitizedCalculationInput(input: CalculationInput): string {
-  return JSON.stringify(input, null, 2)
+  return JSON.stringify(sanitizeCalculationInput(input), null, 2)
 }
