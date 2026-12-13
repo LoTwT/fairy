@@ -211,6 +211,7 @@ export interface CatalogIndex {
   drive_discs: CatalogDriveDisc[]
   bangboos: CatalogBangboo[]
   boss_presets: CatalogBossPreset[]
+  hit_state_tags?: string[]
 }
 
 export interface AgentTraining {

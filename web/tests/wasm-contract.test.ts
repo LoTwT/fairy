@@ -660,6 +660,46 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       expect(refreshed.buildSanitizedSnapshotJson()!).not.toContain('1009876543')
       expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
 
+      // Finding 5/7/8 (real WASM): contract-driven dynamic key, state_tag, parameter, inactive rotation & stage checks
+      expect(catalog.hit_state_tags).toContain('target.shocked')
+      const baseSnapObj = JSON.parse(snapshotJson)
+
+      const withBadSkillKey = structuredClone(baseSnapObj)
+      withBadSkillKey.input.team.first.training.skill_levels['uid:1009876543'] = 1
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withBadSkillKey))).rejects.toThrow('不支持的技能组键')
+
+      const withLegacyEnkaTag = structuredClone(baseSnapObj)
+      withLegacyEnkaTag.input.combo.hits[0].context = { state_tags: ['legacy_enka:1009876543:12'] }
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withLegacyEnkaTag))).rejects.toThrow('状态标签格式无效')
+
+      const withUnknownSnakeTag = structuredClone(baseSnapObj)
+      withUnknownSnakeTag.input.combo.hits[0].context = { state_tags: ['uid_1009876543'] }
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withUnknownSnakeTag))).rejects.toThrow('不支持的状态标签')
+
+      const withValidRuleTag = structuredClone(baseSnapObj)
+      withValidRuleTag.input.combo.hits[0].context = { state_tags: ['target.shocked'] }
+      await refreshed.importBuildSnapshotJson(JSON.stringify(withValidRuleTag))
+      expect(refreshed.calcInput.value!.combo.hits[0].context?.state_tags).toEqual(['target.shocked'])
+
+      const firstAvailableEntry = availableGroup!.entries.find((e) => e.availability.kind === 'available')
+      if (firstAvailableEntry) {
+        const withUnknownParam = structuredClone(baseSnapObj)
+        withUnknownParam.input.buffs.entries[firstAvailableEntry.id] = { parameters: { uid_leak: 1 } }
+        await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withUnknownParam))).rejects.toThrow('不支持的增益参数')
+      }
+
+      const withMissingCustomRot = structuredClone(baseSnapObj)
+      withMissingCustomRot.workbench.combo_mode = 'custom'
+      withMissingCustomRot.workbench.selected_rotation_id = 'missing'
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withMissingCustomRot))).rejects.toThrow('不适用于当前 1 号位代理人')
+
+      const withEmptyStageInCustom = structuredClone(baseSnapObj)
+      withEmptyStageInCustom.workbench.enemy_ui_mode = 'custom'
+      withEmptyStageInCustom.workbench.selected_field_id = fields.presets[0].id
+      withEmptyStageInCustom.workbench.selected_stage_id = ''
+      withEmptyStageInCustom.workbench.selected_field_buff_ids = []
+      await expect(refreshed.importBuildSnapshotJson(JSON.stringify(withEmptyStageInCustom))).rejects.toThrow('关卡阶段')
+
       // Finding 4 (real WASM): editing level while switching Miyabi -> Nicole in custom mode still cleans up Miyabi skills
       let resolveNicole!: (val: AgentPresetCatalog) => void
       vi.spyOn(engineClient, 'listAgentPresets').mockImplementationOnce(

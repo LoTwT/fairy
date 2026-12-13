@@ -113,9 +113,15 @@ const VALID_SKILL_TAGS = new Set<SkillTag>([
   'delayed',
 ])
 const BUILTIN_BOSS_KEYS = new Set(['boss-70', 'boss-70-weak', 'boss-70-resist'])
+const VALID_SKILL_LEVEL_KEYS = new Set(['basic', 'dodge', 'assist', 'special', 'chain'])
+const VALID_TRAINING_GROUPS = new Set(['basic', 'dodge', 'assist', 'special', 'chain', 'core'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const STAT_KEY_PATTERN = /^(pre_combat|combat_direct)_[a-z_]+$/
 const ROTATION_ID_PATTERN = /^[a-zA-Z0-9._-]+$/
+const STATE_TAG_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/
+const PARAM_KEY_PATTERN = /^[a-z][a-z0-9_]*$/
+const ISO_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 const ENKA_PREFIX_PATTERN = /\benka:/i
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -167,6 +173,22 @@ function sanitizeRotationId(value: unknown, label: string): string {
   const str = assertSafeIdentifierString(value, label, false)
   if (!ROTATION_ID_PATTERN.test(str)) {
     throw new Error(`构筑快照字段 ${label} 排轴标识格式非法`)
+  }
+  return str
+}
+
+function sanitizeStateTag(value: unknown, label: string): string {
+  const str = assertSafeIdentifierString(value, label, false)
+  if (!STATE_TAG_PATTERN.test(str)) {
+    throw new Error(`构筑快照字段 ${label} 状态标签格式无效：${str}`)
+  }
+  return str
+}
+
+function sanitizeParamKey(value: unknown, label: string): string {
+  const str = assertSafeIdentifierString(value, label, false)
+  if (!PARAM_KEY_PATTERN.test(str)) {
+    throw new Error(`构筑快照字段 ${label} 参数键格式无效：${str}`)
   }
   return str
 }
@@ -362,8 +384,10 @@ function sanitizeTraining(value: unknown, label: string): AgentTraining {
   const skill_levels: Record<string, number> = {}
   for (const [key, lvl] of Object.entries(value.skill_levels)) {
     if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
-    const safeKey = assertSafeIdentifierString(key, `${label}.skill_levels.${key}`, false)
-    skill_levels[safeKey] = requireNonNegativeInt(lvl, `${label}.skill_levels.${safeKey}`)
+    if (!VALID_SKILL_LEVEL_KEYS.has(key)) {
+      throw new Error(`构筑快照字段 ${label}.skill_levels 包含不支持的技能组键：${key}`)
+    }
+    skill_levels[key] = requireNonNegativeInt(lvl, `${label}.skill_levels.${key}`)
   }
   return {
     level: requirePositiveInt(value.level, `${label}.level`),
@@ -581,11 +605,8 @@ function sanitizeFieldOverrides(value: unknown, label: string): FieldOverrides {
     throw new Error(`构筑快照字段 ${label} 必须为对象`)
   }
   const out: FieldOverrides = {}
-  if (value.season !== undefined) {
-    out.season =
-      value.season === null
-        ? null
-        : assertSafeIdentifierString(value.season, `${label}.season`, true)
+  if (value.season !== undefined && value.season !== null) {
+    throw new Error(`构筑快照字段 ${label}.season 不支持自定义覆写`)
   }
   if (value.stage !== undefined) {
     out.stage =
@@ -677,7 +698,7 @@ function sanitizeHitContext(value: unknown, label: string): HitContext | undefin
       throw new Error(`构筑快照字段 ${label}.state_tags 必须为字符串数组`)
     }
     out.state_tags = value.state_tags.map((tag, idx) =>
-      assertSafeIdentifierString(tag, `${label}.state_tags[${idx}]`, false),
+      sanitizeStateTag(tag, `${label}.state_tags[${idx}]`),
     )
   }
   if (value.anomaly_element !== undefined) {
@@ -903,7 +924,14 @@ function sanitizeCustomSkill(value: unknown, label: string): Record<string, unkn
     training_group:
       value.training_group === undefined || value.training_group === null
         ? null
-        : assertSafeIdentifierString(value.training_group, `${label}.training_group`, false),
+        : (() => {
+            if (typeof value.training_group !== 'string' || !VALID_TRAINING_GROUPS.has(value.training_group)) {
+              throw new Error(
+                `构筑快照字段 ${label}.training_group 不受支持：${String(value.training_group)}`,
+              )
+            }
+            return value.training_group
+          })(),
     required_anomaly_element:
       value.required_anomaly_element === undefined || value.required_anomaly_element === null
         ? null
@@ -1008,10 +1036,9 @@ function sanitizeBuffs(value: unknown, label: string): BuffControlOverride {
       const params: Record<string, number> = {}
       for (const [pKey, pVal] of Object.entries(entryVal.parameters)) {
         if (FORBIDDEN_OBJECT_KEYS.has(pKey)) continue
-        const safePKey = assertSafeIdentifierString(
+        const safePKey = sanitizeParamKey(
           pKey,
           `${label}.entries.${safeKey}.parameters.${pKey}`,
-          false,
         )
         params[safePKey] = requireFiniteNumber(
           pVal,
@@ -1271,6 +1298,8 @@ function validateSnapshotAgainstCatalog(
     throw new Error(`构筑快照中的邦布 #${input.team.bangboo.bangboo} 不在当前运行包目录中`)
   }
 
+  const allowedHitStateTags = catalog.hit_state_tags ? new Set(catalog.hit_state_tags) : null
+
   for (let i = 0; i < input.combo.hits.length; i++) {
     const hit = input.combo.hits[i]
     if (!occupiedSlots.has(hit.attribution.owner)) {
@@ -1286,6 +1315,17 @@ function validateSnapshotAgainstCatalog(
         `构筑快照第 ${i + 1} 条招式的异常触发者槽位 ${hit.attribution.anomaly_trigger} 当前为空`,
       )
     }
+    if (hit.context?.state_tags) {
+      for (const tag of hit.context.state_tags) {
+        if (allowedHitStateTags) {
+          if (!allowedHitStateTags.has(tag)) {
+            throw new Error(`构筑快照第 ${i + 1} 条招式包含当前运行包不支持的状态标签：${tag}`)
+          }
+        } else if (/\d{6,}/.test(tag)) {
+          throw new Error(`构筑快照第 ${i + 1} 条招式的状态标签无效：${tag}`)
+        }
+      }
+    }
     if (hit.context?.radiance_samples) {
       for (const sample of hit.context.radiance_samples) {
         if (!occupiedSlots.has(sample.provider)) {
@@ -1295,6 +1335,17 @@ function validateSnapshotAgainstCatalog(
         }
       }
     }
+  }
+
+  // Validate selected_boss_key across all modes so inactive boss selections cannot carry arbitrary strings.
+  const validBossIds = new Set<string>(BUILTIN_BOSS_KEYS)
+  for (const preset of catalog.boss_presets) {
+    for (const enc of preset.encounters) {
+      validBossIds.add(enc.enemy_preset_id)
+    }
+  }
+  if (!validBossIds.has(workbench.selected_boss_key)) {
+    throw new Error(`构筑快照中的首领预设 ${workbench.selected_boss_key || '(空)'} 不在当前运行包中`)
   }
 
   if (workbench.enemy_ui_mode === 'field') {
@@ -1347,25 +1398,42 @@ function validateSnapshotAgainstCatalog(
         throw new Error(`构筑快照中场地增益 ${buff.short_id} 的开关状态与增益覆盖不一致`)
       }
     }
-  } else if (workbench.enemy_ui_mode === 'boss') {
+  } else {
     if (input.field !== null) {
-      throw new Error('构筑快照处于首领预设模式，但仍包含场地配置')
+      throw new Error(
+        workbench.enemy_ui_mode === 'boss'
+          ? '构筑快照处于首领预设模式，但仍包含场地配置'
+          : '构筑快照处于自定义敌人模式，但仍包含场地配置',
+      )
     }
-    const validBossIds = new Set<string>(BUILTIN_BOSS_KEYS)
-    for (const preset of catalog.boss_presets) {
-      for (const enc of preset.encounters) {
-        validBossIds.add(enc.enemy_preset_id)
-      }
-    }
-    if (!validBossIds.has(workbench.selected_boss_key)) {
-      throw new Error(`构筑快照中的首领预设 ${workbench.selected_boss_key || '(空)'} 不在当前运行包中`)
-    }
-  } else if (workbench.enemy_ui_mode === 'custom') {
-    if (input.field !== null) {
-      throw new Error('构筑快照处于自定义敌人模式，但仍包含场地配置')
-    }
-    if (input.enemy.mode !== 'custom') {
+    if (workbench.enemy_ui_mode === 'custom' && input.enemy.mode !== 'custom') {
       throw new Error('构筑快照处于自定义敌人模式，但敌人配置不是 custom')
+    }
+    // Validate non-active field selections too: either completely empty or a valid (field, stage, buffs) tuple.
+    const hasInactiveFieldSelection =
+      workbench.selected_field_id !== '' ||
+      workbench.selected_stage_id !== '' ||
+      workbench.selected_field_buff_ids.length > 0
+    if (hasInactiveFieldSelection) {
+      const field = fields.presets.find((f) => f.id === workbench.selected_field_id)
+      if (!field) {
+        throw new Error(`构筑快照中的场地期数 ${workbench.selected_field_id || '(空)'} 不在当前运行包中`)
+      }
+      const stage = field.stages.find((s) => s.id === workbench.selected_stage_id)
+      if (!stage) {
+        throw new Error(`构筑快照中的关卡阶段 ${workbench.selected_stage_id || '(空)'} 不在当前运行包中`)
+      }
+      const selectableShortIds = new Set(
+        stage.buff_groups.filter((b) => b.selectable).map((b) => b.short_id),
+      )
+      if (field.mode === 'deadly_assault' && workbench.selected_field_buff_ids.length > 1) {
+        throw new Error('危局强袭战场地可选增益最多同时启用 1 项')
+      }
+      for (const shortId of workbench.selected_field_buff_ids) {
+        if (!selectableShortIds.has(shortId)) {
+          throw new Error(`构筑快照中的场地可选增益 ${shortId} 不存在于当前关卡`)
+        }
+      }
     }
   }
 }
@@ -1525,15 +1593,21 @@ export function parseWorkbenchSnapshot(
 
   validateSnapshotAgainstCatalog(input, workbench, activeBundle)
 
+  let savedAt: string
+  if (parsed.saved_at === undefined) {
+    savedAt = new Date().toISOString()
+  } else if (typeof parsed.saved_at === 'string' && ISO_TIMESTAMP_PATTERN.test(parsed.saved_at)) {
+    savedAt = parsed.saved_at
+  } else {
+    throw new Error('构筑快照字段 saved_at 必须为 ISO-8601 时间戳')
+  }
+
   return {
     legacy: false,
     snapshot: {
       kind: WORKBENCH_SNAPSHOT_KIND,
       format_version: WORKBENCH_SNAPSHOT_VERSION,
-      saved_at:
-        typeof parsed.saved_at === 'string' && parsed.saved_at.length > 0
-          ? parsed.saved_at
-          : new Date().toISOString(),
+      saved_at: savedAt,
       bundle,
       input,
       workbench,

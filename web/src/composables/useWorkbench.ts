@@ -617,6 +617,7 @@ export function useWorkbench() {
   function verifyEvaluatedBuffOverrides(
     candidate: CalculationInput,
     resultBuffs: BuffControlOverride,
+    resultTrace: TracePath,
     strict: boolean,
   ) {
     if (!strict) return
@@ -625,9 +626,23 @@ export function useWorkbench() {
         throw new Error(`构筑快照包含当前构筑或运行包不支持的增益组：${groupId}`)
       }
     }
-    for (const entryId of Object.keys(candidate.buffs.entries)) {
+    const traceEntryById = new Map(
+      resultTrace.buff_groups.flatMap((group) => group.entries.map((entry) => [entry.id, entry] as const)),
+    )
+    for (const [entryId, override] of Object.entries(candidate.buffs.entries)) {
       if (!Object.prototype.hasOwnProperty.call(resultBuffs.entries, entryId)) {
         throw new Error(`构筑快照包含当前构筑或运行包不支持的增益条目：${entryId}`)
+      }
+      if (override.parameters && traceEntryById.size > 0) {
+        const traceEntry = traceEntryById.get(entryId)
+        for (const paramKey of Object.keys(override.parameters)) {
+          if (
+            !traceEntry ||
+            !Object.prototype.hasOwnProperty.call(traceEntry.defaults.parameters, paramKey)
+          ) {
+            throw new Error(`构筑快照包含不支持的增益参数：${entryId}.${paramKey}`)
+          }
+        }
       }
     }
   }
@@ -635,8 +650,8 @@ export function useWorkbench() {
   async function validatePresetRotationForSnapshot(
     parsed: ParsedWorkbenchSnapshot,
   ): Promise<AgentPresetCatalog | null> {
-    const { combo_mode, selected_rotation_id } = parsed.snapshot.workbench
-    if (combo_mode !== 'preset' || selected_rotation_id === 'auto') {
+    const { selected_rotation_id } = parsed.snapshot.workbench
+    if (selected_rotation_id === 'auto') {
       return null
     }
     const firstAgentId = parsed.snapshot.input.team.first.agent
@@ -791,7 +806,7 @@ export function useWorkbench() {
         ])
         if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
         if (abortForNewerUserEdit()) return
-        verifyEvaluatedBuffOverrides(candidateInput, result.buffs, true)
+        verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, true)
         bundleStatus.value = 'ready'
         autosaveSuspended = false
         await applyVerifiedSnapshot(parsed, result, {
@@ -1156,26 +1171,46 @@ export function useWorkbench() {
     }
 
     if (enemyUiMode.value === 'field') {
-      if (!currentFieldPreset.value) {
-        const preferred =
-          fieldPresets.value.find((f) => f.mode === 'deadly_assault') ??
-          fieldPresets.value[0] ??
+      const matchedField =
+        fieldPresets.value.find((f) => f.id === selectedFieldId.value) ??
+        fieldPresets.value.find((f) => f.mode === 'deadly_assault') ??
+        fieldPresets.value[0] ??
+        null
+      if (!matchedField) {
+        enemyUiMode.value = 'boss'
+        selectedBossKey.value = selectedBossKey.value || 'boss-70'
+      } else {
+        const fieldChanged = selectedFieldId.value !== matchedField.id
+        selectedFieldId.value = matchedField.id
+        const matchedStage =
+          matchedField.stages.find((s) => s.id === selectedStageId.value) ??
+          matchedField.stages[0] ??
           null
-        if (preferred) {
-          selectedFieldId.value = preferred.id
-          const firstStage = preferred.stages[0]
-          selectedStageId.value = firstStage?.id ?? ''
-          const firstSelectable = firstStage?.buff_groups.find((b) => b.selectable)
-          selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
-        } else {
+        if (!matchedStage) {
           enemyUiMode.value = 'boss'
           selectedBossKey.value = selectedBossKey.value || 'boss-70'
+        } else {
+          const stageChanged = selectedStageId.value !== matchedStage.id
+          selectedStageId.value = matchedStage.id
+          const selectableShortIds = new Set(
+            matchedStage.buff_groups.filter((b) => b.selectable).map((b) => b.short_id),
+          )
+          const validBuffs = selectedFieldBuffIds.value.filter((id) =>
+            selectableShortIds.has(id),
+          )
+          if (fieldChanged || stageChanged) {
+            const firstSelectable = matchedStage.buff_groups.find((b) => b.selectable)
+            selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
+          } else if (validBuffs.length !== selectedFieldBuffIds.value.length) {
+            selectedFieldBuffIds.value =
+              matchedField.mode === 'deadly_assault' ? validBuffs.slice(0, 1) : validBuffs
+          } else if (
+            matchedField.mode === 'deadly_assault' &&
+            selectedFieldBuffIds.value.length > 1
+          ) {
+            selectedFieldBuffIds.value = selectedFieldBuffIds.value.slice(0, 1)
+          }
         }
-      } else if (!currentFieldStage.value) {
-        const firstStage = currentFieldPreset.value.stages[0]
-        selectedStageId.value = firstStage?.id ?? ''
-        const firstSelectable = firstStage?.buff_groups.find((b) => b.selectable)
-        selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
       }
     }
 
@@ -1248,6 +1283,15 @@ export function useWorkbench() {
   async function setComboMode(mode: ComboMode) {
     comboMode.value = mode
     if (mode === 'preset') {
+      const rotations = firstAgentCatalog.value?.rotations
+      if (
+        selectedRotationId.value !== 'auto' &&
+        rotations &&
+        !rotations.some((rot) => rot.id === selectedRotationId.value)
+      ) {
+        selectedRotationId.value = 'auto'
+        selectedRotationMeta.value = null
+      }
       await assembleFromPreset({ preserveBuffOverrides: true })
     } else if (calcInput.value) {
       if (calcInput.value.combo.hits.length === 0) {
@@ -1698,7 +1742,7 @@ export function useWorkbench() {
       if (myImportSeq !== snapshotImportSeq || startRev !== inputRevision.value) {
         throw new Error('当前构筑已发生新的修改，已放弃较早的快照导入以避免覆盖最新输入。')
       }
-      verifyEvaluatedBuffOverrides(candidateInput, result.buffs, !parsed.legacy)
+      verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, !parsed.legacy)
       await applyVerifiedSnapshot(parsed, result, {
         persistAutosave: true,
         preloadedFirstPresets,

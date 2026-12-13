@@ -85,6 +85,9 @@ function isManifestObject(value: unknown): value is BundleManifest {
 export class FairyEngineClient {
   private worker: Worker | null = null
   private workerHydratedSha: string | null = null
+  private workerLoadPostSeq = 0
+  private inflightWorkerHydrations = new Set<Promise<unknown>>()
+  private activeRehydratePromise: Promise<void> | null = null
   private nextId = 1
   private bundleLoadSeq = 0
   private pending = new Map<number, PendingCall>()
@@ -139,11 +142,35 @@ export class FairyEngineClient {
   }
 
   private async ensureMainWorkerHydrated(): Promise<void> {
+    while (this.inflightWorkerHydrations.size > 0) {
+      await Promise.allSettled(Array.from(this.inflightWorkerHydrations))
+    }
     if (this.worker && this.workerHydratedSha && this.workerHydratedSha === this.activeMeta?.contentSha256) {
       return
     }
-    if (this.activeBytes && this.activeMeta) {
-      await this.hydrateMainWorker(this.activeBytes, this.activeMeta.contentSha256)
+    if (!this.activeBytes || !this.activeMeta) {
+      return
+    }
+    if (!this.activeRehydratePromise) {
+      const targetBytes = this.activeBytes
+      const targetSha = this.activeMeta.contentSha256
+      const rehydrate = this.hydrateMainWorker(targetBytes, targetSha)
+        .then(() => undefined)
+        .finally(() => {
+          if (this.activeRehydratePromise === rehydrate) {
+            this.activeRehydratePromise = null
+          }
+        })
+      this.activeRehydratePromise = rehydrate
+    }
+    await this.activeRehydratePromise
+    // Re-check once in case activeMeta advanced while rehydrating
+    if (
+      this.activeBytes &&
+      this.activeMeta &&
+      this.workerHydratedSha !== this.activeMeta.contentSha256
+    ) {
+      await this.ensureMainWorkerHydrated()
     }
   }
 
@@ -189,15 +216,37 @@ export class FairyEngineClient {
     if (loadSeq !== undefined && loadSeq !== this.bundleLoadSeq) {
       throw new StaleRequestError()
     }
+    const postSeq = ++this.workerLoadPostSeq
+    this.workerHydratedSha = null
     const copy = bytes.slice().buffer
-    const loaded = await this.callMainWorkerRaw<BundleLoadedPayload>(
+    const requestPromise = this.callMainWorkerRaw<BundleLoadedPayload>(
       { type: 'loadBundleBytes', bytes: copy },
       { transfer: [copy] },
     )
+    this.inflightWorkerHydrations.add(requestPromise)
+    let loaded: BundleLoadedPayload
+    try {
+      loaded = await requestPromise
+    } finally {
+      this.inflightWorkerHydrations.delete(requestPromise)
+    }
+    // Always record the actual engine now loaded in the Worker if no later load was posted.
+    // If this load turned out to be stale, workerHydratedSha != activeMeta.contentSha256,
+    // so the next operation (and proactive restoration below) will restore the active bundle.
+    if (postSeq === this.workerLoadPostSeq) {
+      this.workerHydratedSha = sha256
+    }
     if (loadSeq !== undefined && loadSeq !== this.bundleLoadSeq) {
+      if (
+        this.activeBytes &&
+        this.activeMeta &&
+        this.inflightWorkerHydrations.size === 0 &&
+        this.workerHydratedSha !== this.activeMeta.contentSha256
+      ) {
+        void this.ensureMainWorkerHydrated().catch(() => {})
+      }
       throw new StaleRequestError()
     }
-    this.workerHydratedSha = sha256
     return loaded
   }
 

@@ -791,6 +791,120 @@ it('prevents an older slow bundle load in FairyEngineClient from switching worke
   expect((client as unknown as { activeMeta: { sourceLabel: string } | null }).activeMeta?.sourceLabel).toBe('bundle-3.4.json')
 })
 
+it('restores active bundle A when Worker already committed stale load B and load C fails', async () => {
+  vi.spyOn(bundleCache, 'writeCachedBundle').mockResolvedValue()
+
+  let holdBReply: (() => void) | null = null
+  let workerLoadedBundle = ''
+  const evaluatedWith: string[] = []
+
+  class MockWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null
+    onerror: ((event: ErrorEvent) => void) | null = null
+    terminate() {}
+    postMessage(msg: { id: number; type: string; bytes?: ArrayBuffer }) {
+      if (msg.type === 'loadBundleBytes') {
+        const name = new TextDecoder().decode(new Uint8Array(msg.bytes!))
+        // Worker immediately switches its internal engine before replying
+        workerLoadedBundle = name
+        const reply = () => {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              data: {
+                summary: {
+                  schema_version: 1, game_version: name, snapshot_sha256: name,
+                  agents: 1, w_engines: 0, drive_discs: 0, bangboos: 0, monsters: 0,
+                  boss_presets: 0, field_presets: 0, effects: 0, skills: 1,
+                },
+                catalog: {
+                  schema_version: 1, game_version: name, snapshot_sha256: name,
+                  agents: [], w_engines: [], drive_discs: [], bangboos: [], boss_presets: [],
+                },
+                fields: { presets: [] },
+              },
+            },
+          } as MessageEvent)
+        }
+        if (name === 'B' && !holdBReply) {
+          holdBReply = reply
+        } else {
+          queueMicrotask(reply)
+        }
+      } else if (msg.type === 'evaluateCombo') {
+        evaluatedWith.push(workerLoadedBundle)
+        queueMicrotask(() => {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              data: {
+                enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+                buffs: { groups: {}, entries: {}, custom_buffs: [] },
+                trace: { hits: [], buff_groups: [], needs_verify: [], policy: {}, totals: { damage: 1, displayed_damage: 1, daze: 0, buildup: 0 } },
+              },
+            },
+          } as MessageEvent)
+        })
+      }
+    }
+  }
+
+  vi.stubGlobal('Worker', MockWorker)
+  const client = new FairyEngineClient()
+  const makeBundleFile = (label: string) =>
+    ({
+      name: `${label}.json`,
+      arrayBuffer: async () => new TextEncoder().encode(label).slice().buffer,
+    }) as unknown as File
+
+  // 1. Load valid bundle A
+  const loadedA = await client.loadFromFile(makeBundleFile('A'))
+  expect(loadedA.summary.game_version).toBe('A')
+  expect(workerLoadedBundle).toBe('A')
+
+  // 2. Start load B -> Worker switches to B, reply held
+  const loadB = client.loadFromFile(makeBundleFile('B'))
+  await vi.waitFor(() => {
+    expect(holdBReply).not.toBeNull()
+    expect(workerLoadedBundle).toBe('B')
+  })
+
+  // 3. Start load C -> C fails reading before reaching Worker
+  const failingC = {
+    name: 'C.json',
+    arrayBuffer: async () => {
+      throw new Error('disk read error')
+    },
+  } as unknown as File
+  await expect(client.loadFromFile(failingC)).rejects.toThrow('disk read error')
+
+  // 4. Release B's held response -> rejected as stale
+  holdBReply!()
+  await expect(loadB).rejects.toBeInstanceOf(StaleRequestError)
+
+  // 5. Subsequent evaluation must re-hydrate Worker back to A and evaluate on A (never B)
+  await client.evaluateCombo({
+    team: { first: createDefaultPanelBuild(1091), second: null, third: null, bangboo: null },
+    enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+    field: null,
+    combo: {
+      hits: [
+        {
+          skill: 1091001, repetitions: 1, target_stunned: false,
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          include_delayed_damage: true, include_secondary_damage: true,
+        },
+      ],
+    },
+    buffs: { groups: {}, entries: {}, custom_buffs: [] },
+    custom_skills: [],
+  })
+  expect(workerLoadedBundle).toBe('A')
+  expect(evaluatedWith).toEqual(['A'])
+})
+
 it('completes slot cleanup and hit remapping when editing level while agent switch presets are loading', async () => {
   const bundle = makeTestBundle()
   const { listPresetsSpy } = setupSnapshotMocks(bundle)
@@ -884,13 +998,78 @@ it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, 
   await expect(store.importBuildSnapshotJson(JSON.stringify(mismatchedFieldEnemy))).rejects.toThrow('场地敌人与所选关卡默认敌人不一致')
   expect(store.trace.value!.totals.damage).toBe(validDamage)
 
-  // Finding 7b: nonexistent preset rotation ID must be rejected before committing
+  // Finding 7b: nonexistent preset rotation ID must be rejected in BOTH preset and custom modes
   const badRotationSnapshot: WorkbenchBuildSnapshot = {
     ...baseSnapshot,
     workbench: { ...baseSnapshot.workbench, combo_mode: 'preset', selected_rotation_id: 'nonexistent-rot' },
   }
   await expect(store.importBuildSnapshotJson(JSON.stringify(badRotationSnapshot))).rejects.toThrow('不适用于当前 1 号位代理人')
+  const badCustomRotationSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    workbench: { ...baseSnapshot.workbench, combo_mode: 'custom', selected_rotation_id: 'missing' },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badCustomRotationSnapshot))).rejects.toThrow('不适用于当前 1 号位代理人')
   expect(store.trace.value!.totals.damage).toBe(validDamage)
+
+  // Finding 5 (round 2): dynamic keys (skill_levels, state_tags, saved_at, inactive boss/field) enforced by contract
+  const badSkillKeySnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    input: {
+      ...baseSnapshot.input,
+      team: {
+        ...baseSnapshot.input.team,
+        first: {
+          ...baseSnapshot.input.team.first,
+          training: {
+            ...baseSnapshot.input.team.first.training,
+            skill_levels: { ...baseSnapshot.input.team.first.training.skill_levels, 'uid:1009876543': 1 },
+          },
+        },
+      },
+    },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badSkillKeySnapshot))).rejects.toThrow('不支持的技能组键')
+
+  const badStateTagSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    input: {
+      ...baseSnapshot.input,
+      combo: {
+        hits: [
+          {
+            ...baseSnapshot.input.combo.hits[0],
+            context: { state_tags: ['legacy_enka:1009876543:12'] },
+          },
+        ],
+      },
+    },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badStateTagSnapshot))).rejects.toThrow('状态标签格式无效')
+
+  const badSavedAtSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    saved_at: 'uid:1009876543',
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badSavedAtSnapshot))).rejects.toThrow('ISO-8601')
+
+  // Finding 8 (round 2): custom snapshot with valid field ID + empty stage ID is rejected on import,
+  // and runtime switch from valid field ID + empty stage ID syncs stage & buffs so export/import succeeds
+  const badInactiveStageSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    input: {
+      ...baseSnapshot.input,
+      field: null,
+      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+    },
+    workbench: {
+      ...baseSnapshot.workbench,
+      enemy_ui_mode: 'custom',
+      selected_field_id: '690511',
+      selected_stage_id: '',
+      selected_field_buff_ids: [],
+    },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badInactiveStageSnapshot))).rejects.toThrow('关卡阶段')
 
   // Finding 8: importing legacy custom-enemy CalculationInput then switching to field mode produces a restorable snapshot
   const legacyCustom: CalculationInput = {
@@ -913,7 +1092,21 @@ it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, 
     custom_skills: [],
   }
   await store.importBuildSnapshotJson(JSON.stringify(legacyCustom))
-  // Simulate an older empty selection too and switch to field mode
+  // Case A: valid selectedFieldId + empty selectedStageId -> switching to field mode must sync selectedStageId!
+  store.selectedFieldId.value = '690511'
+  store.selectedStageId.value = ''
+  store.selectedFieldBuffIds.value = []
+  store.enemyUiMode.value = 'field'
+  store.applyFieldAndEnemyToInput()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(store.selectedFieldId.value).toBe('690511')
+  expect(store.selectedStageId.value).toBe('69051101')
+  expect(store.selectedFieldBuffIds.value).toEqual(['buff_a'])
+  expect(store.calcInput.value!.field?.mode).toBe('preset')
+  const reexportedValidStage = store.buildSanitizedSnapshotJson()!
+  await expect(store.importBuildSnapshotJson(reexportedValidStage)).resolves.toMatchObject({ legacy: false })
+
+  // Case B: both field & stage empty -> switching to field mode initializes default field & stage
   store.selectedFieldId.value = ''
   store.selectedStageId.value = ''
   store.enemyUiMode.value = 'field'
@@ -921,7 +1114,6 @@ it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, 
   await vi.advanceTimersByTimeAsync(100)
   expect(store.selectedFieldId.value).toBe('690511')
   expect(store.selectedStageId.value).toBe('69051101')
-  expect(store.calcInput.value!.field?.mode).toBe('preset')
   const reexported = store.buildSanitizedSnapshotJson()!
   await expect(store.importBuildSnapshotJson(reexported)).resolves.toMatchObject({ legacy: false })
 })
