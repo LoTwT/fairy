@@ -101,10 +101,25 @@ const discSummary = computed(() => {
   return { discs, equippedCount, sets }
 })
 
-function discSetShortName(setId: number): string {
+function discSetShortName(setId: unknown): string {
+  if (typeof setId !== 'number' || !Number.isFinite(setId)) return '未知套装'
   return (
     props.store.catalog.value?.drive_discs.find((d) => d.id === setId)?.name ?? `#${setId}`
   )
+}
+
+function formatSlotMainStat(piece: unknown): { short: string; value: string } | null {
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) return null
+  const main = (piece as { main_stat?: unknown }).main_stat
+  if (!main || typeof main !== 'object' || Array.isArray(main)) return null
+  const rec = main as { stat?: unknown; value?: unknown }
+  const statKey = typeof rec.stat === 'string' && rec.stat.trim().length > 0 ? rec.stat : null
+  if (!statKey) return { short: '未知词条', value: '—' }
+  const value =
+    typeof rec.value === 'number' && Number.isFinite(rec.value)
+      ? formatStatValue(statKey, rec.value)
+      : '—'
+  return { short: formatStatShort(statKey), value }
 }
 
 function slotAgentName(slot: AgentSlot): string {
@@ -678,14 +693,15 @@ function handleRemoveTeammate() {
               <span v-else class="text-[var(--text-muted)]">空</span>
             </div>
             <div class="flex items-baseline justify-between gap-1.5 text-xs">
-              <template v-if="piece">
+              <template v-if="piece && formatSlotMainStat(piece)">
                 <span class="truncate font-medium text-[var(--text-primary)]">
-                  {{ formatStatShort(piece.main_stat.stat) }}
+                  {{ formatSlotMainStat(piece)!.short }}
                 </span>
                 <span class="font-mono-num shrink-0 text-[11px] text-[var(--text-secondary)]">
-                  {{ formatStatValue(piece.main_stat.stat, piece.main_stat.value) }}
+                  {{ formatSlotMainStat(piece)!.value }}
                 </span>
               </template>
+              <span v-else-if="piece" class="text-[11px] text-[var(--text-muted)]">数据损坏</span>
               <span v-else class="text-[11px] text-[var(--text-muted)]">未装备</span>
             </div>
           </button>

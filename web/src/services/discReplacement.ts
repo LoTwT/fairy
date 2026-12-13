@@ -6,11 +6,11 @@ import type {
   TeamInput,
 } from '../types/fairy'
 
-export const MAX_DISC_LEVEL_BY_RANK: Readonly<Record<number, number>> = {
-  2: 9,
-  3: 12,
-  4: 15,
-}
+export const MAX_DISC_LEVEL_BY_RANK: ReadonlyMap<number, number> = new Map<number, number>([
+  [2, 9],
+  [3, 12],
+  [4, 15],
+])
 
 const COMMON_PERCENT_MAIN_STATS: readonly StatKey[] = [
   'pre_combat_hp_percent',
@@ -69,6 +69,7 @@ const FLAT_DISC_STATS: ReadonlySet<StatKey> = new Set<StatKey>([
 ])
 
 const STAT_VALUE_EPSILON = 1e-9
+const HASHED_ENKA_DISC_ID_RE = /^enka:acct-[0-9a-f]{12}:(.+)$/
 
 export type DiscCandidateStatus =
   | 'available'
@@ -87,6 +88,37 @@ export interface DiscReplacementCandidate {
 export interface DiscReplacementResult {
   ok: boolean
   reason?: string
+}
+
+export interface ActiveTeamDiscRef {
+  slot: AgentSlot
+  agentId: number
+  discIndex: number
+  discId: string
+  piece: DiscPiece
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function finiteNumberOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function areDiscStatsEqual(left: unknown, right: unknown): boolean {
+  if (!isPlainObject(left) || !isPlainObject(right)) return false
+  if (typeof left.stat !== 'string' || typeof right.stat !== 'string') return false
+  if (left.stat !== right.stat) return false
+  if (
+    typeof left.value !== 'number' ||
+    typeof right.value !== 'number' ||
+    !Number.isFinite(left.value) ||
+    !Number.isFinite(right.value)
+  ) {
+    return false
+  }
+  return Math.abs(left.value - right.value) <= STAT_VALUE_EPSILON
 }
 
 export function isRatioDiscStat(stat: StatKey): boolean {
@@ -114,22 +146,23 @@ export function areDiscPiecesEqual(
   a: DiscPiece | null | undefined,
   b: DiscPiece | null | undefined,
 ): boolean {
-  if (!a || !b) return false
-  if (a.set !== b.set || a.level !== b.level || a.rank !== b.rank) return false
+  if (!isPlainObject(a) || !isPlainObject(b)) return false
   if (
-    a.main_stat.stat !== b.main_stat.stat ||
-    Math.abs(a.main_stat.value - b.main_stat.value) > STAT_VALUE_EPSILON
+    typeof a.set !== 'number' ||
+    typeof b.set !== 'number' ||
+    typeof a.level !== 'number' ||
+    typeof b.level !== 'number' ||
+    typeof a.rank !== 'number' ||
+    typeof b.rank !== 'number'
   ) {
     return false
   }
+  if (a.set !== b.set || a.level !== b.level || a.rank !== b.rank) return false
+  if (!areDiscStatsEqual(a.main_stat, b.main_stat)) return false
+  if (!Array.isArray(a.sub_stats) || !Array.isArray(b.sub_stats)) return false
   if (a.sub_stats.length !== b.sub_stats.length) return false
   for (let i = 0; i < a.sub_stats.length; i += 1) {
-    const left = a.sub_stats[i]
-    const right = b.sub_stats[i]
-    if (
-      left.stat !== right.stat ||
-      Math.abs(left.value - right.value) > STAT_VALUE_EPSILON
-    ) {
+    if (!areDiscStatsEqual(a.sub_stats[i], b.sub_stats[i])) {
       return false
     }
   }
@@ -142,7 +175,9 @@ export function findDuplicateInventoryDiscIds(
   const seen = new Set<string>()
   const duplicates = new Set<string>()
   for (const item of inventory) {
-    if (typeof item?.id !== 'string' || item.id.trim().length === 0) continue
+    if (!isPlainObject(item) || typeof item.id !== 'string' || item.id.trim().length === 0) {
+      continue
+    }
     if (seen.has(item.id)) {
       duplicates.add(item.id)
     } else {
@@ -158,7 +193,7 @@ export function validateInventoryDiscForSlot(
   knownSetIds: ReadonlySet<number> | null,
   duplicateIds?: ReadonlySet<string>,
 ): string | null {
-  if (!disc || typeof disc !== 'object') {
+  if (!isPlainObject(disc)) {
     return '驱动盘数据损坏'
   }
   if (typeof disc.id !== 'string' || disc.id.trim().length === 0) {
@@ -167,7 +202,7 @@ export function validateInventoryDiscForSlot(
   if (duplicateIds?.has(disc.id)) {
     return '背包中存在重复驱动盘 ID'
   }
-  if (!Number.isInteger(disc.slot) || disc.slot < 1 || disc.slot > 6) {
+  if (typeof disc.slot !== 'number' || !Number.isInteger(disc.slot) || disc.slot < 1 || disc.slot > 6) {
     return '驱动盘号位无效'
   }
   if (disc.slot !== expectedSlot) {
@@ -183,26 +218,34 @@ export function validateInventoryDiscForSlot(
   }
 
   const piece = disc.piece
-  if (!piece || typeof piece !== 'object') {
+  if (!isPlainObject(piece)) {
     return '驱动盘词条数据缺失'
   }
-  if (!Number.isInteger(piece.set) || piece.set <= 0) {
+  if (typeof piece.set !== 'number' || !Number.isInteger(piece.set) || piece.set <= 0) {
     return '驱动盘套装无效'
   }
   if (knownSetIds !== null && !knownSetIds.has(piece.set)) {
     return '当前运行包不支持该驱动盘套装'
   }
 
-  const maxLevel = MAX_DISC_LEVEL_BY_RANK[piece.rank]
+  if (typeof piece.rank !== 'number' || !Number.isInteger(piece.rank)) {
+    return '驱动盘品级无效'
+  }
+  const maxLevel = MAX_DISC_LEVEL_BY_RANK.get(piece.rank)
   if (maxLevel === undefined) {
     return '驱动盘品级无效'
   }
-  if (!Number.isInteger(piece.level) || piece.level < 0 || piece.level > maxLevel) {
+  if (
+    typeof piece.level !== 'number' ||
+    !Number.isInteger(piece.level) ||
+    piece.level < 0 ||
+    piece.level > maxLevel
+  ) {
     return `驱动盘等级超出范围（0–${maxLevel}）`
   }
 
   const main = piece.main_stat
-  if (!main || typeof main !== 'object' || typeof main.stat !== 'string') {
+  if (!isPlainObject(main) || typeof main.stat !== 'string') {
     return '主词条数据缺失'
   }
   const legalMainStats = LEGAL_MAIN_STATS_BY_SLOT[expectedSlot]
@@ -226,7 +269,7 @@ export function validateInventoryDiscForSlot(
   }
   const seenStats = new Set<StatKey>([main.stat])
   for (const sub of piece.sub_stats) {
-    if (!sub || typeof sub !== 'object' || typeof sub.stat !== 'string') {
+    if (!isPlainObject(sub) || typeof sub.stat !== 'string') {
       return '副词条数据损坏'
     }
     if (!LEGAL_SUB_STATS.has(sub.stat)) {
@@ -269,19 +312,27 @@ export function findMatchedInventoryDisc(params: {
   } = params
   if (!currentPiece) return null
 
-  const matches = (item: InventoryDisc) =>
+  const baseMatches = (item: InventoryDisc) =>
+    isPlainObject(item) &&
+    typeof item.id === 'string' &&
     !duplicateIds?.has(item.id) &&
     !excludeIds?.has(item.id) &&
     item.slot === discSlot &&
-    item.equipped_by === agentId &&
     areDiscPiecesEqual(item.piece, currentPiece)
 
   if (trackedDiscId) {
-    const tracked = inventory.find((item) => item.id === trackedDiscId && matches(item))
+    const tracked = inventory.find(
+      (item) =>
+        baseMatches(item) &&
+        item.id === trackedDiscId &&
+        (item.equipped_by === agentId || item.equipped_by === null),
+    )
     if (tracked) return tracked
   }
 
-  return inventory.find(matches) ?? null
+  return (
+    inventory.find((item) => baseMatches(item) && item.equipped_by === agentId) ?? null
+  )
 }
 
 const ALL_TEAM_SLOTS: readonly AgentSlot[] = ['first', 'second', 'third']
@@ -292,23 +343,22 @@ function getTeamSlotBuild(team: TeamInput, slot: AgentSlot) {
   return team.third
 }
 
-export function collectOtherTeamSlotDiscIds(params: {
+export function collectOtherTeamSlotOccupants(params: {
   team: TeamInput
   targetSlot: AgentSlot
-  targetAgentId: number
   discIndex: number
   inventory: readonly InventoryDisc[]
   duplicateIds: ReadonlySet<string>
   getTrackedDiscId: (slot: AgentSlot, agentId: number, discIndex: number) => string | null
-}): Set<string> {
-  const { team, targetSlot, targetAgentId, discIndex, inventory, duplicateIds, getTrackedDiscId } =
-    params
+}): Map<string, number> {
+  const { team, targetSlot, discIndex, inventory, duplicateIds, getTrackedDiscId } = params
   const discSlot = discIndex + 1
-  const occupied = new Set<string>()
+  const occupied = new Map<string, number>()
+  const claimedIds = new Set<string>()
   for (const otherSlot of ALL_TEAM_SLOTS) {
     if (otherSlot === targetSlot) continue
     const otherBuild = getTeamSlotBuild(team, otherSlot)
-    if (!otherBuild || otherBuild.agent !== targetAgentId || otherBuild.build.mode !== 'disc') {
+    if (!otherBuild || otherBuild.build.mode !== 'disc') {
       continue
     }
     const matched = findMatchedInventoryDisc({
@@ -318,13 +368,100 @@ export function collectOtherTeamSlotDiscIds(params: {
       currentPiece: otherBuild.build.input.discs[discIndex] ?? null,
       trackedDiscId: getTrackedDiscId(otherSlot, otherBuild.agent, discIndex),
       duplicateIds,
-      excludeIds: occupied,
+      excludeIds: claimedIds,
     })
     if (matched) {
-      occupied.add(matched.id)
+      claimedIds.add(matched.id)
+      occupied.set(matched.id, otherBuild.agent)
     }
   }
   return occupied
+}
+
+export function reconcileInventoryWithActiveTeam(params: {
+  nextInventory: readonly InventoryDisc[]
+  activeTeamRefs: readonly ActiveTeamDiscRef[]
+}): {
+  inventory: InventoryDisc[]
+  survivingTrackedRefs: ActiveTeamDiscRef[]
+} {
+  const { nextInventory, activeTeamRefs } = params
+  if (activeTeamRefs.length === 0) {
+    return { inventory: [...nextInventory], survivingTrackedRefs: [] }
+  }
+
+  const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
+  const reconciledOwnerById = new Map<string, number>()
+  const claimedSlotsByAgent = new Map<string, Set<string>>()
+  const survivingTrackedRefs: ActiveTeamDiscRef[] = []
+
+  for (const ref of activeTeamRefs) {
+    const discSlot = ref.discIndex + 1
+    let matched = nextInventory.find(
+      (item) =>
+        isPlainObject(item) &&
+        typeof item.id === 'string' &&
+        !duplicateIds.has(item.id) &&
+        item.id === ref.discId &&
+        item.slot === discSlot &&
+        areDiscPiecesEqual(item.piece, ref.piece),
+    )
+
+    // Handle legacy hashed Enka disc ID migration when mergeInventory rewrites the account prefix.
+    if (!matched) {
+      const legacyMatch = HASHED_ENKA_DISC_ID_RE.exec(ref.discId)
+      if (legacyMatch) {
+        const suffix = `:${legacyMatch[1]}`
+        const suffixMatches = nextInventory.filter(
+          (item) =>
+            isPlainObject(item) &&
+            typeof item.id === 'string' &&
+            !duplicateIds.has(item.id) &&
+            HASHED_ENKA_DISC_ID_RE.test(item.id) &&
+            item.id.endsWith(suffix) &&
+            item.slot === discSlot &&
+            areDiscPiecesEqual(item.piece, ref.piece),
+        )
+        if (suffixMatches.length === 1) {
+          matched = suffixMatches[0]
+        }
+      }
+    }
+
+    if (!matched) continue
+    if (matched.equipped_by !== null && matched.equipped_by !== ref.agentId) {
+      // Respect explicit other-agent ownership from the incoming import.
+      continue
+    }
+    if (reconciledOwnerById.has(matched.id)) {
+      continue
+    }
+
+    reconciledOwnerById.set(matched.id, ref.agentId)
+    const slotKey = `${ref.agentId}:${discSlot}`
+    const slotIds = claimedSlotsByAgent.get(slotKey) ?? new Set<string>()
+    slotIds.add(matched.id)
+    claimedSlotsByAgent.set(slotKey, slotIds)
+    survivingTrackedRefs.push({ ...ref, discId: matched.id })
+  }
+
+  const inventory = nextInventory.map((item) => {
+    if (!isPlainObject(item) || typeof item.id !== 'string') return item
+    const reconciledAgent = reconciledOwnerById.get(item.id)
+    if (reconciledAgent !== undefined) {
+      return item.equipped_by === reconciledAgent ? item : { ...item, equipped_by: reconciledAgent }
+    }
+    if (typeof item.equipped_by === 'number' && typeof item.slot === 'number') {
+      const slotIds = claimedSlotsByAgent.get(`${item.equipped_by}:${item.slot}`)
+      if (slotIds && !slotIds.has(item.id)) {
+        // Clear superseded same-slot ownership when the active team equips a different disc there.
+        return { ...item, equipped_by: null }
+      }
+    }
+    return item
+  })
+
+  return { inventory, survivingTrackedRefs }
 }
 
 export function evaluateDiscReplacementCandidate(params: {
@@ -332,7 +469,7 @@ export function evaluateDiscReplacementCandidate(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
-  otherTeamSlotDiscIds: ReadonlySet<string>
+  otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
   resolveAgentName: (agentId: number) => string | null
@@ -342,7 +479,7 @@ export function evaluateDiscReplacementCandidate(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
-    otherTeamSlotDiscIds,
+    otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
     resolveAgentName,
@@ -387,13 +524,20 @@ export function evaluateDiscReplacementCandidate(params: {
     }
   }
 
-  if (otherTeamSlotDiscIds.has(disc.id)) {
+  const teamOccupantAgentId = otherTeamSlotOccupants.get(disc.id)
+  if (teamOccupantAgentId !== undefined) {
+    const ownerName = resolveAgentName(teamOccupantAgentId)
     return {
       disc,
       status: 'occupied-other',
       available: false,
-      unavailableReason: '已被队伍其他槽位装备',
-      occupiedByAgentName: resolveAgentName(targetAgentId),
+      unavailableReason:
+        teamOccupantAgentId === targetAgentId
+          ? '已被队伍其他槽位装备'
+          : ownerName
+            ? `已被「${ownerName}」装备`
+            : `已被角色 #${teamOccupantAgentId} 装备`,
+      occupiedByAgentName: ownerName,
     }
   }
 
@@ -420,7 +564,7 @@ export function listDiscSlotCandidates(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
-  otherTeamSlotDiscIds: ReadonlySet<string>
+  otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
   resolveAgentName: (agentId: number) => string | null
@@ -430,21 +574,21 @@ export function listDiscSlotCandidates(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
-    otherTeamSlotDiscIds,
+    otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
     resolveAgentName,
   } = params
 
   const evaluated = inventory
-    .filter((disc) => disc && disc.slot === expectedSlot)
+    .filter((disc) => isPlainObject(disc) && disc.slot === expectedSlot)
     .map((disc) =>
       evaluateDiscReplacementCandidate({
         disc,
         expectedSlot,
         targetAgentId,
         currentEquippedDiscId,
-        otherTeamSlotDiscIds,
+        otherTeamSlotOccupants,
         knownSetIds,
         duplicateIds,
         resolveAgentName,
@@ -454,11 +598,12 @@ export function listDiscSlotCandidates(params: {
   return evaluated.sort((a, b) => {
     const statusDiff = STATUS_SORT_ORDER[a.status] - STATUS_SORT_ORDER[b.status]
     if (statusDiff !== 0) return statusDiff
-    const rankDiff = (b.disc.piece?.rank ?? 0) - (a.disc.piece?.rank ?? 0)
+    const rankDiff = finiteNumberOr(b.disc.piece?.rank, -1) - finiteNumberOr(a.disc.piece?.rank, -1)
     if (rankDiff !== 0) return rankDiff
-    const levelDiff = (b.disc.piece?.level ?? 0) - (a.disc.piece?.level ?? 0)
+    const levelDiff =
+      finiteNumberOr(b.disc.piece?.level, -1) - finiteNumberOr(a.disc.piece?.level, -1)
     if (levelDiff !== 0) return levelDiff
-    const setDiff = (a.disc.piece?.set ?? 0) - (b.disc.piece?.set ?? 0)
+    const setDiff = finiteNumberOr(a.disc.piece?.set, 0) - finiteNumberOr(b.disc.piece?.set, 0)
     if (setDiff !== 0) return setDiff
     return String(a.disc.id ?? '').localeCompare(String(b.disc.id ?? ''))
   })

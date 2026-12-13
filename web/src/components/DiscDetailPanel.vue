@@ -54,7 +54,7 @@ watch(
   },
 )
 
-function resolveSetName(setId: number | undefined): string {
+function resolveSetName(setId: unknown): string {
   if (typeof setId !== 'number' || !Number.isFinite(setId)) return '未知套装'
   return (
     props.store.catalog.value?.drive_discs.find((d) => d.id === setId)?.name ??
@@ -62,12 +62,52 @@ function resolveSetName(setId: number | undefined): string {
   )
 }
 
-function discRankLabel(rank: number | undefined): string {
+function discRankLabel(rank: unknown): string {
   if (rank === 4) return 'S'
   if (rank === 3) return 'A'
   if (rank === 2) return 'B'
   return '?'
 }
+
+function discLevelLabel(level: unknown): string {
+  return typeof level === 'number' && Number.isInteger(level) && level >= 0 ? `+${level}` : '+?'
+}
+
+interface FormattedStatEntry {
+  label: string
+  valueText: string
+}
+
+function formatSafeStatEntry(entry: unknown): FormattedStatEntry {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    return { label: '损坏词条', valueText: '—' }
+  }
+  const rec = entry as { stat?: unknown; value?: unknown }
+  const statKey = typeof rec.stat === 'string' && rec.stat.trim().length > 0 ? rec.stat : null
+  const label = statKey ? formatStatLabel(statKey) : '未知词条'
+  const valueText =
+    statKey && typeof rec.value === 'number' && Number.isFinite(rec.value)
+      ? formatStatValue(statKey, rec.value)
+      : '—'
+  return { label, valueText }
+}
+
+function getSafeMainStat(piece: unknown): FormattedStatEntry | null {
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) return null
+  const raw = (piece as { main_stat?: unknown }).main_stat
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  return formatSafeStatEntry(raw)
+}
+
+function getSafeSubStats(piece: unknown): FormattedStatEntry[] {
+  if (!piece || typeof piece !== 'object' || Array.isArray(piece)) return []
+  const raw = (piece as { sub_stats?: unknown }).sub_stats
+  if (!Array.isArray(raw)) return []
+  return raw.map((entry) => formatSafeStatEntry(entry))
+}
+
+const currentMainStat = computed(() => getSafeMainStat(currentPiece.value))
+const currentSubStats = computed(() => getSafeSubStats(currentPiece.value))
 
 async function handleReplace(candidateDiscId: string) {
   if (replacingDiscId.value !== null) return
@@ -107,7 +147,7 @@ async function handleReplace(candidateDiscId: string) {
               {{ resolveSetName(currentPiece.set) }}
             </span>
             <span class="font-mono-num rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]">
-              {{ discRankLabel(currentPiece.rank) }} +{{ currentPiece.level }}
+              {{ discRankLabel(currentPiece.rank) }} {{ discLevelLabel(currentPiece.level) }}
             </span>
             <span
               v-if="matchedEquippedDisc?.locked"
@@ -141,32 +181,33 @@ async function handleReplace(candidateDiscId: string) {
       >
         <div class="flex items-baseline justify-between gap-2">
           <span class="text-[11px] text-[var(--text-muted)]">主词条</span>
-          <div class="flex items-baseline gap-2">
+          <div v-if="currentMainStat" class="flex items-baseline gap-2">
             <span class="text-xs font-medium text-[var(--text-primary)]">
-              {{ formatStatLabel(currentPiece.main_stat.stat) }}
+              {{ currentMainStat.label }}
             </span>
             <span class="font-mono-num text-xs font-semibold text-[var(--accent)]">
-              {{ formatStatValue(currentPiece.main_stat.stat, currentPiece.main_stat.value) }}
+              {{ currentMainStat.valueText }}
             </span>
           </div>
+          <span v-else class="text-xs text-[var(--text-muted)]">数据损坏</span>
         </div>
 
         <div class="border-t border-[var(--border-subtle)] pt-2">
           <div class="mb-1 text-[11px] text-[var(--text-muted)]">副词条</div>
           <div
-            v-if="currentPiece.sub_stats.length > 0"
+            v-if="currentSubStats.length > 0"
             class="grid grid-cols-2 gap-x-3 gap-y-1"
           >
             <div
-              v-for="(sub, idx) in currentPiece.sub_stats"
-              :key="`${sub.stat}-${idx}`"
+              v-for="(sub, idx) in currentSubStats"
+              :key="`${sub.label}-${idx}`"
               class="flex items-baseline justify-between gap-1.5 text-xs"
             >
               <span class="truncate text-[var(--text-secondary)]">
-                {{ formatStatLabel(sub.stat) }}
+                {{ sub.label }}
               </span>
               <span class="font-mono-num shrink-0 font-medium text-[var(--text-primary)]">
-                {{ formatStatValue(sub.stat, sub.value) }}
+                {{ sub.valueText }}
               </span>
             </div>
           </div>
@@ -244,8 +285,8 @@ async function handleReplace(candidateDiscId: string) {
         data-testid="disc-candidate-list"
       >
         <div
-          v-for="candidate in candidates"
-          :key="candidate.disc.id"
+          v-for="(candidate, candidateIdx) in candidates"
+          :key="`${typeof candidate.disc?.id === 'string' && candidate.disc.id ? candidate.disc.id : 'corrupt'}-${candidateIdx}`"
           class="space-y-1.5 rounded-[6px] border p-2.5 text-xs transition-colors"
           :class="
             candidate.status === 'equipped-current'
@@ -263,7 +304,7 @@ async function handleReplace(candidateDiscId: string) {
                 {{ resolveSetName(candidate.disc.piece?.set) }}
               </span>
               <span class="font-mono-num shrink-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]">
-                {{ discRankLabel(candidate.disc.piece?.rank) }} +{{ candidate.disc.piece?.level ?? '?' }}
+                {{ discRankLabel(candidate.disc.piece?.rank) }} {{ discLevelLabel(candidate.disc.piece?.level) }}
               </span>
               <span
                 v-if="candidate.disc.locked"
@@ -298,38 +339,39 @@ async function handleReplace(candidateDiscId: string) {
             </button>
           </div>
 
-          <div
-            v-if="candidate.disc.piece?.main_stat"
-            class="flex items-baseline justify-between gap-2"
-          >
+          <div class="flex items-baseline justify-between gap-2">
             <span class="text-[11px] text-[var(--text-muted)]">主词条</span>
-            <div class="flex items-baseline gap-1.5">
+            <div
+              v-if="getSafeMainStat(candidate.disc.piece)"
+              class="flex items-baseline gap-1.5"
+            >
               <span class="text-[var(--text-primary)]">
-                {{ formatStatLabel(candidate.disc.piece.main_stat.stat) }}
+                {{ getSafeMainStat(candidate.disc.piece)!.label }}
               </span>
               <span
                 class="font-mono-num font-semibold"
                 :class="candidate.available ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'"
               >
-                {{ formatStatValue(candidate.disc.piece.main_stat.stat, candidate.disc.piece.main_stat.value) }}
+                {{ getSafeMainStat(candidate.disc.piece)!.valueText }}
               </span>
             </div>
+            <span v-else class="text-[11px] text-[var(--text-muted)]">数据损坏</span>
           </div>
 
           <div
-            v-if="Array.isArray(candidate.disc.piece?.sub_stats) && candidate.disc.piece.sub_stats.length > 0"
+            v-if="getSafeSubStats(candidate.disc.piece).length > 0"
             class="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px]"
           >
             <div
-              v-for="(sub, idx) in candidate.disc.piece.sub_stats"
-              :key="`${candidate.disc.id}-${sub.stat}-${idx}`"
+              v-for="(sub, idx) in getSafeSubStats(candidate.disc.piece)"
+              :key="`${candidateIdx}-${sub.label}-${idx}`"
               class="flex items-baseline justify-between gap-1"
             >
               <span class="truncate text-[var(--text-secondary)]">
-                {{ formatStatLabel(sub.stat) }}
+                {{ sub.label }}
               </span>
               <span class="font-mono-num shrink-0 text-[var(--text-primary)]">
-                {{ formatStatValue(sub.stat, sub.value) }}
+                {{ sub.valueText }}
               </span>
             </div>
           </div>

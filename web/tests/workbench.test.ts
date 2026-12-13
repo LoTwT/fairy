@@ -2044,3 +2044,254 @@ it('keeps locked A/B baseline immutable while recomputing current result and del
     expect(comp.allComparedMetricsUnchanged).toBe(false)
   }
 })
+
+it('prevents cross-agent duplicate equipment after re-importing inventory and preserves unrelated imported ownership', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: {
+      mode: 'disc',
+      input: { discs: teammateDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof teammateDiscs },
+    },
+  }
+
+  const origLeadSlot4: InventoryDisc = {
+    id: 'orig-lead-4',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: leadDiscs[3],
+  }
+  const freeDiscX: InventoryDisc = {
+    id: 'free-disc-x',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.072 }],
+    },
+  }
+  const unrelatedDiscZ: InventoryDisc = {
+    id: 'unrelated-z',
+    slot: 4,
+    equipped_by: 1311,
+    locked: true,
+    piece: {
+      set: 32700,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_anomaly_proficiency', value: 92 },
+      sub_stats: [],
+    },
+  }
+  store.inventoryDiscs.value = [origLeadSlot4, freeDiscX, unrelatedDiscZ]
+  await store.runEvaluateNow()
+
+  // Agent A (first, 1091) equips free disc X
+  expect(await store.replaceSlotDisc('first', 3, freeDiscX.id)).toEqual({ ok: true })
+  expect(store.inventoryDiscs.value.find((d) => d.id === freeDiscX.id)?.equipped_by).toBe(1091)
+
+  // Re-import the original backpack in default merge mode where X has equipped_by: null
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [
+      { ...origLeadSlot4, equipped_by: 1091 },
+      { ...freeDiscX, equipped_by: null },
+      unrelatedDiscZ,
+    ],
+    warnings: [],
+  })
+  await store.runImportJson('[]', 'drive-discs', 'merge')
+
+  // Ownership reconciled with active team; locked & unrelated agent ownership preserved
+  expect(store.inventoryDiscs.value.find((d) => d.id === freeDiscX.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(store.inventoryDiscs.value.find((d) => d.id === origLeadSlot4.id)?.equipped_by).toBeNull()
+  expect(store.inventoryDiscs.value.find((d) => d.id === unrelatedDiscZ.id)).toMatchObject({
+    equipped_by: 1311,
+    locked: true,
+  })
+
+  // Agent B (second, 1011) must see X as occupied by Agent A and cannot equip it
+  const candidatesForB = store.getDiscSlotCandidates('second', 3)
+  expect(candidatesForB.find((c) => c.disc.id === freeDiscX.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」装备',
+  })
+  const calcBeforeB = JSON.stringify(store.calcInput.value)
+  const invBeforeB = JSON.stringify(store.inventoryDiscs.value)
+  const evalsBeforeB = evalSpy.mock.calls.length
+  const dupAttempt = await store.replaceSlotDisc('second', 3, freeDiscX.id)
+  expect(dupAttempt.ok).toBe(false)
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBeforeB)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBeforeB)
+  expect(evalSpy.mock.calls.length).toBe(evalsBeforeB)
+
+  // Even if X.equipped_by is externally cleared to null while Agent A still holds tracked ID X,
+  // cross-agent occupancy check still blocks Agent B from equipping X
+  store.inventoryDiscs.value = store.inventoryDiscs.value.map((d) =>
+    d.id === freeDiscX.id ? { ...d, equipped_by: null } : d,
+  )
+  expect(store.getDiscSlotCandidates('second', 3).find((c) => c.disc.id === freeDiscX.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」装备',
+  })
+  expect(store.getDiscSlotCandidates('first', 3).find((c) => c.disc.id === freeDiscX.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+    unavailableReason: '当前已装备',
+  })
+  expect((await store.replaceSlotDisc('second', 3, freeDiscX.id)).ok).toBe(false)
+})
+
+it('rejects non-integer rank values and handles corrupted disc entries safely without throwing or mutating state', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs },
+  }
+
+  const corruptedOwnedMissingMain = {
+    id: 'corrupt-owned-missing-main',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: {
+      set: leadDiscs[3].set,
+      level: leadDiscs[3].level,
+      rank: leadDiscs[3].rank,
+      sub_stats: [],
+    },
+  } as unknown as InventoryDisc
+
+  const stringRankDisc = {
+    id: 'bad-rank-string',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: '4',
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [],
+    },
+  } as unknown as InventoryDisc
+
+  const constructorRankDisc = {
+    id: 'bad-rank-constructor',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 0,
+      rank: 'constructor',
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [],
+    },
+  } as unknown as InventoryDisc
+
+  const corruptSubstatDisc = {
+    id: 'corrupt-substat',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 'bad-num' },
+      sub_stats: [null, { stat: 'pre_combat_crit_rate', value: 'NaN' }],
+    },
+  } as unknown as InventoryDisc
+
+  const validCurrent: InventoryDisc = {
+    id: 'valid-cur-4',
+    slot: 4,
+    equipped_by: 1091,
+    locked: true,
+    piece: leadDiscs[3],
+  }
+
+  store.inventoryDiscs.value = [
+    corruptedOwnedMissingMain,
+    stringRankDisc,
+    constructorRankDisc,
+    corruptSubstatDisc,
+    validCurrent,
+  ]
+  await store.runEvaluateNow()
+
+  // Matching and candidate listing must not throw when a corrupted owned disc lacks main_stat
+  expect(() => store.getEquippedInventoryDisc('first', 3)).not.toThrow()
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe('valid-cur-4')
+
+  const candidates = store.getDiscSlotCandidates('first', 3)
+  const byId = new Map(candidates.map((c) => [c.disc.id, c]))
+  expect(byId.get('corrupt-owned-missing-main')).toMatchObject({
+    status: 'invalid',
+    available: false,
+    unavailableReason: '主词条数据缺失',
+  })
+  expect(byId.get('bad-rank-string')).toMatchObject({
+    status: 'invalid',
+    available: false,
+    unavailableReason: '驱动盘品级无效',
+  })
+  expect(byId.get('bad-rank-constructor')).toMatchObject({
+    status: 'invalid',
+    available: false,
+    unavailableReason: '驱动盘品级无效',
+  })
+  expect(byId.get('corrupt-substat')).toMatchObject({
+    status: 'invalid',
+    available: false,
+    unavailableReason: '主词条数值无效',
+  })
+
+  // Direct replacement rejects all invalid/corrupted entries with zero state mutations
+  const calcBefore = JSON.stringify(store.calcInput.value)
+  const invBefore = JSON.stringify(store.inventoryDiscs.value)
+  const revBefore = store.inputRevision.value
+  const evalsBefore = evalSpy.mock.calls.length
+
+  for (const badId of [
+    'corrupt-owned-missing-main',
+    'bad-rank-string',
+    'bad-rank-constructor',
+    'corrupt-substat',
+  ]) {
+    const res = await store.replaceSlotDisc('first', 3, badId)
+    expect(res.ok).toBe(false)
+    expect(res.reason).toBeTruthy()
+  }
+
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBefore)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBefore)
+  expect(store.inputRevision.value).toBe(revBefore)
+  expect(evalSpy.mock.calls.length).toBe(evalsBefore)
+})
