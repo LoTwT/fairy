@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
 import {
   DENSE_STAT_INDEX,
+  DENSE_STAT_SHEET_LENGTH,
   elementDamageBonusStat,
   readDenseStat,
   snapshotDensePanelToNamed,
@@ -219,6 +220,7 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
 
       const preSheet = trace.hits[0].panels.pre_combat.agents[0]
       expect(preSheet).not.toBeNull()
+      expect(preSheet).toHaveLength(DENSE_STAT_SHEET_LENGTH)
       expect(readDenseStat(preSheet, 'pre_combat_hp')).toBeCloseTo(12345, 2)
       expect(readDenseStat(preSheet, 'pre_combat_attack')).toBeCloseTo(3123, 2)
       expect(readDenseStat(preSheet, 'pre_combat_defense')).toBeCloseTo(876, 2)
@@ -648,6 +650,30 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       await expect(refreshed.importBuildSnapshotJson(JSON.stringify(tampered))).rejects.toThrow('不支持的增益组')
       expect(refreshed.trace.value!.totals).toEqual(expectedTotals)
       expect(refreshed.evalError.value).toBeNull()
+
+      // Finding 5 (real WASM): policy.discs accepted by WASM must be stripped from export & autosave
+      ;(refreshed.calcInput.value! as unknown as { policy: Record<string, unknown> }).policy = {
+        penetration_cap: 0.95,
+        discs: [{ id: 'enka:1009876543:999', slot: 1 }],
+      }
+      await refreshed.runEvaluateNow()
+      expect(refreshed.buildSanitizedSnapshotJson()!).not.toContain('1009876543')
+      expect(storage.get(AUTOSAVE_SNAPSHOT_KEY)!).not.toContain('1009876543')
+
+      // Finding 4 (real WASM): editing level while switching Miyabi -> Nicole in custom mode still cleans up Miyabi skills
+      let resolveNicole!: (val: AgentPresetCatalog) => void
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementationOnce(
+        () => new Promise((resolve) => { resolveNicole = resolve }),
+      )
+      const switchToNicole = refreshed.selectAgentForSlot('first', 1031)
+      refreshed.updateAgentLevel('first', 50)
+      resolveNicole(JSON.parse(engine.list_agent_presets(BigInt(1031))) as AgentPresetCatalog)
+      await switchToNicole
+      await refreshed.runEvaluateNow()
+      expect(refreshed.evalError.value).toBeNull()
+      expect(refreshed.calcInput.value!.team.first.agent).toBe(1031)
+      expect(refreshed.calcInput.value!.team.first.training.level).toBe(50)
+      expect(refreshed.trace.value!.totals.damage).toBeGreaterThan(0)
     } finally {
       vi.unstubAllGlobals()
       vi.restoreAllMocks()

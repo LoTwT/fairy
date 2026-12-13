@@ -257,6 +257,7 @@ export function useWorkbench() {
   let analysisSeq = 0
   let bootSeq = 0
   let bundleEpoch = 0
+  let snapshotEpoch = 0
   let snapshotImportSeq = 0
   let inventoryRevision = 0
   let autosaveSuspended = false
@@ -473,6 +474,7 @@ export function useWorkbench() {
     bumpRevision()
     if (evaluateDebounceTimer) clearTimeout(evaluateDebounceTimer)
     evaluateDebounceTimer = setTimeout(() => {
+      evaluateDebounceTimer = null
       void runEvaluateNow()
     }, delayMs)
   }
@@ -630,10 +632,28 @@ export function useWorkbench() {
     }
   }
 
+  async function validatePresetRotationForSnapshot(
+    parsed: ParsedWorkbenchSnapshot,
+  ): Promise<AgentPresetCatalog | null> {
+    const { combo_mode, selected_rotation_id } = parsed.snapshot.workbench
+    if (combo_mode !== 'preset' || selected_rotation_id === 'auto') {
+      return null
+    }
+    const firstAgentId = parsed.snapshot.input.team.first.agent
+    const presets =
+      agentPresetMap[firstAgentId] ?? (await engineClient.listAgentPresets(firstAgentId))
+    if (!presets.rotations.some((rot) => rot.id === selected_rotation_id)) {
+      throw new Error(
+        `构筑快照中的预设排轴 "${selected_rotation_id}" 不适用于当前 1 号位代理人`,
+      )
+    }
+    return presets
+  }
+
   async function applyVerifiedSnapshot(
     parsed: ParsedWorkbenchSnapshot,
     result: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath },
-    options: { persistAutosave: boolean },
+    options: { persistAutosave: boolean; preloadedFirstPresets?: AgentPresetCatalog | null },
   ) {
     if (evaluateDebounceTimer) {
       clearTimeout(evaluateDebounceTimer)
@@ -642,6 +662,7 @@ export function useWorkbench() {
     ++evalSeq
     ++presetSeq
     ++analysisSeq
+    ++snapshotEpoch
     const rev = bumpRevision()
 
     const committedInput = cloneJson(parsed.snapshot.input)
@@ -689,6 +710,9 @@ export function useWorkbench() {
     }
 
     const epochAtCommit = bundleEpoch
+    if (options.preloadedFirstPresets) {
+      agentPresetMap[committedInput.team.first.agent] = options.preloadedFirstPresets
+    }
     await Promise.all([
       ensureAgentPresets(committedInput.team.first.agent),
       committedInput.team.second ? ensureAgentPresets(committedInput.team.second.agent) : null,
@@ -719,8 +743,9 @@ export function useWorkbench() {
     ++evalSeq
     ++presetSeq
     ++analysisSeq
+    ++snapshotEpoch
     ++snapshotImportSeq
-    bumpRevision()
+    const initRev = bumpRevision()
     trace.value = null
     evalError.value = null
     snapshotError.value = null
@@ -729,11 +754,22 @@ export function useWorkbench() {
     slotBuildDrafts.clear()
     const myBundleEpoch = ++bundleEpoch
     bundleInfo.value = info
-    bundleStatus.value = 'ready'
+    bundleStatus.value = 'loading'
     bundleError.value = null
 
+    function abortForNewerUserEdit(): boolean {
+      if (inputRevision.value === initRev) return false
+      bundleStatus.value = 'ready'
+      autosaveSuspended = false
+      if (calcInput.value && !hasCurrentResult.value && !evaluateDebounceTimer) {
+        void runEvaluateNow()
+      }
+      return true
+    }
+
     // Try restoring autosaved snapshot for this bundle before default preset assembly so
-    // initial loading never overwrites a previously saved valid build.
+    // initial loading never overwrites a previously saved valid build, while keeping
+    // bundleStatus in 'loading' and guarding against concurrent edits.
     const rawAutosave = loadAutosavedWorkbenchSnapshotRaw()
     let autosaveWarning: string | null = null
     if (rawAutosave) {
@@ -747,16 +783,25 @@ export function useWorkbench() {
           parsed.snapshot.workbench.enemy_ui_mode === 'boss'
             ? parsed.snapshot.workbench.selected_boss_key
             : undefined
-        const result = await engineClient.evaluateCombo(candidateInput, candidateBoss, {
-          lane: 'snapshot-validate',
-        })
+        const [result, preloadedFirstPresets] = await Promise.all([
+          engineClient.evaluateCombo(candidateInput, candidateBoss, {
+            lane: 'snapshot-validate',
+          }),
+          validatePresetRotationForSnapshot(parsed),
+        ])
         if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+        if (abortForNewerUserEdit()) return
         verifyEvaluatedBuffOverrides(candidateInput, result.buffs, true)
+        bundleStatus.value = 'ready'
         autosaveSuspended = false
-        await applyVerifiedSnapshot(parsed, result, { persistAutosave: false })
+        await applyVerifiedSnapshot(parsed, result, {
+          persistAutosave: false,
+          preloadedFirstPresets,
+        })
         return
       } catch (err) {
         if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+        if (abortForNewerUserEdit()) return
         const msg = err instanceof Error ? err.message : String(err)
         autosaveWarning = `本地自动保存的构筑快照未能恢复（${msg}），已回退至默认构筑。`
       }
@@ -812,6 +857,8 @@ export function useWorkbench() {
 
     await ensureAgentPresets(firstBuild.agent)
     if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+    if (abortForNewerUserEdit()) return
+    bundleStatus.value = 'ready'
     selectedRotationId.value = 'auto'
     selectedTeamPresetId.value = 'none'
     comboMode.value = 'preset'
@@ -840,7 +887,7 @@ export function useWorkbench() {
         showNotice(`已刷新运行包 v${loaded.summary.game_version}`)
       }
     } catch (err) {
-      if (seq !== bootSeq) return
+      if (err instanceof StaleRequestError || seq !== bootSeq) return
       bundleError.value = err instanceof Error ? err.message : String(err)
       bundleStatus.value = 'error'
     }
@@ -860,7 +907,7 @@ export function useWorkbench() {
       if (seq !== bootSeq) return
       showNotice(`已加载本地运行包 ${file.name}（v${loaded.summary.game_version}）`)
     } catch (err) {
-      if (seq !== bootSeq) return
+      if (err instanceof StaleRequestError || seq !== bootSeq) return
       const msg = err instanceof Error ? err.message : String(err)
       bundleError.value = msg
       if (hadReadyBundle) {
@@ -881,7 +928,9 @@ export function useWorkbench() {
   // Team & Agent mutations
   async function replaceSlotBuild(slot: AgentSlot, build: AgentBuildInput, sample: boolean) {
     if (!calcInput.value) return
-    const rev = bumpRevision()
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
+    bumpRevision()
     const existing = getSlotBuild(slot)
     if (existing) saveDraftForSlot(slot, existing)
     const changedAgent = existing?.agent !== build.agent
@@ -895,7 +944,13 @@ export function useWorkbench() {
     }
     const current = getSlotBuild(slot)
     await ensureAgentPresets(build.agent)
-    if (getSlotBuild(slot) !== current || rev !== inputRevision.value) return
+    if (
+      getSlotBuild(slot) !== current ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch
+    ) {
+      return
+    }
     if (changedAgent) cleanupSlotOverridesAndHits(slot, false)
     await refreshTeamComposition()
   }
@@ -1097,6 +1152,30 @@ export function useWorkbench() {
     for (const key of Object.keys(calcInput.value.buffs.groups)) {
       if (key.startsWith('field/')) {
         delete calcInput.value.buffs.groups[key]
+      }
+    }
+
+    if (enemyUiMode.value === 'field') {
+      if (!currentFieldPreset.value) {
+        const preferred =
+          fieldPresets.value.find((f) => f.mode === 'deadly_assault') ??
+          fieldPresets.value[0] ??
+          null
+        if (preferred) {
+          selectedFieldId.value = preferred.id
+          const firstStage = preferred.stages[0]
+          selectedStageId.value = firstStage?.id ?? ''
+          const firstSelectable = firstStage?.buff_groups.find((b) => b.selectable)
+          selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
+        } else {
+          enemyUiMode.value = 'boss'
+          selectedBossKey.value = selectedBossKey.value || 'boss-70'
+        }
+      } else if (!currentFieldStage.value) {
+        const firstStage = currentFieldPreset.value.stages[0]
+        selectedStageId.value = firstStage?.id ?? ''
+        const firstSelectable = firstStage?.buff_groups.find((b) => b.selectable)
+        selectedFieldBuffIds.value = firstSelectable ? [firstSelectable.short_id] : []
       }
     }
 
@@ -1559,7 +1638,14 @@ export function useWorkbench() {
   }
 
   function exportSanitizedBuildJson() {
-    const text = buildSanitizedSnapshotJson()
+    let text: string | null = null
+    try {
+      text = buildSanitizedSnapshotJson()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      snapshotError.value = `导出构筑快照失败：${msg}`
+      return
+    }
     if (!text || !calcInput.value) return
     const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -1572,17 +1658,25 @@ export function useWorkbench() {
     showNotice('已导出脱敏构筑快照 (.json)')
   }
 
-  async function importBuildSnapshotJson(rawText: string): Promise<ParsedWorkbenchSnapshot> {
-    const bundle = bundleInfo.value
-    const startBundleEpoch = bundleEpoch
-    if (bundleStatus.value !== 'ready' || !bundle) {
-      const err = new Error('离线静态运行包尚未就绪，无法导入构筑快照。')
-      snapshotError.value = err.message
-      throw err
-    }
-    const myImportSeq = ++snapshotImportSeq
-    const startRev = inputRevision.value
+  interface SnapshotImportContext {
+    bundle: ActiveBundleInfo
+    startBundleEpoch: number
+    myImportSeq: number
+    startRev: number
+  }
+
+  async function executeSnapshotImport(
+    rawText: string,
+    ctx: SnapshotImportContext,
+  ): Promise<ParsedWorkbenchSnapshot> {
+    const { bundle, startBundleEpoch, myImportSeq, startRev } = ctx
     try {
+      if (startBundleEpoch !== bundleEpoch) {
+        throw new Error('运行包已切换，已取消本次构筑快照导入。')
+      }
+      if (myImportSeq !== snapshotImportSeq || startRev !== inputRevision.value) {
+        throw new Error('当前构筑已发生新的修改，已放弃较早的快照导入以避免覆盖最新输入。')
+      }
       const parsed = parseWorkbenchSnapshot(rawText, bundle, {
         allowLegacyRawInput: true,
         defaultCustomEnemy: createDefaultCustomEnemy(),
@@ -1592,9 +1686,12 @@ export function useWorkbench() {
         parsed.snapshot.workbench.enemy_ui_mode === 'boss'
           ? parsed.snapshot.workbench.selected_boss_key
           : undefined
-      const result = await engineClient.evaluateCombo(candidateInput, candidateBoss, {
-        lane: 'snapshot-validate',
-      })
+      const [result, preloadedFirstPresets] = await Promise.all([
+        engineClient.evaluateCombo(candidateInput, candidateBoss, {
+          lane: 'snapshot-validate',
+        }),
+        validatePresetRotationForSnapshot(parsed),
+      ])
       if (startBundleEpoch !== bundleEpoch) {
         throw new Error('运行包已切换，已取消本次构筑快照导入。')
       }
@@ -1602,7 +1699,10 @@ export function useWorkbench() {
         throw new Error('当前构筑已发生新的修改，已放弃较早的快照导入以避免覆盖最新输入。')
       }
       verifyEvaluatedBuffOverrides(candidateInput, result.buffs, !parsed.legacy)
-      await applyVerifiedSnapshot(parsed, result, { persistAutosave: true })
+      await applyVerifiedSnapshot(parsed, result, {
+        persistAutosave: true,
+        preloadedFirstPresets,
+      })
       showNotice(
         parsed.legacy
           ? '已兼容导入旧版脱敏构筑 JSON（已按当前运行包校验）'
@@ -1621,17 +1721,50 @@ export function useWorkbench() {
     }
   }
 
+  async function importBuildSnapshotJson(rawText: string): Promise<ParsedWorkbenchSnapshot> {
+    const bundle = bundleInfo.value
+    const startBundleEpoch = bundleEpoch
+    if (bundleStatus.value !== 'ready' || !bundle) {
+      const err = new Error('离线静态运行包尚未就绪，无法导入构筑快照。')
+      snapshotError.value = err.message
+      throw err
+    }
+    const myImportSeq = ++snapshotImportSeq
+    const startRev = inputRevision.value
+    return executeSnapshotImport(rawText, {
+      bundle,
+      startBundleEpoch,
+      myImportSeq,
+      startRev,
+    })
+  }
+
   async function importBuildSnapshotFile(file: File): Promise<ParsedWorkbenchSnapshot | null> {
+    const bundle = bundleInfo.value
+    const startBundleEpoch = bundleEpoch
+    if (bundleStatus.value !== 'ready' || !bundle) {
+      snapshotError.value = '离线静态运行包尚未就绪，无法导入构筑快照。'
+      return null
+    }
+    const myImportSeq = ++snapshotImportSeq
+    const startRev = inputRevision.value
     let text: string
     try {
       text = await file.text()
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      snapshotError.value = `读取构筑快照文件失败：${msg}`
+      if (myImportSeq === snapshotImportSeq && startBundleEpoch === bundleEpoch) {
+        snapshotError.value = `读取构筑快照文件失败：${msg}`
+      }
       return null
     }
     try {
-      return await importBuildSnapshotJson(text)
+      return await executeSnapshotImport(text, {
+        bundle,
+        startBundleEpoch,
+        myImportSeq,
+        startRev,
+      })
     } catch {
       return null
     }

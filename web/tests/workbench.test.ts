@@ -6,7 +6,8 @@ import {
   WORKBENCH_SNAPSHOT_VERSION,
   type WorkbenchBuildSnapshot,
 } from '../src/services/buildSnapshot'
-import { engineClient, type ActiveBundleInfo } from '../src/services/engineClient'
+import { engineClient, FairyEngineClient, StaleRequestError, type ActiveBundleInfo } from '../src/services/engineClient'
+import * as bundleCache from '../src/services/bundleCache'
 import { AUTOSAVE_SNAPSHOT_KEY } from '../src/services/localStorageState'
 import type { CalculationInput, DiscPiece, InventoryDisc, OptimizeReport } from '../src/types/fairy'
 
@@ -327,40 +328,54 @@ function setupSnapshotMocks(bundle: ActiveBundleInfo) {
       },
     ],
   }))
-  const buildPresetSpy = vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (request) => ({
-    input: {
-      team: {
-        first: request.first,
-        second: request.second ?? null,
-        third: request.third ?? null,
-        bangboo: request.bangboo ?? null,
+  const buildPresetSpy = vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (request) => {
+    let enemy: CalculationInput['enemy'] = { mode: 'custom', input: createDefaultCustomEnemy() }
+    if (request.field?.mode === 'preset') {
+      const presetField = request.field
+      const f = bundle.fields.presets.find((p) => p.id === presetField.input.id)
+      const st = f?.stages.find((s) => s.id === presetField.input.overrides.stage) ?? f?.stages[0]
+      if (st?.default_enemy) {
+        enemy = {
+          mode: 'preset',
+          input: { id: st.default_enemy.enemy_preset_id, overrides: {} },
+        }
+      }
+    }
+    return {
+      input: {
+        team: {
+          first: request.first,
+          second: request.second ?? null,
+          third: request.third ?? null,
+          bangboo: request.bangboo ?? null,
+        },
+        enemy,
+        field: request.field ?? null,
+        combo: {
+          hits: [
+            {
+              skill: request.first.agent * 1000 + 1,
+              repetitions: 1,
+              target_stunned: false,
+              attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+              include_delayed_damage: true,
+              include_secondary_damage: true,
+            },
+          ],
+        },
+        buffs: { groups: {}, entries: {}, custom_buffs: [] },
+        custom_skills: [],
       },
-      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
-      field: request.field ?? null,
-      combo: {
-        hits: [
-          {
-            skill: request.first.agent * 1000 + 1,
-            repetitions: 1,
-            target_stunned: false,
-            attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
-            include_delayed_damage: true,
-            include_secondary_damage: true,
-          },
-        ],
-      },
-      buffs: { groups: {}, entries: {}, custom_buffs: [] },
-      custom_skills: [],
-    },
-    agent: '',
-    agent_id: request.first.agent,
-    team_members: [],
-    enabled_buffs: [],
-    enemy_label: '',
-    rotation_id: request.rotation ?? 'auto',
-    rotation_name: '自动',
-    description: '',
-  }))
+      agent: '',
+      agent_id: request.first.agent,
+      team_members: [],
+      enabled_buffs: [],
+      enemy_label: '',
+      rotation_id: request.rotation ?? 'auto',
+      rotation_name: '自动',
+      description: '',
+    }
+  })
   vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(bundle)
   return { evalSpy, listPresetsSpy, buildPresetSpy }
 }
@@ -419,6 +434,10 @@ it('round-trips and autosaves/restores full panel + disc team, custom combo, ene
   store.selectedStageId.value = '69051101'
   store.selectedFieldBuffIds.value = ['buff_b']
   store.calcInput.value!.field = { mode: 'preset', input: { id: '690511', overrides: { stage: '69051101' } } }
+  store.calcInput.value!.enemy = {
+    mode: 'preset',
+    input: { id: '690511#69051101#1#100', overrides: {} },
+  }
   store.calcInput.value!.buffs.groups['field/690511/buff_a'] = false
   store.calcInput.value!.buffs.groups['field/690511/buff_b'] = true
   store.calcInput.value!.buffs.groups['first/custom_toggle'] = false
@@ -457,6 +476,7 @@ it('round-trips and autosaves/restores full panel + disc team, custom combo, ene
   store.comboMode.value = 'preset'
   store.enemyUiMode.value = 'boss'
   store.selectedBossKey.value = 'boss-70-weak'
+  store.calcInput.value!.field = null
   await store.runEvaluateNow()
   expect(store.trace.value!.totals.damage).not.toBe(expectedDamage)
 
@@ -671,4 +691,237 @@ it('prevents stale async evaluations, preset builds, or late snapshot imports fr
       ? (store.calcInput.value!.team.first.build.input.stats as Record<string, number>).pre_combat_attack
       : 0),
   ).toBe(7777)
+})
+
+it('rejects stale file-read imports and concurrent edits during autosave restore without overwriting newer edits', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+  await store.runEvaluateNow()
+  const level60Snapshot = store.buildSanitizedSnapshotJson()!
+
+  // Finding 1: delayed file.text() during which user edits level 60 -> 50 must not revert to 60
+  let resolveFileText!: (text: string) => void
+  const delayedFile = {
+    name: 'snapshot.json',
+    text: () => new Promise<string>((resolve) => { resolveFileText = resolve }),
+  } as unknown as File
+  const fileImportPromise = store.importBuildSnapshotFile(delayedFile)
+  store.updateAgentLevel('first', 50)
+  expect(store.calcInput.value!.team.first.training.level).toBe(50)
+  resolveFileText(level60Snapshot)
+  const imported = await fileImportPromise
+  expect(imported).toBeNull()
+  expect(store.calcInput.value!.team.first.training.level).toBe(50)
+  expect(store.snapshotError.value).toContain('新的修改')
+
+  // Finding 2: editing level during bootBundle(true) autosave validation must stay isolated and never revert to 60
+  localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, level60Snapshot)
+  let resolveRestoreEval!: (val: Awaited<ReturnType<typeof engineClient.evaluateCombo>>) => void
+  evalSpy.mockImplementationOnce(
+    () => new Promise((resolve) => { resolveRestoreEval = resolve }),
+  )
+  const refreshPromise = store.bootBundle(true)
+  // Wait for autoLoadBundle to finish and enter autosave evaluation
+  await vi.waitFor(() => {
+    expect(resolveRestoreEval).toBeDefined()
+  })
+  expect(store.bundleStatus.value).toBe('loading')
+  store.updateAgentLevel('first', 49)
+  resolveRestoreEval({
+    enemy: store.calcInput.value!.enemy,
+    buffs: store.calcInput.value!.buffs,
+    trace: { hits: [], buff_groups: [], needs_verify: [], policy: {}, totals: { damage: 1, displayed_damage: 1, daze: 0, buildup: 0 } },
+  })
+  await refreshPromise
+  expect(store.calcInput.value!.team.first.training.level).toBe(49)
+  expect(store.bundleStatus.value).toBe('ready')
+})
+
+it('prevents an older slow bundle load in FairyEngineClient from switching worker or cache after a newer load commits', async () => {
+  const client = new FairyEngineClient()
+  const hydrateSpy = vi
+    .spyOn(client as unknown as { hydrateMainWorker: (b: Uint8Array, s: string, seq?: number) => Promise<unknown> }, 'hydrateMainWorker')
+    .mockImplementation(async (bytes, sha, seq) => {
+      const internal = client as unknown as { bundleLoadSeq: number; workerHydratedSha: string | null }
+      if (seq !== undefined && seq !== internal.bundleLoadSeq) {
+        throw new StaleRequestError()
+      }
+      const version = new TextDecoder().decode(bytes)
+      internal.workerHydratedSha = sha
+      return {
+        summary: {
+          schema_version: 1, game_version: version, snapshot_sha256: version,
+          agents: 1, w_engines: 0, drive_discs: 0, bangboos: 0, monsters: 0,
+          boss_presets: 0, field_presets: 0, effects: 0, skills: 1,
+        },
+        catalog: {
+          schema_version: 1, game_version: version, snapshot_sha256: version,
+          agents: [], w_engines: [], drive_discs: [], bangboos: [], boss_presets: [],
+        },
+        fields: { presets: [] },
+      }
+    })
+  const cacheWriteSpy = vi.spyOn(bundleCache, 'writeCachedBundle').mockResolvedValue()
+
+  let resolveSlowBuffer!: (buf: ArrayBuffer) => void
+  const slowFile = {
+    name: 'bundle-3.3.json',
+    arrayBuffer: () => new Promise<ArrayBuffer>((resolve) => { resolveSlowBuffer = resolve }),
+  } as unknown as File
+  const fastBytes = new TextEncoder().encode('3.4')
+  const fastFile = {
+    name: 'bundle-3.4.json',
+    arrayBuffer: async () => fastBytes.slice().buffer,
+  } as unknown as File
+
+  const slowLoad = client.loadFromFile(slowFile)
+  const fastResult = await client.loadFromFile(fastFile)
+  expect(fastResult.summary.game_version).toBe('3.4')
+  expect(hydrateSpy).toHaveBeenCalledTimes(1)
+  expect(cacheWriteSpy).toHaveBeenCalledTimes(1)
+
+  resolveSlowBuffer(new TextEncoder().encode('3.3').slice().buffer)
+  await expect(slowLoad).rejects.toBeInstanceOf(StaleRequestError)
+  // Stale load must NEVER hydrate worker or overwrite IndexedDB cache
+  expect(hydrateSpy).toHaveBeenCalledTimes(1)
+  expect(cacheWriteSpy).toHaveBeenCalledTimes(1)
+  expect((client as unknown as { activeMeta: { sourceLabel: string } | null }).activeMeta?.sourceLabel).toBe('bundle-3.4.json')
+})
+
+it('completes slot cleanup and hit remapping when editing level while agent switch presets are loading', async () => {
+  const bundle = makeTestBundle()
+  const { listPresetsSpy } = setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+  store.comboMode.value = 'custom'
+  expect(store.calcInput.value!.combo.hits[0].skill).toBe(1091001)
+
+  let resolveAnbyPresets!: (val: Awaited<ReturnType<typeof engineClient.listAgentPresets>>) => void
+  listPresetsSpy.mockImplementationOnce(
+    () => new Promise((resolve) => { resolveAnbyPresets = resolve }),
+  )
+  const switchPromise = store.selectAgentForSlot('first', 1011)
+  // Edit Anby's level while presets are still loading
+  store.updateAgentLevel('first', 50)
+  expect(store.calcInput.value!.team.first.training.level).toBe(50)
+
+  resolveAnbyPresets({
+    agent_id: 1011,
+    agent: '安比',
+    rotations: [],
+    teams: [],
+    skills: [
+      { id: 1011001, name: '伏特斩', damage_type: 'regular_direct', element: 'electric', tags: [], total_multiplier: 1 },
+    ],
+  })
+  await switchPromise
+
+  expect(store.calcInput.value!.team.first.agent).toBe(1011)
+  expect(store.calcInput.value!.team.first.training.level).toBe(50)
+  expect(store.calcInput.value!.combo.hits[0].skill).toBe(1011001)
+})
+
+it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, inconsistent field enemies/rotations, and initializes field mode after legacy custom import', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+
+  const store = useWorkbench()
+  await store.bootBundle()
+  await store.runEvaluateNow()
+  const baseSnapshot = JSON.parse(store.buildSanitizedSnapshotJson()!) as WorkbenchBuildSnapshot
+  const validDamage = store.trace.value!.totals.damage
+
+  // Finding 5: policy.discs inventory payload stripped by FormulaPolicy whitelist; Enka UID in rotation ID rejected
+  ;(store.calcInput.value! as unknown as { policy: Record<string, unknown> }).policy = {
+    penetration_cap: 0.95,
+    discs: [{ id: 'enka:1009876543:999', slot: 1 }],
+  }
+  await store.runEvaluateNow()
+  const exportedAfterPolicy = store.buildSanitizedSnapshotJson()!
+  expect(exportedAfterPolicy).not.toContain('1009876543')
+  expect(exportedAfterPolicy).not.toContain('discs')
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toContain('1009876543')
+  expect(JSON.parse(exportedAfterPolicy).input.policy).toEqual({ penetration_cap: 0.95 })
+
+  const enkaRotSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    workbench: { ...baseSnapshot.workbench, combo_mode: 'custom', selected_rotation_id: 'enka:1009876543:12' },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(enkaRotSnapshot))).rejects.toThrow('账号标识')
+  store.selectedRotationId.value = 'enka:1009876543:12'
+  expect(() => store.buildSanitizedSnapshotJson()).toThrow('账号标识')
+  store.selectedRotationId.value = 'auto'
+
+  // Finding 6: corrupt dense panel [] must be rejected instead of zeroing out valid build
+  const emptyDenseSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    input: {
+      ...baseSnapshot.input,
+      team: {
+        ...baseSnapshot.input.team,
+        first: {
+          ...baseSnapshot.input.team.first,
+          build: { mode: 'panel', input: { stats: [], equipped_set_counts: {} } },
+        },
+      },
+    },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(emptyDenseSnapshot))).rejects.toThrow('稠密面板长度无效')
+  expect(store.trace.value!.totals.damage).toBe(validDamage)
+
+  // Finding 7a: field mode with mismatched custom enemy must be rejected
+  const mismatchedFieldEnemy: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    input: {
+      ...baseSnapshot.input,
+      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+    },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(mismatchedFieldEnemy))).rejects.toThrow('场地敌人与所选关卡默认敌人不一致')
+  expect(store.trace.value!.totals.damage).toBe(validDamage)
+
+  // Finding 7b: nonexistent preset rotation ID must be rejected before committing
+  const badRotationSnapshot: WorkbenchBuildSnapshot = {
+    ...baseSnapshot,
+    workbench: { ...baseSnapshot.workbench, combo_mode: 'preset', selected_rotation_id: 'nonexistent-rot' },
+  }
+  await expect(store.importBuildSnapshotJson(JSON.stringify(badRotationSnapshot))).rejects.toThrow('不适用于当前 1 号位代理人')
+  expect(store.trace.value!.totals.damage).toBe(validDamage)
+
+  // Finding 8: importing legacy custom-enemy CalculationInput then switching to field mode produces a restorable snapshot
+  const legacyCustom: CalculationInput = {
+    team: { first: createDefaultPanelBuild(1011), second: null, third: null, bangboo: null },
+    enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+    field: null,
+    combo: {
+      hits: [
+        {
+          skill: 1011001,
+          repetitions: 1,
+          target_stunned: false,
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          include_delayed_damage: true,
+          include_secondary_damage: true,
+        },
+      ],
+    },
+    buffs: { groups: {}, entries: {}, custom_buffs: [] },
+    custom_skills: [],
+  }
+  await store.importBuildSnapshotJson(JSON.stringify(legacyCustom))
+  // Simulate an older empty selection too and switch to field mode
+  store.selectedFieldId.value = ''
+  store.selectedStageId.value = ''
+  store.enemyUiMode.value = 'field'
+  store.applyFieldAndEnemyToInput()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(store.selectedFieldId.value).toBe('690511')
+  expect(store.selectedStageId.value).toBe('69051101')
+  expect(store.calcInput.value!.field?.mode).toBe('preset')
+  const reexported = store.buildSanitizedSnapshotJson()!
+  await expect(store.importBuildSnapshotJson(reexported)).resolves.toMatchObject({ legacy: false })
 })

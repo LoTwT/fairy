@@ -1,4 +1,4 @@
-import { snapshotDensePanelToNamed } from '../constants/labels'
+import { DENSE_STAT_SHEET_LENGTH, snapshotDensePanelToNamed } from '../constants/labels'
 import type {
   AgentBuild,
   AgentBuildInput,
@@ -8,6 +8,7 @@ import type {
   BuffControlOverride,
   CalculationInput,
   ComboEntry,
+  DamageType,
   DiscBuildInput,
   DiscPiece,
   DiscStat,
@@ -22,6 +23,8 @@ import type {
   HitContext,
   NamedStatSheet,
   PanelInput,
+  SkillTag,
+  SkillUnlock,
   WEngineInput,
 } from '../types/fairy'
 import type { ActiveBundleInfo } from './engineClient'
@@ -79,22 +82,41 @@ const VALID_ELEMENTS = new Set<Element>([
   'honed_edge',
   'genesis_flare',
 ])
+const VALID_DAMAGE_TYPES = new Set<DamageType>([
+  'regular_direct',
+  'sheer',
+  'sharpen',
+  'anomaly',
+  'disorder',
+  'polarity_disorder',
+  'anomaly_release',
+  'turbulence',
+  'radiance',
+  'true_damage',
+])
+const VALID_SKILL_TAGS = new Set<SkillTag>([
+  'basic',
+  'dodge_counter',
+  'dash',
+  'quick_assist',
+  'defensive_assist',
+  'evasive_assist',
+  'assist_follow_up',
+  'special',
+  'enhanced_special',
+  'chain',
+  'ultimate',
+  'follow_up',
+  'aftershock',
+  'charged',
+  'summon',
+  'delayed',
+])
 const BUILTIN_BOSS_KEYS = new Set(['boss-70', 'boss-70-weak', 'boss-70-resist'])
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-const SENSITIVE_KEY_NAMES = new Set([
-  'uid',
-  'playerinfo',
-  'nickname',
-  'showcasedetail',
-  'avatarlist',
-  'inventory',
-  'drivediscs',
-  'disc_ids',
-  'equipped_by',
-  'account_id',
-  'accountid',
-])
-const RAW_ENKA_UID_PATTERN = /\benka:\d+:/i
+const STAT_KEY_PATTERN = /^(pre_combat|combat_direct)_[a-z_]+$/
+const ROTATION_ID_PATTERN = /^[a-zA-Z0-9._-]+$/
+const ENKA_PREFIX_PATTERN = /\benka:/i
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -128,6 +150,27 @@ function requireNonEmptyString(value: unknown, label: string): string {
   return value
 }
 
+function assertSafeIdentifierString(value: unknown, label: string, allowEmpty = false): string {
+  if (typeof value !== 'string') {
+    throw new Error(`构筑快照字段 ${label} 必须为字符串`)
+  }
+  if (!allowEmpty && value.trim().length === 0) {
+    throw new Error(`构筑快照字段 ${label} 必须为非空字符串`)
+  }
+  if (ENKA_PREFIX_PATTERN.test(value)) {
+    throw new Error(`构筑快照字段 ${label} 包含非法的账号标识前缀`)
+  }
+  return value
+}
+
+function sanitizeRotationId(value: unknown, label: string): string {
+  const str = assertSafeIdentifierString(value, label, false)
+  if (!ROTATION_ID_PATTERN.test(str)) {
+    throw new Error(`构筑快照字段 ${label} 排轴标识格式非法`)
+  }
+  return str
+}
+
 function requireBoolean(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') {
     throw new Error(`构筑快照字段 ${label} 必须为布尔值`)
@@ -149,34 +192,36 @@ function requireElement(value: unknown, label: string): Element {
   return value as Element
 }
 
-function sanitizeFreeformJson(value: unknown): unknown {
-  if (value === null || typeof value === 'boolean') return value
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) {
-      throw new Error('构筑快照包含无效数值 (NaN/Infinity)')
-    }
-    return value
+function requireDamageType(value: unknown, label: string): DamageType {
+  if (typeof value !== 'string' || !VALID_DAMAGE_TYPES.has(value as DamageType)) {
+    throw new Error(`构筑快照字段 ${label} 伤害类型无效`)
   }
-  if (typeof value === 'string') {
-    if (RAW_ENKA_UID_PATTERN.test(value)) {
-      return value.replace(RAW_ENKA_UID_PATTERN, 'enka:redacted:')
-    }
-    return value
+  return value as DamageType
+}
+
+function requireSkillTag(value: unknown, label: string): SkillTag {
+  if (typeof value !== 'string' || !VALID_SKILL_TAGS.has(value as SkillTag)) {
+    throw new Error(`构筑快照字段 ${label} 招式标签无效`)
   }
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeFreeformJson(item))
+  return value as SkillTag
+}
+
+function requireStatKey(value: unknown, label: string): string {
+  const key = assertSafeIdentifierString(value, label, false)
+  if (!STAT_KEY_PATTERN.test(key)) {
+    throw new Error(`构筑快照字段 ${label} 属性键无效：${key}`)
   }
-  if (isPlainRecord(value)) {
-    const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value)) {
-      if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
-      if (SENSITIVE_KEY_NAMES.has(key.toLowerCase())) continue
-      if (item === undefined) continue
-      out[key] = sanitizeFreeformJson(item)
-    }
-    return out
+  return key
+}
+
+function requireBoundsPair(value: unknown, label: string): [number, number] {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new Error(`构筑快照字段 ${label} 必须为长度 2 的数值区间`)
   }
-  throw new Error('构筑快照包含不支持的数据类型')
+  return [
+    requireFiniteNumber(value[0], `${label}[0]`),
+    requireFiniteNumber(value[1], `${label}[1]`),
+  ]
 }
 
 function sanitizeElementNumberMap(
@@ -202,12 +247,35 @@ function sanitizeElementArray(value: unknown, label: string): Element[] {
   return value.map((item, idx) => requireElement(item, `${label}[${idx}]`))
 }
 
+function sanitizeStatSheet(value: unknown, label: string): NamedStatSheet {
+  if (Array.isArray(value)) {
+    if (value.length !== DENSE_STAT_SHEET_LENGTH) {
+      throw new Error(
+        `构筑快照字段 ${label} 稠密面板长度无效（预期 ${DENSE_STAT_SHEET_LENGTH}，实际 ${value.length}）`,
+      )
+    }
+    const dense = value.map((n, idx) => requireFiniteNumber(n, `${label}[${idx}]`))
+    return snapshotDensePanelToNamed(dense)
+  }
+  if (isPlainRecord(value)) {
+    const stats: NamedStatSheet = {}
+    for (const [key, num] of Object.entries(value)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
+      if (num === undefined) continue
+      const statKey = requireStatKey(key, `${label}.${key}`)
+      stats[statKey] = requireFiniteNumber(num, `${label}.${statKey}`)
+    }
+    return stats
+  }
+  throw new Error(`构筑快照字段 ${label} 无效`)
+}
+
 function sanitizeDiscStat(value: unknown, label: string): DiscStat {
   if (!isPlainRecord(value)) {
     throw new Error(`构筑快照字段 ${label} 必须为对象`)
   }
   return {
-    stat: requireNonEmptyString(value.stat, `${label}.stat`),
+    stat: requireStatKey(value.stat, `${label}.stat`),
     value: requireFiniteNumber(value.value, `${label}.value`),
   }
 }
@@ -235,20 +303,7 @@ function sanitizePanelInput(value: unknown, label: string): PanelInput {
   if (!isPlainRecord(value)) {
     throw new Error(`构筑快照字段 ${label} 必须为手填面板对象`)
   }
-  let stats: NamedStatSheet
-  if (Array.isArray(value.stats)) {
-    const dense = value.stats.map((n, idx) => requireFiniteNumber(n, `${label}.stats[${idx}]`))
-    stats = snapshotDensePanelToNamed(dense)
-  } else if (isPlainRecord(value.stats)) {
-    stats = {}
-    for (const [key, num] of Object.entries(value.stats)) {
-      if (FORBIDDEN_OBJECT_KEYS.has(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) continue
-      if (num === undefined) continue
-      stats[key] = requireFiniteNumber(num, `${label}.stats.${key}`)
-    }
-  } else {
-    throw new Error(`构筑快照字段 ${label}.stats 无效`)
-  }
+  const stats = sanitizeStatSheet(value.stats, `${label}.stats`)
 
   if (!isPlainRecord(value.equipped_set_counts)) {
     throw new Error(`构筑快照字段 ${label}.equipped_set_counts 必须为对象`)
@@ -306,8 +361,9 @@ function sanitizeTraining(value: unknown, label: string): AgentTraining {
   }
   const skill_levels: Record<string, number> = {}
   for (const [key, lvl] of Object.entries(value.skill_levels)) {
-    if (FORBIDDEN_OBJECT_KEYS.has(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) continue
-    skill_levels[key] = requireNonNegativeInt(lvl, `${label}.skill_levels.${key}`)
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
+    const safeKey = assertSafeIdentifierString(key, `${label}.skill_levels.${key}`, false)
+    skill_levels[safeKey] = requireNonNegativeInt(lvl, `${label}.skill_levels.${safeKey}`)
   }
   return {
     level: requirePositiveInt(value.level, `${label}.level`),
@@ -490,6 +546,10 @@ function sanitizeEnemyOverrides(value: unknown, label: string): EnemyOverrides {
   return out
 }
 
+function hasAnyEnemyOverride(overrides: EnemyOverrides): boolean {
+  return Object.values(overrides).some((v) => v !== null && v !== undefined)
+}
+
 function sanitizeEnemySpec(value: unknown, label: string): EnemySpec {
   if (!isPlainRecord(value)) {
     throw new Error(`构筑快照字段 ${label} 必须为敌人配置对象`)
@@ -501,7 +561,7 @@ function sanitizeEnemySpec(value: unknown, label: string): EnemySpec {
     return {
       mode: 'preset',
       input: {
-        id: requireNonEmptyString(value.input.id, `${label}.input.id`),
+        id: assertSafeIdentifierString(value.input.id, `${label}.input.id`, false),
         overrides: sanitizeEnemyOverrides(value.input.overrides, `${label}.input.overrides`),
       },
     }
@@ -522,22 +582,22 @@ function sanitizeFieldOverrides(value: unknown, label: string): FieldOverrides {
   }
   const out: FieldOverrides = {}
   if (value.season !== undefined) {
-    if (value.season !== null && typeof value.season !== 'string') {
-      throw new Error(`构筑快照字段 ${label}.season 必须为字符串或 null`)
-    }
-    out.season = value.season
+    out.season =
+      value.season === null
+        ? null
+        : assertSafeIdentifierString(value.season, `${label}.season`, true)
   }
   if (value.stage !== undefined) {
-    if (value.stage !== null && typeof value.stage !== 'string') {
-      throw new Error(`构筑快照字段 ${label}.stage 必须为字符串或 null`)
-    }
-    out.stage = value.stage
+    out.stage =
+      value.stage === null
+        ? null
+        : assertSafeIdentifierString(value.stage, `${label}.stage`, true)
   }
-  if (value.effects !== undefined) {
-    if (value.effects !== null && !Array.isArray(value.effects)) {
-      throw new Error(`构筑快照字段 ${label}.effects 必须为数组或 null`)
+  if (value.effects !== undefined && value.effects !== null) {
+    if (!Array.isArray(value.effects) || value.effects.length > 0) {
+      throw new Error(`构筑快照字段 ${label}.effects 不支持自定义效果列表`)
     }
-    out.effects = value.effects === null ? null : (sanitizeFreeformJson(value.effects) as unknown[])
+    out.effects = []
   }
   return out
 }
@@ -554,34 +614,12 @@ function sanitizeFieldSpec(value: unknown, label: string): FieldSpec | null {
     return {
       mode: 'preset',
       input: {
-        id: requireNonEmptyString(value.input.id, `${label}.input.id`),
+        id: assertSafeIdentifierString(value.input.id, `${label}.input.id`, false),
         overrides: sanitizeFieldOverrides(value.input.overrides, `${label}.input.overrides`),
       },
     }
   }
-  if (value.mode === 'custom') {
-    if (!isPlainRecord(value.input) || !Array.isArray(value.input.effects)) {
-      throw new Error(`构筑快照字段 ${label}.input 必须为自定义场地对象`)
-    }
-    const season =
-      value.input.season === undefined || value.input.season === null
-        ? null
-        : requireNonEmptyString(value.input.season, `${label}.input.season`)
-    const stage =
-      value.input.stage === undefined || value.input.stage === null
-        ? null
-        : requireNonEmptyString(value.input.stage, `${label}.input.stage`)
-    return {
-      mode: 'custom',
-      input: {
-        name: requireNonEmptyString(value.input.name, `${label}.input.name`),
-        season,
-        stage,
-        effects: sanitizeFreeformJson(value.input.effects) as unknown[],
-      },
-    }
-  }
-  throw new Error(`构筑快照字段 ${label}.mode 仅支持 preset 或 custom`)
+  throw new Error(`构筑快照字段 ${label}.mode 仅支持 preset`)
 }
 
 function sanitizeHitAttribution(value: unknown, label: string): HitAttribution {
@@ -601,6 +639,33 @@ function sanitizeHitAttribution(value: unknown, label: string): HitAttribution {
   }
 }
 
+function sanitizeProviderSnapshot(
+  value: unknown,
+  label: string,
+): { level: number; stats: NamedStatSheet } | null {
+  if (value === null || value === undefined) return null
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为快照对象或 null`)
+  }
+  return {
+    level: requirePositiveInt(value.level, `${label}.level`),
+    stats: sanitizeStatSheet(value.stats, `${label}.stats`),
+  }
+}
+
+function sanitizeTimeCompensation(
+  value: unknown,
+  label: string,
+): { interval_seconds: number; per_interval: number } {
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为时间补偿对象`)
+  }
+  return {
+    interval_seconds: requireFiniteNumber(value.interval_seconds, `${label}.interval_seconds`),
+    per_interval: requireFiniteNumber(value.per_interval, `${label}.per_interval`),
+  }
+}
+
 function sanitizeHitContext(value: unknown, label: string): HitContext | undefined {
   if (value === undefined || value === null) return undefined
   if (!isPlainRecord(value)) {
@@ -608,10 +673,12 @@ function sanitizeHitContext(value: unknown, label: string): HitContext | undefin
   }
   const out: HitContext = {}
   if (value.state_tags !== undefined) {
-    if (!Array.isArray(value.state_tags) || !value.state_tags.every((t) => typeof t === 'string')) {
+    if (!Array.isArray(value.state_tags)) {
       throw new Error(`构筑快照字段 ${label}.state_tags 必须为字符串数组`)
     }
-    out.state_tags = [...value.state_tags]
+    out.state_tags = value.state_tags.map((tag, idx) =>
+      assertSafeIdentifierString(tag, `${label}.state_tags[${idx}]`, false),
+    )
   }
   if (value.anomaly_element !== undefined) {
     out.anomaly_element =
@@ -641,7 +708,22 @@ function sanitizeHitContext(value: unknown, label: string): HitContext | undefin
     if (!Array.isArray(value.contributions)) {
       throw new Error(`构筑快照字段 ${label}.contributions 必须为数组`)
     }
-    out.contributions = sanitizeFreeformJson(value.contributions) as unknown[]
+    out.contributions = value.contributions.map((item, idx) => {
+      if (!isPlainRecord(item)) {
+        throw new Error(`构筑快照字段 ${label}.contributions[${idx}] 必须为对象`)
+      }
+      return {
+        slot:
+          item.slot === null || item.slot === undefined
+            ? null
+            : requireSlot(item.slot, `${label}.contributions[${idx}].slot`),
+        buildup: requireFiniteNumber(item.buildup, `${label}.contributions[${idx}].buildup`),
+        snapshot: sanitizeProviderSnapshot(
+          item.snapshot,
+          `${label}.contributions[${idx}].snapshot`,
+        ),
+      }
+    })
   }
   if (value.radiance_samples !== undefined) {
     if (!Array.isArray(value.radiance_samples)) {
@@ -651,20 +733,36 @@ function sanitizeHitContext(value: unknown, label: string): HitContext | undefin
       if (!isPlainRecord(sample)) {
         throw new Error(`构筑快照字段 ${label}.radiance_samples[${idx}] 必须为对象`)
       }
-      return {
+      const cleanSample: { provider: AgentSlot; element: Element; snapshot?: unknown } = {
         provider: requireSlot(sample.provider, `${label}.radiance_samples[${idx}].provider`),
         element: requireElement(sample.element, `${label}.radiance_samples[${idx}].element`),
-        ...(sample.snapshot !== undefined
-          ? { snapshot: sanitizeFreeformJson(sample.snapshot) }
-          : {}),
       }
+      if (sample.snapshot !== undefined) {
+        cleanSample.snapshot = sanitizeProviderSnapshot(
+          sample.snapshot,
+          `${label}.radiance_samples[${idx}].snapshot`,
+        )
+      }
+      return cleanSample
     })
   }
   if (value.turbulence_coefficients !== undefined) {
-    out.turbulence_coefficients =
-      value.turbulence_coefficients === null
-        ? null
-        : sanitizeFreeformJson(value.turbulence_coefficients)
+    if (value.turbulence_coefficients === null) {
+      out.turbulence_coefficients = null
+    } else if (isPlainRecord(value.turbulence_coefficients)) {
+      out.turbulence_coefficients = {
+        base: requireFiniteNumber(
+          value.turbulence_coefficients.base,
+          `${label}.turbulence_coefficients.base`,
+        ),
+        compensation: sanitizeTimeCompensation(
+          value.turbulence_coefficients.compensation,
+          `${label}.turbulence_coefficients.compensation`,
+        ),
+      }
+    } else {
+      throw new Error(`构筑快照字段 ${label}.turbulence_coefficients 必须为对象或 null`)
+    }
   }
   if (value.distance_multiplier !== undefined) {
     out.distance_multiplier =
@@ -704,6 +802,160 @@ function sanitizeComboEntry(value: unknown, label: string): ComboEntry {
   return entry
 }
 
+function sanitizeRuleUnlock(value: unknown, label: string): SkillUnlock | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为对象`)
+  }
+  const out: SkillUnlock = {}
+  if (value.core_min !== undefined && value.core_min !== null) {
+    out.core_min = requireNonNegativeInt(value.core_min, `${label}.core_min`)
+  }
+  if (value.core_max !== undefined && value.core_max !== null) {
+    out.core_max = requireNonNegativeInt(value.core_max, `${label}.core_max`)
+  }
+  if (value.mindscape_min !== undefined && value.mindscape_min !== null) {
+    out.mindscape_min = requireNonNegativeInt(value.mindscape_min, `${label}.mindscape_min`)
+  }
+  if (value.mindscape_max !== undefined && value.mindscape_max !== null) {
+    out.mindscape_max = requireNonNegativeInt(value.mindscape_max, `${label}.mindscape_max`)
+  }
+  if (value.potential_min !== undefined && value.potential_min !== null) {
+    out.potential_min = requireNonNegativeInt(value.potential_min, `${label}.potential_min`)
+  }
+  if (value.potential_max !== undefined && value.potential_max !== null) {
+    out.potential_max = requireNonNegativeInt(value.potential_max, `${label}.potential_max`)
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function sanitizeCustomSkillSegment(value: unknown, label: string): Record<string, unknown> {
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为招式段对象`)
+  }
+  const seg: Record<string, unknown> = {
+    multiplier: value.multiplier === undefined ? 0 : requireFiniteNumber(value.multiplier, `${label}.multiplier`),
+    growth: value.growth === undefined ? 0 : requireFiniteNumber(value.growth, `${label}.growth`),
+    multiplier_correction:
+      value.multiplier_correction === undefined || value.multiplier_correction === null
+        ? null
+        : requireFiniteNumber(value.multiplier_correction, `${label}.multiplier_correction`),
+    fixed_base: value.fixed_base === undefined ? 0 : requireFiniteNumber(value.fixed_base, `${label}.fixed_base`),
+    enemy_hp_ratio:
+      value.enemy_hp_ratio === undefined ? 0 : requireFiniteNumber(value.enemy_hp_ratio, `${label}.enemy_hp_ratio`),
+    daze: value.daze === undefined ? 0 : requireFiniteNumber(value.daze, `${label}.daze`),
+    daze_growth: value.daze_growth === undefined ? 0 : requireFiniteNumber(value.daze_growth, `${label}.daze_growth`),
+    buildup: value.buildup === undefined ? 0 : requireFiniteNumber(value.buildup, `${label}.buildup`),
+    finalization:
+      value.finalization === undefined ? false : requireBoolean(value.finalization, `${label}.finalization`),
+    time_compensation:
+      value.time_compensation === undefined || value.time_compensation === null
+        ? null
+        : sanitizeTimeCompensation(value.time_compensation, `${label}.time_compensation`),
+    release_share:
+      value.release_share === undefined || value.release_share === null
+        ? null
+        : requireFiniteNumber(value.release_share, `${label}.release_share`),
+  }
+  if (value.base_stat !== undefined && value.base_stat !== null) {
+    seg.base_stat = requireStatKey(value.base_stat, `${label}.base_stat`)
+  }
+  const unlock = sanitizeRuleUnlock(value.unlock, `${label}.unlock`)
+  if (unlock) seg.unlock = unlock
+  if (value.polarity === undefined || value.polarity === null) {
+    seg.polarity = null
+  } else if (isPlainRecord(value.polarity)) {
+    seg.polarity = {
+      disorder_share: requireFiniteNumber(value.polarity.disorder_share, `${label}.polarity.disorder_share`),
+      proficiency_multiplier: requireFiniteNumber(
+        value.polarity.proficiency_multiplier,
+        `${label}.polarity.proficiency_multiplier`,
+      ),
+      proficiency_growth:
+        value.polarity.proficiency_growth === undefined
+          ? 0
+          : requireFiniteNumber(value.polarity.proficiency_growth, `${label}.polarity.proficiency_growth`),
+    }
+  } else {
+    throw new Error(`构筑快照字段 ${label}.polarity 必须为对象或 null`)
+  }
+  return seg
+}
+
+function sanitizeCustomSkill(value: unknown, label: string): Record<string, unknown> {
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为技能定义对象`)
+  }
+  if (!Array.isArray(value.segments)) {
+    throw new Error(`构筑快照字段 ${label}.segments 必须为数组`)
+  }
+  const rawTags = value.tags === undefined ? [] : value.tags
+  if (!Array.isArray(rawTags)) {
+    throw new Error(`构筑快照字段 ${label}.tags 必须为数组`)
+  }
+  return {
+    id: requirePositiveInt(value.id, `${label}.id`),
+    owner: requirePositiveInt(value.owner, `${label}.owner`),
+    name: assertSafeIdentifierString(value.name, `${label}.name`, false),
+    damage_type: requireDamageType(value.damage_type, `${label}.damage_type`),
+    element: requireElement(value.element, `${label}.element`),
+    tags: rawTags.map((tag, idx) => requireSkillTag(tag, `${label}.tags[${idx}]`)),
+    training_group:
+      value.training_group === undefined || value.training_group === null
+        ? null
+        : assertSafeIdentifierString(value.training_group, `${label}.training_group`, false),
+    required_anomaly_element:
+      value.required_anomaly_element === undefined || value.required_anomaly_element === null
+        ? null
+        : requireElement(value.required_anomaly_element, `${label}.required_anomaly_element`),
+    segments: value.segments.map((seg, idx) =>
+      sanitizeCustomSkillSegment(seg, `${label}.segments[${idx}]`),
+    ),
+  }
+}
+
+function sanitizeFormulaPolicy(value: unknown, label: string): Record<string, unknown> {
+  if (!isPlainRecord(value)) {
+    throw new Error(`构筑快照字段 ${label} 必须为对象`)
+  }
+  // Whitelist strictly to the 8 FormulaPolicy fields in crates/fairy-schema/src/combat.rs.
+  const out: Record<string, unknown> = {}
+  if (value.penetration_cap !== undefined) {
+    out.penetration_cap = requireFiniteNumber(value.penetration_cap, `${label}.penetration_cap`)
+  }
+  if (value.sharpen_crit_cap !== undefined) {
+    out.sharpen_crit_cap = requireFiniteNumber(value.sharpen_crit_cap, `${label}.sharpen_crit_cap`)
+  }
+  if (value.general_damage_cap !== undefined) {
+    out.general_damage_cap = requireFiniteNumber(
+      value.general_damage_cap,
+      `${label}.general_damage_cap`,
+    )
+  }
+  if (value.ordinary_crit_damage_cap !== undefined) {
+    out.ordinary_crit_damage_cap = requireFiniteNumber(
+      value.ordinary_crit_damage_cap,
+      `${label}.ordinary_crit_damage_cap`,
+    )
+  }
+  if (value.resistance_bounds !== undefined) {
+    out.resistance_bounds = requireBoundsPair(value.resistance_bounds, `${label}.resistance_bounds`)
+  }
+  if (value.vulnerability_bounds !== undefined) {
+    out.vulnerability_bounds = requireBoundsPair(
+      value.vulnerability_bounds,
+      `${label}.vulnerability_bounds`,
+    )
+  }
+  if (value.stunned_bounds !== undefined) {
+    out.stunned_bounds = requireBoundsPair(value.stunned_bounds, `${label}.stunned_bounds`)
+  }
+  if (value.unstunned_bounds !== undefined) {
+    out.unstunned_bounds = requireBoundsPair(value.unstunned_bounds, `${label}.unstunned_bounds`)
+  }
+  return out
+}
+
 function sanitizeBuffs(value: unknown, label: string): BuffControlOverride {
   if (!isPlainRecord(value)) {
     throw new Error(`构筑快照字段 ${label} 必须为增益覆盖对象`)
@@ -718,23 +970,28 @@ function sanitizeBuffs(value: unknown, label: string): BuffControlOverride {
   if (!Array.isArray(rawCustomBuffs)) {
     throw new Error(`构筑快照字段 ${label}.custom_buffs 必须为数组`)
   }
+  if (rawCustomBuffs.length > 0) {
+    throw new Error(`构筑快照字段 ${label}.custom_buffs 暂不支持自定义增益数组`)
+  }
 
   const groups: Record<string, boolean> = {}
   for (const [key, enabled] of Object.entries(value.groups)) {
-    if (FORBIDDEN_OBJECT_KEYS.has(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) continue
-    groups[key] = requireBoolean(enabled, `${label}.groups.${key}`)
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
+    const safeKey = assertSafeIdentifierString(key, `${label}.groups.${key}`, false)
+    groups[safeKey] = requireBoolean(enabled, `${label}.groups.${safeKey}`)
   }
 
   const entries: Record<string, EntryControlOverride> = {}
   for (const [key, entryVal] of Object.entries(value.entries)) {
-    if (FORBIDDEN_OBJECT_KEYS.has(key) || SENSITIVE_KEY_NAMES.has(key.toLowerCase())) continue
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
+    const safeKey = assertSafeIdentifierString(key, `${label}.entries.${key}`, false)
     if (!isPlainRecord(entryVal)) {
-      throw new Error(`构筑快照字段 ${label}.entries.${key} 必须为对象`)
+      throw new Error(`构筑快照字段 ${label}.entries.${safeKey} 必须为对象`)
     }
     const cleanEntry: EntryControlOverride = {}
     if (entryVal.enabled !== undefined) {
       if (entryVal.enabled !== null && typeof entryVal.enabled !== 'boolean') {
-        throw new Error(`构筑快照字段 ${label}.entries.${key}.enabled 必须为布尔值或 null`)
+        throw new Error(`构筑快照字段 ${label}.entries.${safeKey}.enabled 必须为布尔值或 null`)
       }
       cleanEntry.enabled = entryVal.enabled
     }
@@ -742,26 +999,34 @@ function sanitizeBuffs(value: unknown, label: string): BuffControlOverride {
       cleanEntry.stacks =
         entryVal.stacks === null
           ? null
-          : requireNonNegativeInt(entryVal.stacks, `${label}.entries.${key}.stacks`)
+          : requireNonNegativeInt(entryVal.stacks, `${label}.entries.${safeKey}.stacks`)
     }
     if (entryVal.parameters !== undefined) {
       if (!isPlainRecord(entryVal.parameters)) {
-        throw new Error(`构筑快照字段 ${label}.entries.${key}.parameters 必须为对象`)
+        throw new Error(`构筑快照字段 ${label}.entries.${safeKey}.parameters 必须为对象`)
       }
       const params: Record<string, number> = {}
       for (const [pKey, pVal] of Object.entries(entryVal.parameters)) {
-        if (FORBIDDEN_OBJECT_KEYS.has(pKey) || SENSITIVE_KEY_NAMES.has(pKey.toLowerCase())) continue
-        params[pKey] = requireFiniteNumber(pVal, `${label}.entries.${key}.parameters.${pKey}`)
+        if (FORBIDDEN_OBJECT_KEYS.has(pKey)) continue
+        const safePKey = assertSafeIdentifierString(
+          pKey,
+          `${label}.entries.${safeKey}.parameters.${pKey}`,
+          false,
+        )
+        params[safePKey] = requireFiniteNumber(
+          pVal,
+          `${label}.entries.${safeKey}.parameters.${safePKey}`,
+        )
       }
       cleanEntry.parameters = params
     }
-    entries[key] = cleanEntry
+    entries[safeKey] = cleanEntry
   }
 
   return {
     groups,
     entries,
-    custom_buffs: sanitizeFreeformJson(rawCustomBuffs) as unknown[],
+    custom_buffs: [],
   }
 }
 
@@ -805,14 +1070,16 @@ export function sanitizeCalculationInput(value: unknown, label = 'input'): Calcu
       hits: value.combo.hits.map((hit, idx) => sanitizeComboEntry(hit, `${label}.combo.hits[${idx}]`)),
     },
     buffs: sanitizeBuffs(value.buffs, `${label}.buffs`),
-    custom_skills: sanitizeFreeformJson(rawCustomSkills) as unknown[],
+    custom_skills: rawCustomSkills.map((skill, idx) =>
+      sanitizeCustomSkill(skill, `${label}.custom_skills[${idx}]`),
+    ),
   }
 
   if (value.policy !== undefined) {
-    if (!isPlainRecord(value.policy)) {
-      throw new Error(`构筑快照字段 ${label}.policy 必须为对象`)
+    const cleanPolicy = sanitizeFormulaPolicy(value.policy, `${label}.policy`)
+    if (Object.keys(cleanPolicy).length > 0) {
+      sanitized.policy = cleanPolicy
     }
-    sanitized.policy = sanitizeFreeformJson(value.policy) as Record<string, unknown>
   }
 
   return sanitized
@@ -846,35 +1113,42 @@ function sanitizeWorkbenchState(value: unknown): SnapshotWorkbenchState {
   if (enemy_ui_mode !== 'field' && enemy_ui_mode !== 'boss' && enemy_ui_mode !== 'custom') {
     throw new Error('构筑快照字段 workbench.enemy_ui_mode 无效')
   }
-  if (typeof value.selected_rotation_id !== 'string') {
-    throw new Error('构筑快照字段 workbench.selected_rotation_id 必须为字符串')
-  }
-  if (typeof value.selected_field_id !== 'string') {
-    throw new Error('构筑快照字段 workbench.selected_field_id 必须为字符串')
-  }
-  if (typeof value.selected_stage_id !== 'string') {
-    throw new Error('构筑快照字段 workbench.selected_stage_id 必须为字符串')
-  }
-  if (
-    !Array.isArray(value.selected_field_buff_ids) ||
-    !value.selected_field_buff_ids.every((id) => typeof id === 'string')
-  ) {
+  const selected_rotation_id = sanitizeRotationId(
+    value.selected_rotation_id,
+    'workbench.selected_rotation_id',
+  )
+  const selected_field_id = assertSafeIdentifierString(
+    value.selected_field_id,
+    'workbench.selected_field_id',
+    true,
+  )
+  const selected_stage_id = assertSafeIdentifierString(
+    value.selected_stage_id,
+    'workbench.selected_stage_id',
+    true,
+  )
+  if (!Array.isArray(value.selected_field_buff_ids)) {
     throw new Error('构筑快照字段 workbench.selected_field_buff_ids 必须为字符串数组')
   }
-  if (typeof value.selected_boss_key !== 'string') {
-    throw new Error('构筑快照字段 workbench.selected_boss_key 必须为字符串')
-  }
+  const selected_field_buff_ids = value.selected_field_buff_ids.map((id, idx) =>
+    assertSafeIdentifierString(id, `workbench.selected_field_buff_ids[${idx}]`, false),
+  )
+  const selected_boss_key = assertSafeIdentifierString(
+    value.selected_boss_key,
+    'workbench.selected_boss_key',
+    false,
+  )
 
   const sample_panel_slots = sanitizeSamplePanelSlots(value.sample_panel_slots)
 
   return {
     combo_mode,
-    selected_rotation_id: value.selected_rotation_id,
+    selected_rotation_id,
     enemy_ui_mode,
-    selected_field_id: value.selected_field_id,
-    selected_stage_id: value.selected_stage_id,
-    selected_field_buff_ids: [...value.selected_field_buff_ids],
-    selected_boss_key: value.selected_boss_key,
+    selected_field_id,
+    selected_stage_id,
+    selected_field_buff_ids,
+    selected_boss_key,
     custom_enemy: sanitizeEnemyParameters(value.custom_enemy, 'workbench.custom_enemy'),
     ...(sample_panel_slots ? { sample_panel_slots } : {}),
   }
@@ -897,6 +1171,7 @@ export function createWorkbenchSnapshot(params: {
 }): WorkbenchBuildSnapshot {
   const sanitizedInput = sanitizeCalculationInput(params.input, 'input')
   const sanitizedWorkbench = sanitizeWorkbenchState(params.workbench)
+  validateSnapshotAgainstCatalog(sanitizedInput, sanitizedWorkbench, params.bundleInfo)
   return {
     kind: WORKBENCH_SNAPSHOT_KIND,
     format_version: WORKBENCH_SNAPSHOT_VERSION,
@@ -1035,9 +1310,23 @@ function validateSnapshotAgainstCatalog(
       !input.field ||
       input.field.mode !== 'preset' ||
       input.field.input.id !== field.id ||
-      (input.field.input.overrides.stage && input.field.input.overrides.stage !== stage.id)
+      input.field.input.overrides.stage !== stage.id
     ) {
       throw new Error('构筑快照中的场地配置与场地选择状态不一致')
+    }
+    if (stage.default_enemy) {
+      if (
+        input.enemy.mode !== 'preset' ||
+        input.enemy.input.id !== stage.default_enemy.enemy_preset_id ||
+        hasAnyEnemyOverride(input.enemy.input.overrides)
+      ) {
+        throw new Error('构筑快照中的场地敌人与所选关卡默认敌人不一致')
+      }
+    } else if (
+      input.enemy.mode !== 'custom' &&
+      !(input.enemy.mode === 'preset' && BUILTIN_BOSS_KEYS.has(input.enemy.input.id))
+    ) {
+      throw new Error('构筑快照中的无默认首领场地敌人配置不一致')
     }
     const selectableShortIds = new Set(
       stage.buff_groups.filter((b) => b.selectable).map((b) => b.short_id),
@@ -1081,15 +1370,37 @@ function validateSnapshotAgainstCatalog(
   }
 }
 
+function defaultFieldUiSelection(activeBundle: ActiveBundleInfo): {
+  fieldId: string
+  stageId: string
+  buffIds: string[]
+} {
+  const preferredField =
+    activeBundle.fields.presets.find((f) => f.mode === 'deadly_assault') ??
+    activeBundle.fields.presets[0] ??
+    null
+  if (!preferredField) {
+    return { fieldId: '', stageId: '', buffIds: [] }
+  }
+  const stage = preferredField.stages[0]
+  const defaultSelectable = stage?.buff_groups.find((b) => b.selectable)
+  return {
+    fieldId: preferredField.id,
+    stageId: stage?.id ?? '',
+    buffIds: defaultSelectable ? [defaultSelectable.short_id] : [],
+  }
+}
+
 function inferWorkbenchStateFromLegacyInput(
   input: CalculationInput,
   activeBundle: ActiveBundleInfo,
   defaultCustomEnemy: EnemyParameters,
 ): SnapshotWorkbenchState {
+  const defaultField = defaultFieldUiSelection(activeBundle)
   let enemy_ui_mode: SnapshotEnemyUiMode = 'custom'
-  let selected_field_id = ''
-  let selected_stage_id = ''
-  let selected_field_buff_ids: string[] = []
+  let selected_field_id = defaultField.fieldId
+  let selected_stage_id = defaultField.stageId
+  let selected_field_buff_ids = [...defaultField.buffIds]
   let selected_boss_key = 'boss-70'
   let custom_enemy = defaultCustomEnemy
 
@@ -1104,6 +1415,7 @@ function inferWorkbenchStateFromLegacyInput(
     if (!stage) {
       throw new Error(`旧版构筑中的关卡阶段 ${stageId || '(空)'} 不在当前运行包中`)
     }
+    presetField.input.overrides.stage = stage.id
     enemy_ui_mode = 'field'
     selected_field_id = field.id
     selected_stage_id = stage.id
