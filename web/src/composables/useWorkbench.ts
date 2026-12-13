@@ -960,7 +960,9 @@ export function useWorkbench() {
                 ? 'ether'
                 : firstEl === 'honed_edge'
                   ? 'physical'
-                  : firstEl
+                  : firstEl === 'genesis_flare'
+                    ? 'fire'
+                    : firstEl
           if (key === 'boss-70-weak') {
             base.weakness = [resEl]
             base.damage_resistance = { [resEl]: -0.2 }
@@ -1391,7 +1393,8 @@ export function useWorkbench() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `fairy-3.3-build-${calcInput.value.team.first.agent}.json`
+    const ver = summary.value?.game_version ?? '3.4'
+    a.download = `fairy-${ver}-build-${calcInput.value.team.first.agent}.json`
     a.click()
     URL.revokeObjectURL(url)
     showNotice('已导出脱敏构筑配置文件 (.json)')

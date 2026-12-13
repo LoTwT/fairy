@@ -68,6 +68,47 @@ pub fn weighted_snapshot(
     Ok(snapshot)
 }
 
+pub fn contributor_weights(
+    contributions: &[AnomalyContribution],
+    threshold: f64,
+) -> Result<Vec<(fairy_schema::AgentSlot, f64)>> {
+    ensure!(
+        threshold.is_finite() && threshold > 0.0,
+        "有效异常积蓄阈值必须大于零"
+    );
+    let mut remaining = threshold;
+    let mut total_weight = 0.0;
+    let mut slot_weights: Vec<(fairy_schema::AgentSlot, f64)> = Vec::new();
+    for entry in contributions {
+        ensure!(
+            entry.buildup.is_finite() && entry.buildup >= 0.0,
+            "异常积蓄贡献无效"
+        );
+        ensure!(
+            entry.slot.is_some() || entry.snapshot.is_none(),
+            "邦布积蓄不能附加代理人快照"
+        );
+        let applied = entry.buildup.min(remaining);
+        remaining -= applied;
+        if let Some(slot) = entry.slot.filter(|_| applied > 0.0) {
+            if let Some((_, weight)) = slot_weights.iter_mut().find(|(s, _)| *s == slot) {
+                *weight += applied;
+            } else {
+                slot_weights.push((slot, applied));
+            }
+            total_weight += applied;
+        }
+    }
+    ensure!(
+        remaining <= threshold * f64::EPSILON * 8.0 && total_weight > 0.0,
+        "积蓄未达到阈值或缺少代理人贡献"
+    );
+    for (_, weight) in &mut slot_weights {
+        *weight /= total_weight;
+    }
+    Ok(slot_weights)
+}
+
 pub fn validate_snapshot(snapshot: &ProviderSnapshot) -> Result<()> {
     ensure!(
         (1..=60).contains(&snapshot.level)
@@ -81,7 +122,7 @@ pub fn validate_snapshot(snapshot: &ProviderSnapshot) -> Result<()> {
 pub fn ordinary_baseline(element: Element) -> Option<f64> {
     Some(match element {
         Element::Physical | Element::HonedEdge => 7.13,
-        Element::Fire => 0.5,
+        Element::Fire | Element::GenesisFlare => 0.5,
         Element::Ice | Element::Frost => 5.0,
         Element::Electric => 1.25,
         Element::Ether | Element::AuricInk => 0.625,
@@ -95,7 +136,7 @@ pub fn ordinary_baseline(element: Element) -> Option<f64> {
 pub fn baselines(element: Element) -> Option<(f64, f64, TimeCompensation)> {
     let (ordinary, disorder, interval_seconds, per_interval) = match element {
         Element::Physical | Element::HonedEdge => (7.13, 4.5, 1.0, 0.075),
-        Element::Fire => (0.5, 4.5, 0.5, 0.5),
+        Element::Fire | Element::GenesisFlare => (0.5, 4.5, 0.5, 0.5),
         Element::Ice => (5.0, 4.5, 1.0, 0.075),
         Element::Electric => (1.25, 4.5, 1.0, 1.25),
         Element::Ether | Element::AuricInk => (0.625, 4.5, 0.5, 0.625),
@@ -117,7 +158,7 @@ pub fn turbulence_baseline(element: Element) -> Option<(f64, TimeCompensation)> 
     let (base, interval_seconds, per_interval) = match element {
         Element::Physical | Element::HonedEdge => (8.0, 1.0, 0.075),
         Element::Ice => (13.0, 1.0, 0.075),
-        Element::Fire => (9.0, 0.5, 0.5),
+        Element::Fire | Element::GenesisFlare => (9.0, 0.5, 0.5),
         Element::Electric => (6.5, 1.0, 1.25),
         Element::Ether | Element::AuricInk => (6.5, 0.5, 0.625),
         Element::Frost => (0.0, 1.0, 0.75),

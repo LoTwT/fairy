@@ -36,7 +36,7 @@ function onFileSelected(event: Event) {
           <Loader2 class="h-5 w-5 animate-spin text-[var(--accent)]" />
           <div>
             <h1 class="text-base font-semibold text-[var(--text-primary)]">
-              正在初始化 Fairy 3.3 离线计算引擎
+              正在初始化 Fairy 离线计算引擎
             </h1>
             <p class="mt-1 text-xs text-[var(--text-secondary)]">
               正在探测远端 / 同源静态运行包并在独立 Web Worker 中加载 fairy-wasm。
@@ -49,10 +49,10 @@ function onFileSelected(event: Event) {
         <div class="flex items-start justify-between gap-3">
           <div>
             <h1 class="text-lg font-bold text-[var(--text-primary)]">
-              载入 Fairy 3.3 离线静态运行包
+              载入 Fairy 离线静态运行包
             </h1>
             <p class="mt-1 text-xs text-[var(--text-secondary)]">
-              未检测到预设远端或同源 <code class="font-mono-num">bundle-3.3.json.gz</code>。请拖入本地运行包文件，解析后将自动缓存至浏览器 IndexedDB 供离线复用。
+              未检测到预设远端或同源 <code class="font-mono-num">bundle-3.4.json.gz</code>。请拖入本地运行包文件，解析后将自动缓存至浏览器 IndexedDB 供离线复用。
             </p>
           </div>
         </div>
@@ -78,8 +78,8 @@ function onFileSelected(event: Event) {
         >
           <FileUp class="h-7 w-7 text-[var(--accent)]" />
           <p class="mt-3 text-sm font-medium text-[var(--text-primary)]">
-            拖入 <span class="font-mono-num">fairy-bundle-3.3.json</span> 或
-            <span class="font-mono-num">bundle-3.3.json.gz</span>
+            拖入 <span class="font-mono-num">fairy-bundle-3.4.json</span> 或
+            <span class="font-mono-num">bundle-3.4.json.gz</span>
           </p>
           <p class="mt-1 text-xs text-[var(--text-muted)]">
             所有解析与伤害计算仅在本地浏览器 Worker 内执行，不上传服务器

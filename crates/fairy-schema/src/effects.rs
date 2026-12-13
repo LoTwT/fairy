@@ -217,6 +217,7 @@ pub enum Condition {
     SourceElementIs(Element),
     SourceAgentIs(EntityId),
     SourceSpecialtyIs(Specialty),
+    RecipientAgentIs(EntityId),
     RecipientSpecialtyIs(Specialty),
     RecipientSlotIs(AgentSlot),
     StatAtLeast {
@@ -225,6 +226,7 @@ pub enum Condition {
         stage: ReadStage,
         minimum: f64,
     },
+    TeamHasAgent(EntityId),
     TeamHasSpecialty(Specialty),
     TeamHasElement(Element),
     TeamHasFaction(String),
@@ -324,6 +326,7 @@ pub enum EffectAmount {
     Parameter { name: String, per_unit: f64 },
     BasePlusStacks { base: f64, per_stack: f64 },
     BasePlusRecipientLevel { base: f64, per_level: f64 },
+    BasePlusSourceLevel { base: f64, per_level: f64 },
     SourceStacks { id: String, per_stack: f64 },
     SkillLevelLinear(SkillLevelLinear),
 }
@@ -360,8 +363,10 @@ pub enum MultiplierBucket {
 pub enum PipelineRule {
     SkipDefense,
     ReplaceStunWithVeilVulnerability { bonus_cap: f64 },
+    DisorderStunMultiplierFloor(f64),
     AnomalyTriggerDefenseIgnore(f64),
     AnomalyTriggerResistancePenetration(f64),
+    SegmentDirectMultiplier { segment_index: u8, amount: f64 },
     AllowAnomalyCrit,
     ForceCritical,
     OverrideDamageType(DamageType),

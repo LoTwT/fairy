@@ -101,6 +101,7 @@ fn fixture() -> (FairyEngine, CalculationInput) {
             text: location(),
             source_text_hash: String::new(),
             evidence: EvidenceLevel::Consensus,
+            unlock: RuleUnlock::default(),
             ignored_clauses: Vec::new(),
             coefficient_pointers: Vec::new(),
             skill: SkillSpec {

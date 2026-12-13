@@ -137,7 +137,7 @@ jobs:
           Fairy \`${TAG}\` 预构建产物（含 \`fairy-cli\`、\`fairy-wasm\` 与 \`SHA256SUMS.txt\`）。
 
           > 说明：\`data/raw/\` 原始快照不纳入仓库；如需离线静态运行包，请在本地封存快照后运行：
-          > \`./fairy-cli data bundle 3.3 -o fairy-bundle-3.3.json\`
+          > \`./fairy-cli data bundle 3.4 -o fairy-bundle-3.4.json\`
           EOF
           )"
           if gh release view "$TAG" >/dev/null 2>&1; then

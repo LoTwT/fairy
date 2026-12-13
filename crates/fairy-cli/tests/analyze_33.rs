@@ -26,7 +26,16 @@ fn analyze_reads_a_real_snapshot_and_serializes_the_report() -> Result<()> {
     serde_json::to_writer(&mut input, &case.input)?;
     let output = Command::new(env!("CARGO_BIN_EXE_fairy-cli"))
         .current_dir(root)
-        .args(["analyze", "--slot", "second", "--rolls", "2", "--input"])
+        .args([
+            "analyze",
+            "--version",
+            "3.3",
+            "--slot",
+            "second",
+            "--rolls",
+            "2",
+            "--input",
+        ])
         .arg(input.path())
         .output()?;
     ensure!(

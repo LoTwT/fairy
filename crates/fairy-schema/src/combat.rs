@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentSlot, BuffControl, BuffControlOverride, DamageType, EffectSpec, Element, EnemySpec,
-    EntityId, EvidenceLevel, FieldSpec, SkillComboSpec, SkillTag, StatSheet, StateTag, TeamInput,
+    AgentSlot, AgentTraining, BuffControl, BuffControlOverride, DamageType, EffectSpec, Element,
+    EnemySpec, EntityId, EvidenceLevel, FieldSpec, SkillComboSpec, SkillTag, StatKey, StatSheet,
+    StateTag, TeamInput,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -118,6 +119,8 @@ pub struct BoundSkill {
     pub text: SourceLocation,
     pub source_text_hash: String,
     pub evidence: EvidenceLevel,
+    #[serde(default, skip_serializing_if = "RuleUnlock::is_empty")]
+    pub unlock: RuleUnlock,
     #[serde(default)]
     pub ignored_clauses: Vec<String>,
     #[serde(default)]
@@ -158,11 +161,14 @@ pub struct SourceLocation {
     pub pointer: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct RuleUnlock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_max: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mindscape_min: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mindscape_max: Option<u8>,
@@ -170,12 +176,43 @@ pub struct RuleUnlock {
     pub potential_min: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub potential_max: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refinement_min: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refinement_max: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bangboo_skill_level_min: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bangboo_skill_level_max: Option<u8>,
+}
+
+impl RuleUnlock {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn unmatched_agent_training(&self, training: &AgentTraining) -> Option<&'static str> {
+        [
+            (self.core_min, self.core_max, training.core_level, "核心技"),
+            (
+                self.mindscape_min,
+                self.mindscape_max,
+                training.mindscape,
+                "影画",
+            ),
+            (
+                self.potential_min,
+                self.potential_max,
+                training.potential,
+                "潜能",
+            ),
+        ]
+        .into_iter()
+        .find(|&(min, max, actual, _)| {
+            min.is_some_and(|level| actual < level) || max.is_some_and(|level| actual > level)
+        })
+        .map(|(_, _, _, label)| label)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -199,6 +236,10 @@ pub struct DamageSegment {
     pub multiplier: f64,
     pub growth: f64,
     pub multiplier_correction: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_stat: Option<StatKey>,
+    #[serde(default, skip_serializing_if = "RuleUnlock::is_empty")]
+    pub unlock: RuleUnlock,
     pub fixed_base: f64,
     pub enemy_hp_ratio: f64,
     pub daze: f64,
@@ -240,6 +281,8 @@ pub struct GoldenCase {
 pub struct GoldenExpected {
     pub damage: f64,
     pub displayed_damage: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_displayed_damage: Option<f64>,
     pub noncritical_displayed_damage: Option<f64>,
     pub tolerance: f64,
     pub daze: Option<f64>,

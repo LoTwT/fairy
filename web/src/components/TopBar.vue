@@ -90,7 +90,7 @@ function handleClearCache() {
             <span
               class="rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono-num text-[11px] font-semibold text-[var(--accent)]"
             >
-              3.3
+              {{ store.summary.value?.game_version ?? '3.4' }}
             </span>
             <span class="hidden text-xs text-[var(--text-muted)] sm:inline">
               离线静态伤害工作台

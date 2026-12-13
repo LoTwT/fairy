@@ -62,7 +62,12 @@ type FetchDiagnostic =
   | { ok: false; kind: 'not-found' | 'cors-or-network' | 'http' | 'html-fallback'; detail: string }
 
 const SAME_ORIGIN_MANIFEST = '/bundle-manifest.json'
-const SAME_ORIGIN_CANDIDATES = ['/bundle-3.3.json.gz', '/bundle-3.3.json'] as const
+const SAME_ORIGIN_CANDIDATES = [
+  '/bundle-3.4.json.gz',
+  '/bundle-3.4.json',
+  '/bundle-3.3.json.gz',
+  '/bundle-3.3.json',
+] as const
 const SUPPORTED_SCHEMA_VERSION = 1
 
 function isManifestObject(value: unknown): value is BundleManifest {
@@ -337,7 +342,7 @@ export class FairyEngineClient {
   /**
    * Auto-load bundle with 3-tier priority & manifest-driven cache invalidation:
    * 1. VITE_BUNDLE_URL (manifest JSON or direct bundle .json/.json.gz)
-   * 2. Same-origin /bundle-manifest.json -> /bundle-3.3.<sha8>.json.gz or fallback /bundle-3.3.json(.gz)
+   * 2. Same-origin /bundle-manifest.json -> /bundle-3.4.<sha8>.json.gz or fallback /bundle-3.4.json(.gz) (3.3 fallback supported)
    * 3. IndexedDB cache (returns null when manual drop is required)
    */
   async autoLoadBundle(forceRefresh = false): Promise<ActiveBundleInfo | null> {
@@ -454,7 +459,7 @@ export class FairyEngineClient {
       }
       diagnostics.push(fetched.detail)
     } else {
-      // Fallback for static hosts serving /bundle-3.3.json.gz without manifest
+      // Fallback for static hosts serving /bundle-3.4.json.gz (or 3.3) without manifest
       for (const candidate of SAME_ORIGIN_CANDIDATES) {
         if (
           cached &&

@@ -12,8 +12,8 @@ use fairy_schema::{
     BuffControlOverride, CalculationInput, ComboEntry, DamageSegment, DamageType, Element,
     EnemyOverrides, EnemyParameters, EnemySpec, EntityId, FieldBuffAvailability, FieldMode,
     FieldOverrides, FieldPreset, FieldSpec, FieldStage, FormulaPolicy, HitAttribution, HitContext,
-    NormalizedCatalog, PanelInput, Preset, RadianceSample, RuleCatalog, RuleSource, SkillComboSpec,
-    SkillSpec, SkillTag, Specialty, StatKey, StatSheet, TeamInput,
+    NormalizedCatalog, PanelInput, Preset, RadianceSample, RuleCatalog, RuleSource, RuleUnlock,
+    SkillComboSpec, SkillSpec, SkillTag, Specialty, StatKey, StatSheet, TeamInput,
 };
 use serde::{Deserialize, Serialize};
 
@@ -175,6 +175,8 @@ pub struct SkillSummary {
     pub element: Element,
     pub tags: Vec<SkillTag>,
     pub total_multiplier: f64,
+    #[serde(default, skip_serializing_if = "RuleUnlock::is_empty")]
+    pub unlock: RuleUnlock,
 }
 
 #[derive(Clone, Copy)]
@@ -518,6 +520,91 @@ const CURATED_ROTATIONS: &[CuratedRotation] = &[
         ],
         default_groups: &["clare.scarlet", "clare.scars", "clare.additional.edge"],
     },
+    CuratedRotation {
+        agent_id: 1601,
+        id: "sunbringer-ember-burst",
+        name: "挽昼 · 燎源锋御烬灭轴",
+        description: "开启极昼与烬痕/烬灭：执旌·聚锋 + 焚夜·长暗终焉 + 燃灯·永昼之炬 + 2次毁伤 + 失衡连携与终结技「此愿，重塑万象」",
+        steps: &[
+            direct_step(1601004, 1, false),
+            direct_step(1601009, 1, false),
+            direct_step(1601012, 1, false),
+            direct_step(20016010, 2, false),
+            direct_step(1601019, 1, true),
+            direct_step(1601021, 1, true),
+        ],
+        default_groups: &[
+            "sunbringer.polar_day",
+            "sunbringer.ember_scar",
+            "sunbringer.extra.sharp_crit",
+        ],
+    },
+    CuratedRotation {
+        agent_id: 1651,
+        id: "kafka-lightning-disorder",
+        name: "卡芙卡 · 掣电极性紊乱轴",
+        description: "暮夜猎曲·宣叙（3 轮各接掣电）+ 未失衡失序回响及其极性紊乱 + 失衡终结技致昨日的挽歌及其极性紊乱（剩余5秒对照）",
+        steps: &[
+            direct_step(1651005, 2, false),
+            CuratedStep {
+                kind: StepKind::CatalogSelfAnomaly {
+                    skill_id: 20016512,
+                    remaining_seconds: Some(5.0),
+                },
+                repetitions: 2,
+                target_stunned: false,
+            },
+            direct_step(1651007, 1, false),
+            CuratedStep {
+                kind: StepKind::CatalogSelfAnomaly {
+                    skill_id: 20016512,
+                    remaining_seconds: Some(5.0),
+                },
+                repetitions: 1,
+                target_stunned: false,
+            },
+            direct_step(1651002, 1, false),
+            CuratedStep {
+                kind: StepKind::CatalogSelfAnomaly {
+                    skill_id: 20016516,
+                    remaining_seconds: Some(5.0),
+                },
+                repetitions: 1,
+                target_stunned: false,
+            },
+            direct_step(1651013, 1, true),
+            CuratedStep {
+                kind: StepKind::CatalogSelfAnomaly {
+                    skill_id: 20016513,
+                    remaining_seconds: Some(5.0),
+                },
+                repetitions: 1,
+                target_stunned: true,
+            },
+        ],
+        default_groups: &[
+            "kafka.core",
+            "kafka.core.disorder_stun_floor",
+            "kafka.extra",
+        ],
+    },
+    CuratedRotation {
+        agent_id: 1661,
+        id: "robin-aftershock-support",
+        name: "知更鸟 · 幕后协奏追击轴",
+        description: "万籁与我同歌入幕后协奏 + 2次强化特殊技震律齐鸣 + 登场技星耀时刻 + 失衡终结技星辰协奏曲",
+        steps: &[
+            direct_step(1661002, 1, false),
+            direct_step(22661002, 2, false),
+            direct_step(1661005, 1, false),
+            direct_step(1661007, 1, true),
+        ],
+        default_groups: &[
+            "robin.core.shield_dmg",
+            "robin.guardian_aria",
+            "robin.core.accent_beat",
+        ],
+    },
 ];
 
 struct CuratedTeamPreset {
@@ -643,6 +730,32 @@ const CURATED_TEAM_PRESETS: &[CuratedTeamPreset] = &[
         second_groups: &["astra.attack.first", "astra.aria"],
         third_groups: &["nicole.defense"],
     },
+    CuratedTeamPreset {
+        id: "sunbringer-robin-vanguard",
+        name: "挽昼 · 燎源锋御队（挽昼 + 知更鸟 + 橘福福）",
+        description: "挽昼燎源锋御烬灭爆发配知更鸟守护咏叹加防增伤与橘福福虎啸暴伤/失衡辅助",
+        first_agent_id: 1601,
+        second_agent_id: 1661,
+        third_agent_id: 1391,
+        default_rotation: "sunbringer-ember-burst",
+        second_groups: &[
+            "robin.core.shield_dmg",
+            "robin.guardian_aria",
+            "robin.core.accent_beat",
+        ],
+        third_groups: &["jufufu.roar"],
+    },
+    CuratedTeamPreset {
+        id: "kafka-vivian-disorder",
+        name: "卡芙卡 · 掣电双异常紊乱队（卡芙卡 + 薇薇安 + 柚叶）",
+        description: "卡芙卡紊乱失衡易伤下限与掣电极性紊乱配薇薇安异放与柚叶狸之愿",
+        first_agent_id: 1651,
+        second_agent_id: 1331,
+        third_agent_id: 1411,
+        default_rotation: "kafka-lightning-disorder",
+        second_groups: &[],
+        third_groups: &["yuzu.wish", "yuzu.fright"],
+    },
 ];
 
 pub fn list_agent_presets(
@@ -708,15 +821,15 @@ pub fn list_agent_presets(
     let mut skills: Vec<SkillSummary> = rules
         .skills
         .iter()
-        .map(|bound| &bound.skill)
-        .filter(|skill| skill.owner == agent_id)
-        .map(|skill| SkillSummary {
-            id: skill.id.clone(),
-            name: skill.name.clone(),
-            damage_type: skill.damage_type,
-            element: skill.element,
-            tags: skill.tags.clone(),
-            total_multiplier: skill.segments.iter().map(|seg| seg.multiplier).sum(),
+        .filter(|bound| bound.skill.owner == agent_id)
+        .map(|bound| SkillSummary {
+            id: bound.skill.id.clone(),
+            name: bound.skill.name.clone(),
+            damage_type: bound.skill.damage_type,
+            element: bound.skill.element,
+            tags: bound.skill.tags.clone(),
+            total_multiplier: bound.skill.segments.iter().map(|seg| seg.multiplier).sum(),
+            unlock: bound.unlock,
         })
         .collect();
     skills.sort_by_key(|skill| skill.id.0);
@@ -1752,7 +1865,11 @@ fn select_vivian_release_skill(
             Element::Physical => Some(20013313),
             Element::Ice => Some(20013314),
             Element::Wind => Some(20013315),
-            Element::Lumen | Element::Frost | Element::AuricInk | Element::HonedEdge => None,
+            Element::Lumen
+            | Element::Frost
+            | Element::AuricInk
+            | Element::HonedEdge
+            | Element::GenesisFlare => None,
         };
         if let Some(id) = mapped
             && owned.contains_key(&EntityId(id))

@@ -2050,3 +2050,520 @@ fn solo_lumen_uses_neutral_resistance_and_still_applies_penetration() -> Result<
     close(trace.hits[0].segments[0].zones.resistance, 1.5);
     Ok(())
 }
+
+#[test]
+fn stat_convert_step_size_handles_ieee754_boundaries_without_truncating_a_step() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Electric, Element::Fire);
+    let convert = effect(
+        "er_step_convert",
+        EffectPayload::StatConvert {
+            from_owner: StatOwner::Source,
+            from: PreCombatEnergyRegen,
+            from_stage: ReadStage::PreCombat,
+            to: CombatDirectAnomalyMastery,
+            threshold: 1.2,
+            ratio: 10.0 / 0.12,
+            absolute_cap: Some(140.0),
+            scaling: None,
+            step_size: Some(0.12),
+            subtract_pre_combat: false,
+        },
+        TargetScope::SelfOnly,
+    );
+    add(&mut input, First, convert);
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    for (energy_regen, expected_bonus) in [
+        (2.279, 80.0),
+        (2.27999999995, 80.0),
+        (2.28, 90.0),
+        (2.759, 120.0),
+        (2.76, 130.0),
+        (2.88, 140.0),
+    ] {
+        let mut stats = StatSheet::default();
+        stats[PreCombatAttack] = 100.0;
+        stats[PreCombatAnomalyMastery] = 100.0;
+        stats[PreCombatEnergyRegen] = energy_regen;
+        input.team.first.build = AgentBuild::Panel(Box::new(PanelInput {
+            stats,
+            equipped_set_counts: BTreeMap::new(),
+        }));
+        let trace = engine.evaluate_combo(&input)?;
+        let mastery = trace.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatAnomalyMastery];
+        close(mastery, 100.0 + expected_bonus);
+    }
+    Ok(())
+}
+
+#[test]
+fn disorder_stun_multiplier_floor_adds_unstunned_bonus_and_floors_stunned() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Electric, Element::Fire);
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        stunned_multiplier: 1.25,
+        ..enemy()
+    });
+    input.custom_skills.push(skill(
+        2,
+        DamageType::Disorder,
+        Element::Electric,
+        DamageSegment {
+            multiplier: 1.0,
+            ..Default::default()
+        },
+    ));
+    add(
+        &mut input,
+        First,
+        effect(
+            "kafka_floor",
+            EffectPayload::PipelineRule(PipelineRule::DisorderStunMultiplierFloor(1.35)),
+            TargetScope::Team,
+        ),
+    );
+    add(
+        &mut input,
+        First,
+        stat(
+            "global_stun",
+            CombatDirectGlobalStunVulnerability,
+            0.20,
+            TargetScope::Enemy,
+        ),
+    );
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // 1. Direct hit is unaffected by DisorderStunMultiplierFloor.
+    input.combo.hits[0].skill = EntityId(1);
+    input.combo.hits[0].target_stunned = false;
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.20,
+    );
+
+    // 2. Unstunned Disorder adds (floor - 1.0) on top of 1.0 + global_stun_vulnerability.
+    input.combo.hits[0].skill = EntityId(2);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    input.combo.hits[0].attribution.anomaly_trigger = Some(Second);
+    input.combo.hits[0].context.remaining_seconds = Some(5.0);
+    input.combo.hits[0].target_stunned = false;
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.55,
+    );
+
+    // 3. Stunned Disorder with 1.25 + 0.20 = 1.45 > 1.35 keeps 1.45; without global (1.25 < 1.35) floors at 1.35.
+    input.combo.hits[0].target_stunned = true;
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.45,
+    );
+    input
+        .buffs
+        .custom_buffs
+        .retain(|buff| buff.effect.id != "global_stun");
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.35,
+    );
+
+    // 4. Unstunned bonus must clamp to unstunned_bounds (default [1.0, 3.0]) and custom upper caps.
+    add(
+        &mut input,
+        First,
+        stat(
+            "global_stun_high",
+            CombatDirectGlobalStunVulnerability,
+            2.0,
+            TargetScope::Enemy,
+        ),
+    );
+    input.combo.hits[0].target_stunned = false;
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        3.0,
+    );
+    input.policy.unstunned_bounds = [1.0, 1.2];
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.2,
+    );
+    input.combo.hits[0].target_stunned = true;
+    input.policy.stunned_bounds = [0.2, 1.25];
+    close(
+        engine.evaluate_combo(&input)?.hits[0].segments[0]
+            .zones
+            .stun,
+        1.25,
+    );
+    Ok(())
+}
+
+#[test]
+fn base_plus_source_level_and_agent_conditions_target_exact_recipients() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::GenesisFlare, Element::Electric);
+    input.team.first.training.level = 60;
+    input.team.second.as_mut().unwrap().training.level = 1;
+
+    let mut level_buff = effect(
+        "source_level_atk",
+        EffectPayload::StatMod {
+            stat: CombatDirectAttack,
+            amount: EffectAmount::BasePlusSourceLevel {
+                base: 80.0,
+                per_level: 12.0,
+            },
+        },
+        TargetScope::Team,
+    );
+    level_buff.condition = Condition::And(vec![
+        Condition::TeamHasAgent(EntityId(2)),
+        Condition::RecipientAgentIs(EntityId(2)),
+    ]);
+    add(&mut input, First, level_buff);
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    // Source agent (slot First, level 60) grants 80 + 60 * 12 = 800 ATK only to agent 2 (slot Second).
+    close(
+        trace.hits[0].panels.final_panels.agents[0].unwrap()[PreCombatAttack],
+        100.0,
+    );
+    close(
+        trace.hits[0].panels.final_panels.agents[1].unwrap()[PreCombatAttack],
+        900.0,
+    );
+
+    // GenesisFlare shares Fire anomaly / disorder / turbulence baselines.
+    assert_eq!(
+        crate::anomaly::ordinary_baseline(Element::GenesisFlare),
+        crate::anomaly::ordinary_baseline(Element::Fire)
+    );
+    assert_eq!(
+        crate::anomaly::baselines(Element::GenesisFlare),
+        crate::anomaly::baselines(Element::Fire)
+    );
+    assert_eq!(
+        crate::anomaly::turbulence_baseline(Element::GenesisFlare),
+        crate::anomaly::turbulence_baseline(Element::Fire)
+    );
+    Ok(())
+}
+
+#[test]
+fn segment_base_stat_and_unlock_support_hp_scaling_and_mindscape_doubling() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Ether, Element::Fire);
+    let mut hp_skill = skill(
+        20,
+        DamageType::RegularDirect,
+        Element::Ether,
+        DamageSegment {
+            multiplier: 5.0,
+            growth: 0.0,
+            ..Default::default()
+        },
+    );
+    hp_skill.training_group = Some("special".into());
+    hp_skill.segments.push(DamageSegment {
+        multiplier: 0.52,
+        growth: 0.08,
+        base_stat: Some(PreCombatHp),
+        unlock: RuleUnlock {
+            mindscape_max: Some(5),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    hp_skill.segments.push(DamageSegment {
+        multiplier: 1.04,
+        growth: 0.16,
+        base_stat: Some(PreCombatHp),
+        unlock: RuleUnlock {
+            mindscape_min: Some(6),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    input.custom_skills.push(hp_skill);
+    input.combo.hits[0].skill = EntityId(20);
+    input
+        .team
+        .first
+        .training
+        .skill_levels
+        .insert("special".into(), 12);
+
+    let set_hp = |input: &mut CalculationInput, hp: f64| {
+        if let AgentBuild::Panel(panel) = &mut input.team.first.build {
+            panel.stats[PreCombatAttack] = 1000.0;
+            panel.stats[PreCombatHp] = hp;
+        }
+    };
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    set_hp(&mut input, 20_000.0);
+    let m0_low = engine.evaluate_combo(&input)?;
+    set_hp(&mut input, 26_000.0);
+    let m0_high = engine.evaluate_combo(&input)?;
+    input.team.first.training.mindscape = 6;
+    let m6_high = engine.evaluate_combo(&input)?;
+
+    assert_eq!(m0_high.hits[0].segments.len(), 2);
+    assert_eq!(m6_high.hits[0].segments.len(), 2);
+    close(
+        m0_high.hits[0].segments[1].zones.base * m0_high.hits[0].segments[1].zones.multiplier,
+        26_000.0 * 1.40,
+    );
+    close(
+        m6_high.hits[0].segments[1].zones.base * m6_high.hits[0].segments[1].zones.multiplier,
+        26_000.0 * 2.80,
+    );
+    assert!(m0_high.totals.damage > m0_low.totals.damage);
+    assert!(m6_high.totals.damage > m0_high.totals.damage);
+    Ok(())
+}
+
+#[test]
+fn virtual_provider_weights_recipient_filtered_team_special_by_contributors() -> Result<()> {
+    let (catalog, mut input, rules) = fixture(Element::Fire, Element::Electric);
+    input.custom_skills[0].damage_type = DamageType::Anomaly;
+    input.custom_skills[0].element = Element::Electric;
+    let mut exclusive_team = effect(
+        "agent1_only_special",
+        EffectPayload::SpecialMultiplier {
+            bucket: MultiplierBucket::Special,
+            amount: EffectAmount::Fixed(0.025),
+        },
+        TargetScope::Team,
+    );
+    exclusive_team.condition = Condition::RecipientAgentIs(EntityId(1));
+    add(&mut input, First, exclusive_team);
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    let eval_case = |input: &CalculationInput| -> Result<f64> {
+        Ok(engine.evaluate_combo(input)?.hits[0].segments[0]
+            .zones
+            .special)
+    };
+
+    // Explicit Second provider (ineligible) == 100% Second contributor
+    let mut explicit_second = input.clone();
+    explicit_second.combo.hits[0].attribution.anomaly_provider = Some(Second);
+    explicit_second.combo.hits[0].attribution.anomaly_trigger = Some(Second);
+    close(eval_case(&explicit_second)?, 1.0);
+
+    let mut contrib_second = explicit_second.clone();
+    contrib_second.combo.hits[0].attribution.anomaly_provider = None;
+    contrib_second.combo.hits[0].context.buildup_threshold = Some(100.0);
+    contrib_second.combo.hits[0].context.contributions = vec![AnomalyContribution {
+        slot: Some(Second),
+        buildup: 100.0,
+        snapshot: None,
+    }];
+    close(eval_case(&contrib_second)?, 1.0);
+
+    // 100% First contributor (eligible) == 1.025
+    let mut contrib_first = contrib_second.clone();
+    contrib_first.combo.hits[0].context.contributions[0].slot = Some(First);
+    close(eval_case(&contrib_first)?, 1.025);
+
+    // 50/50 mixed First + Second == 1.0125
+    let mut contrib_mixed = contrib_second;
+    contrib_mixed.combo.hits[0].context.contributions = vec![
+        AnomalyContribution {
+            slot: Some(First),
+            buildup: 50.0,
+            snapshot: None,
+        },
+        AnomalyContribution {
+            slot: Some(Second),
+            buildup: 50.0,
+            snapshot: None,
+        },
+    ];
+    close(eval_case(&contrib_mixed)?, 1.0125);
+    Ok(())
+}
+
+#[test]
+fn core_training_group_and_segment_direct_multiplier_and_skill_unlock_work() -> Result<()> {
+    let (mut catalog, mut input, mut rules) = fixture(Element::Electric, Element::Fire);
+    catalog.agents[0].core_upgrades.insert(
+        6,
+        CoreUpgrade {
+            minimum_level: 1,
+            attributes: Vec::new(),
+        },
+    );
+    // 1. Core training group scaling for polarity disorder
+    let mut core_pol = skill(
+        30,
+        DamageType::PolarityDisorder,
+        Element::Electric,
+        DamageSegment {
+            polarity: Some(PolaritySpec {
+                disorder_share: 0.03,
+                proficiency_multiplier: 2.32,
+                proficiency_growth: 0.38,
+            }),
+            ..Default::default()
+        },
+    );
+    core_pol.training_group = Some("core".into());
+    input.custom_skills.push(core_pol);
+
+    // 2. 4-segment direct skill + SegmentDirectMultiplier on index 3
+    let four_seg = SkillSpec {
+        id: EntityId(31),
+        owner: EntityId(1),
+        name: "four_seg".into(),
+        damage_type: DamageType::RegularDirect,
+        element: Element::Electric,
+        tags: Vec::new(),
+        training_group: None,
+        required_anomaly_element: None,
+        segments: vec![
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            };
+            4
+        ],
+    };
+    input.custom_skills.push(four_seg);
+
+    // 3. Locked BoundSkill requiring M4 + P1
+    rules.skills.push(BoundSkill {
+        source: RuleSource::Agent { id: EntityId(1) },
+        text: SourceLocation {
+            path: "test".into(),
+            pointer: "/".into(),
+        },
+        source_text_hash: String::new(),
+        evidence: EvidenceLevel::Consensus,
+        unlock: RuleUnlock {
+            mindscape_min: Some(4),
+            potential_min: Some(1),
+            ..Default::default()
+        },
+        ignored_clauses: Vec::new(),
+        coefficient_pointers: Vec::new(),
+        skill: skill(
+            32,
+            DamageType::RegularDirect,
+            Element::Electric,
+            DamageSegment {
+                multiplier: 2.0,
+                ..Default::default()
+            },
+        ),
+    });
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // Check core 0 vs core 6 on skill 30
+    if let AgentBuild::Panel(panel) = &mut input.team.first.build {
+        panel.stats[PreCombatAttack] = 1000.0;
+        panel.stats[PreCombatAnomalyProficiency] = 100.0;
+    }
+    let mut pol_input = input.clone();
+    pol_input.combo.hits[0].skill = EntityId(30);
+    pol_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    pol_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    pol_input.combo.hits[0].context.remaining_seconds = Some(0.0);
+    pol_input.team.first.training.core_level = 0;
+    close(
+        engine.evaluate_combo(&pol_input)?.hits[0].segments[0]
+            .zones
+            .base,
+        1000.0 * 4.5 * 0.03 + 100.0 * 2.32,
+    );
+    pol_input.team.first.training.core_level = 6;
+    close(
+        engine.evaluate_combo(&pol_input)?.hits[0].segments[0]
+            .zones
+            .base,
+        1000.0 * 4.5 * 0.03 + 100.0 * 4.60,
+    );
+
+    // Check SegmentDirectMultiplier targets only segment index 3
+    let mut seg_input = input.clone();
+    seg_input.combo.hits[0].skill = EntityId(31);
+    add(
+        &mut seg_input,
+        First,
+        effect(
+            "seg3_bonus",
+            EffectPayload::PipelineRule(PipelineRule::SegmentDirectMultiplier {
+                segment_index: 3,
+                amount: 5.10,
+            }),
+            TargetScope::SelfOnly,
+        ),
+    );
+    let seg_trace = engine.evaluate_combo(&seg_input)?;
+    let mults: Vec<f64> = seg_trace.hits[0]
+        .segments
+        .iter()
+        .map(|s| s.zones.multiplier)
+        .collect();
+    assert_eq!(mults.len(), 4);
+    close(mults[0], 1.0);
+    close(mults[1], 1.0);
+    close(mults[2], 1.0);
+    close(mults[3], 6.10);
+
+    // Check locked skill 32 rejected at M0/P0 and M4/P0, allowed at M4/P1
+    let mut lock_input = input;
+    lock_input.combo.hits[0].skill = EntityId(32);
+    assert!(engine.evaluate_fast(&lock_input).is_err());
+    lock_input.team.first.training.mindscape = 4;
+    assert!(engine.evaluate_fast(&lock_input).is_err());
+    lock_input.team.first.training.potential = 1;
+    assert!(engine.evaluate_fast(&lock_input).is_ok());
+    Ok(())
+}
