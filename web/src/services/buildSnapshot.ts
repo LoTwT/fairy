@@ -1202,6 +1202,16 @@ function sanitizeWorkbenchState(value: unknown): SnapshotWorkbenchState {
   }
 }
 
+export function isBossKeyValidForBundle(bossKey: string, bundleInfo: ActiveBundleInfo): boolean {
+  if (BUILTIN_BOSS_KEYS.has(bossKey)) return true
+  for (const preset of bundleInfo.catalog.boss_presets) {
+    for (const enc of preset.encounters) {
+      if (enc.enemy_preset_id === bossKey) return true
+    }
+  }
+  return false
+}
+
 export function createBundleFingerprint(bundleInfo: ActiveBundleInfo): SnapshotBundleMeta {
   return {
     schema_version: bundleInfo.summary.schema_version,
@@ -1375,13 +1385,7 @@ function validateSnapshotAgainstCatalog(
   }
 
   // Validate selected_boss_key across all modes so inactive boss selections cannot carry arbitrary strings.
-  const validBossIds = new Set<string>(BUILTIN_BOSS_KEYS)
-  for (const preset of catalog.boss_presets) {
-    for (const enc of preset.encounters) {
-      validBossIds.add(enc.enemy_preset_id)
-    }
-  }
-  if (!validBossIds.has(workbench.selected_boss_key)) {
+  if (!isBossKeyValidForBundle(workbench.selected_boss_key, activeBundle)) {
     throw new Error(`构筑快照中的首领预设 ${workbench.selected_boss_key || '(空)'} 不在当前运行包中`)
   }
 

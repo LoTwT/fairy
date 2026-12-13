@@ -831,4 +831,295 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       engine.free()
     }
   })
+
+  it('cleans up orphaned custom_skills on teammate removal/swap in custom mode while preserving valid skills and strict ownership import check', async () => {
+    ensureWasmInit()
+    const { manifest, bytes } = loadManifestAndBundle()
+    const engine = FairyEngine.from_bundle_bytes(bytes)
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return storage.size
+      },
+      clear: () => storage.clear(),
+      getItem: (k: string) => storage.get(k) ?? null,
+      key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+      removeItem: (k: string) => {
+        storage.delete(k)
+      },
+      setItem: (k: string, v: string) => {
+        storage.set(k, String(v))
+      },
+    } as Storage)
+
+    try {
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      const fields = JSON.parse(engine.list_field_presets(null)) as FieldPresetCatalog
+      const activeBundle: ActiveBundleInfo = {
+        summary,
+        catalog,
+        fields,
+        contentSha256: manifest.sha256,
+        sourceKind: 'same-origin',
+        sourceLabel: manifest.file,
+        fromCache: false,
+      }
+
+      vi.spyOn(engineClient, 'autoLoadBundle').mockResolvedValue(activeBundle)
+      vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (agentId) =>
+        JSON.parse(engine.list_agent_presets(BigInt(agentId))) as AgentPresetCatalog,
+      )
+      vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (req) =>
+        JSON.parse(engine.build_preset_input(JSON.stringify(req))) as PresetOutput,
+      )
+      vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) => {
+        const resolved = structuredClone(input)
+        if (boss) {
+          resolved.enemy = { mode: 'preset', input: { id: boss, overrides: {} } }
+        }
+        const raw = JSON.parse(engine.evaluate_combo(JSON.stringify(resolved))) as TracePath
+        const validGroupIds = new Set(raw.buff_groups.map((g) => g.id))
+        const validEntryIds = new Set(raw.buff_groups.flatMap((g) => g.entries.map((e) => e.id)))
+        return {
+          enemy: resolved.enemy,
+          buffs: {
+            groups: Object.fromEntries(
+              Object.entries(resolved.buffs.groups).filter(([k]) => validGroupIds.has(k)),
+            ),
+            entries: Object.fromEntries(
+              Object.entries(resolved.buffs.entries).filter(([k]) => validEntryIds.has(k)),
+            ),
+            custom_buffs: [],
+          },
+          trace: raw,
+        }
+      })
+
+      const store = useWorkbench()
+      await store.bootBundle()
+      await store.selectAgentForSlot('first', 1641)
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      await store.runEvaluateNow()
+
+      const damageWithVelina = store.trace.value!.totals.damage
+      expect(damageWithVelina).toBeGreaterThan(0)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(true)
+
+      // Finding 10: remove teammate 2 (Velina 1561) in custom mode -> orphaned custom skill must be cleaned up
+      await store.removeTeammate('second')
+      await store.runEvaluateNow()
+
+      const damageAfterRemove = store.trace.value!.totals.damage
+      expect(store.evalError.value).toBeNull()
+      expect(damageAfterRemove).toBeGreaterThan(0)
+      expect(damageAfterRemove).toBeLessThan(damageWithVelina)
+      expect(store.calcInput.value!.team.second).toBeNull()
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1641),
+      ).toBe(true)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(false)
+
+      // Export, autosave, and refresh restore must all succeed with identical results
+      const exportedAfterRemove = store.buildSanitizedSnapshotJson()!
+      expect(exportedAfterRemove).toBeTruthy()
+      const autosavedRaw = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+      expect(autosavedRaw).toBeTruthy()
+      expect(JSON.parse(autosavedRaw).input.team.second).toBeNull()
+
+      const refreshed = useWorkbench()
+      await refreshed.bootBundle()
+      expect(refreshed.snapshotError.value).toBeNull()
+      expect(refreshed.calcInput.value!.team.second).toBeNull()
+      expect(refreshed.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+      // Swapping slot 2 from Velina (1561) to Nicole (1031) in custom mode also cleans up 1561 custom skill
+      await store.setComboMode('preset')
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      await store.selectAgentForSlot('second', 1031)
+      await store.runEvaluateNow()
+      expect(store.evalError.value).toBeNull()
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1641),
+      ).toBe(true)
+      expect(
+        store.calcInput.value!.custom_skills.some((s) => (s as { owner: number }).owner === 1561),
+      ).toBe(false)
+      const exportedAfterSwap = store.buildSanitizedSnapshotJson()!
+      expect(exportedAfterSwap).toBeTruthy()
+      const refreshedSwap = useWorkbench()
+      await refreshedSwap.bootBundle()
+      expect(refreshedSwap.snapshotError.value).toBeNull()
+      expect(refreshedSwap.calcInput.value!.team.second?.agent).toBe(1031)
+      expect(refreshedSwap.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+      // Strict import ownership validation must remain intact
+      const tamperedOrphan = JSON.parse(exportedAfterRemove)
+      tamperedOrphan.input.custom_skills.push({
+        id: 30015610,
+        owner: 1561,
+        name: '维琳娜·乱流',
+        damage_type: 'turbulence',
+        element: 'fire',
+        tags: [],
+        training_group: null,
+        required_anomaly_element: null,
+        segments: [{ multiplier: 1 }],
+      })
+      await expect(store.importBuildSnapshotJson(JSON.stringify(tamperedOrphan))).rejects.toThrow(
+        '不在当前队伍中',
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      engine.free()
+    }
+  })
+
+  const bundle33Path = resolve(localBundleDir, 'bundle-3.3.json.gz')
+  it.skipIf(!existsSync(bundle33Path))(
+    'normalizes inactive 3.4-only boss selection when switching to 3.3 bundle while keeping strict import validation',
+    async () => {
+      ensureWasmInit()
+      const { manifest: manifest34, bytes: bytes34 } = loadManifestAndBundle()
+      const bytes33 = new Uint8Array(gunzipSync(readFileSync(bundle33Path)))
+      const sha33 = createHash('sha256').update(bytes33).digest('hex')
+
+      const engine34 = FairyEngine.from_bundle_bytes(bytes34)
+      const engine33 = FairyEngine.from_bundle_bytes(bytes33)
+      const storage = new Map<string, string>()
+      vi.stubGlobal('localStorage', {
+        get length() {
+          return storage.size
+        },
+        clear: () => storage.clear(),
+        getItem: (k: string) => storage.get(k) ?? null,
+        key: (idx: number) => Array.from(storage.keys())[idx] ?? null,
+        removeItem: (k: string) => {
+          storage.delete(k)
+        },
+        setItem: (k: string, v: string) => {
+          storage.set(k, String(v))
+        },
+      } as Storage)
+
+      try {
+        const makeActiveBundle = (
+          eng: FairyEngine,
+          sha: string,
+          label: string,
+        ): ActiveBundleInfo => ({
+          summary: JSON.parse(eng.summary_json()) as BundleSummary,
+          catalog: JSON.parse(eng.catalog_index_json()) as CatalogIndex,
+          fields: JSON.parse(eng.list_field_presets(null)) as FieldPresetCatalog,
+          contentSha256: sha,
+          sourceKind: 'same-origin',
+          sourceLabel: label,
+          fromCache: false,
+        })
+
+        const bundle34 = makeActiveBundle(engine34, manifest34.sha256, manifest34.file)
+        const bundle33 = makeActiveBundle(engine33, sha33, 'bundle-3.3.json.gz')
+
+        const bossIds33 = new Set(
+          bundle33.catalog.boss_presets.flatMap((p) => p.encounters.map((e) => e.enemy_preset_id)),
+        )
+        const exclusive34BossId = bundle34.catalog.boss_presets
+          .flatMap((p) => p.encounters.map((e) => e.enemy_preset_id))
+          .find((id) => !bossIds33.has(id))
+        expect(exclusive34BossId).toBeTruthy()
+
+        let currentEngine: FairyEngine = engine34
+        let currentBundle: ActiveBundleInfo = bundle34
+
+        vi.spyOn(engineClient, 'autoLoadBundle').mockImplementation(async () => currentBundle)
+        vi.spyOn(engineClient, 'getActiveBundleInfo').mockImplementation(() => currentBundle)
+        vi.spyOn(engineClient, 'loadFromFile').mockImplementation(async () => {
+          currentEngine = engine33
+          currentBundle = bundle33
+          return bundle33
+        })
+        vi.spyOn(engineClient, 'listAgentPresets').mockImplementation(async (agentId) =>
+          JSON.parse(currentEngine.list_agent_presets(BigInt(agentId))) as AgentPresetCatalog,
+        )
+        vi.spyOn(engineClient, 'buildPresetInput').mockImplementation(async (req) =>
+          JSON.parse(currentEngine.build_preset_input(JSON.stringify(req))) as PresetOutput,
+        )
+        vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss) => {
+          const resolved = structuredClone(input)
+          if (boss) {
+            resolved.enemy = { mode: 'preset', input: { id: boss, overrides: {} } }
+          }
+          const raw = JSON.parse(currentEngine.evaluate_combo(JSON.stringify(resolved))) as TracePath
+          const validGroupIds = new Set(raw.buff_groups.map((g) => g.id))
+          const validEntryIds = new Set(raw.buff_groups.flatMap((g) => g.entries.map((e) => e.id)))
+          return {
+            enemy: resolved.enemy,
+            buffs: {
+              groups: Object.fromEntries(
+                Object.entries(resolved.buffs.groups).filter(([k]) => validGroupIds.has(k)),
+              ),
+              entries: Object.fromEntries(
+                Object.entries(resolved.buffs.entries).filter(([k]) => validEntryIds.has(k)),
+              ),
+              custom_buffs: [],
+            },
+            trace: raw,
+          }
+        })
+
+        // Step 1: Boot 3.4 and select 3.4-only boss
+        const store = useWorkbench()
+        await store.bootBundle()
+        store.enemyUiMode.value = 'boss'
+        store.selectedBossKey.value = exclusive34BossId!
+        store.applyFieldAndEnemyToInput()
+        await store.runEvaluateNow()
+        expect(store.selectedBossKey.value).toBe(exclusive34BossId)
+
+        // Step 2: Load 3.3 bundle and edit first agent level to 55
+        await store.loadBundleFromFile({ name: 'bundle-3.3.json.gz' } as File)
+        expect(store.bundleInfo.value?.summary.game_version).toBe('3.3')
+        expect(store.enemyUiMode.value).toBe('field')
+        store.updateAgentLevel('first', 55)
+        await store.runEvaluateNow()
+        expect(store.evalError.value).toBeNull()
+        expect(store.selectedBossKey.value).toBe('boss-70')
+
+        // Export, autosave, and refresh restore on 3.3 must all succeed with identical results
+        const exported33 = store.buildSanitizedSnapshotJson()!
+        expect(exported33).toBeTruthy()
+        const autosaved33 = storage.get(AUTOSAVE_SNAPSHOT_KEY)!
+        expect(autosaved33).toBeTruthy()
+        expect(JSON.parse(autosaved33).bundle.game_version).toBe('3.3')
+        expect(JSON.parse(autosaved33).input.team.first.training.level).toBe(55)
+
+        const refreshed33 = useWorkbench()
+        await refreshed33.bootBundle()
+        expect(refreshed33.snapshotError.value).toBeNull()
+        expect(refreshed33.calcInput.value!.team.first.training.level).toBe(55)
+        expect(refreshed33.trace.value!.totals).toEqual(store.trace.value!.totals)
+
+        // Strict import validation must still reject a 3.3 snapshot tampered with the 3.4-only boss
+        const tamperedBoss = JSON.parse(exported33)
+        tamperedBoss.workbench.selected_boss_key = exclusive34BossId
+        await expect(
+          refreshed33.importBuildSnapshotJson(JSON.stringify(tamperedBoss)),
+        ).rejects.toThrow('不在当前运行包中')
+      } finally {
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+        engine34.free()
+        engine33.free()
+      }
+    },
+  )
 })

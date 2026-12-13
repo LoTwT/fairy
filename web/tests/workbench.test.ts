@@ -1315,3 +1315,113 @@ it('blocks policy extra fields, Enka UID in rotation IDs, corrupt dense panels, 
       .snapshot.workbench.selected_field_buff_ids,
   ).toEqual([])
 })
+
+it('prunes orphaned custom_skills on teammate removal and normalizes inactive boss/field across bundle switches', async () => {
+  const bundleV2 = makeTestBundle({ gameVersion: '3.4', contentSha: 'sha-bundle-34' })
+  bundleV2.catalog.boss_presets.push({
+    id: 31714,
+    name: '3.4 专属首领',
+    field_id: '690511',
+    encounters: [
+      {
+        enemy_preset_id: 'deadly-assault/34-only#boss',
+        stage_id: '69051101',
+        room: '1',
+        name: '3.4 专属首领',
+        level: 70,
+        hp: 1000000,
+        defense: 952.8,
+        stun_threshold: 4000,
+        weakness: ['ice'],
+        resistant: [],
+      },
+    ],
+  })
+  const bundleV1 = makeTestBundle({ gameVersion: '3.3', contentSha: 'sha-bundle-33' })
+  const bundleFieldless: ActiveBundleInfo = {
+    ...makeTestBundle({ gameVersion: '3.2', contentSha: 'sha-bundle-32' }),
+    fields: { presets: [] },
+  }
+
+  setupSnapshotMocks(bundleV2)
+  const store = useWorkbench()
+  await store.bootBundle()
+  await store.selectAgentForSlot('second', 1011)
+  store.comboMode.value = 'custom'
+  store.calcInput.value!.custom_skills = [
+    {
+      id: 30010910,
+      owner: 1091,
+      name: '星见雅·冰属性异常',
+      damage_type: 'anomaly',
+      element: 'frost',
+      tags: [],
+      training_group: null,
+      required_anomaly_element: null,
+      segments: [{ multiplier: 1 }],
+    },
+    {
+      id: 30010110,
+      owner: 1011,
+      name: '安比·乱流',
+      damage_type: 'turbulence',
+      element: 'electric',
+      tags: [],
+      training_group: null,
+      required_anomaly_element: null,
+      segments: [{ multiplier: 1 }],
+    },
+  ]
+  store.calcInput.value!.combo.hits = [
+    {
+      skill: 30010910,
+      repetitions: 1,
+      target_stunned: false,
+      attribution: { owner: 'first', anomaly_provider: 'first', anomaly_trigger: 'first' },
+      include_delayed_damage: true,
+      include_secondary_damage: true,
+    },
+    {
+      skill: 30010110,
+      repetitions: 1,
+      target_stunned: false,
+      attribution: { owner: 'second', anomaly_provider: 'first', anomaly_trigger: 'second' },
+      include_delayed_damage: true,
+      include_secondary_damage: true,
+    },
+  ]
+  await store.runEvaluateNow()
+
+  // Finding 10: remove teammate 2 -> orphaned custom_skill (owner 1011) removed, owner 1091 kept
+  await store.removeTeammate('second')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(store.calcInput.value!.custom_skills).toHaveLength(1)
+  expect((store.calcInput.value!.custom_skills[0] as { owner: number }).owner).toBe(1091)
+  expect(store.buildSanitizedSnapshotJson()).toBeTruthy()
+
+  // Finding 11a: select 3.4-only boss, then switch to 3.3 bundle -> selectedBossKey normalized to boss-70
+  store.enemyUiMode.value = 'boss'
+  store.selectedBossKey.value = 'deadly-assault/34-only#boss'
+  store.applyFieldAndEnemyToInput()
+  await vi.advanceTimersByTimeAsync(100)
+
+  vi.spyOn(engineClient, 'loadFromFile').mockResolvedValueOnce(bundleV1)
+  await store.loadBundleFromFile({ name: 'bundle-3.3.json.gz' } as File)
+  expect(store.bundleInfo.value?.summary.game_version).toBe('3.3')
+  expect(store.enemyUiMode.value).toBe('field')
+  expect(store.selectedBossKey.value).toBe('boss-70')
+  store.updateAgentLevel('first', 55)
+  await vi.advanceTimersByTimeAsync(100)
+  const exported33 = store.buildSanitizedSnapshotJson()!
+  expect(exported33).toBeTruthy()
+  expect(JSON.parse(exported33).input.team.first.training.level).toBe(55)
+
+  // Finding 11b: switch to a fieldless bundle -> stale inactive field IDs cleared so export succeeds
+  vi.spyOn(engineClient, 'loadFromFile').mockResolvedValueOnce(bundleFieldless)
+  await store.loadBundleFromFile({ name: 'bundle-3.2.json.gz' } as File)
+  expect(store.enemyUiMode.value).toBe('boss')
+  expect(store.selectedFieldId.value).toBe('')
+  expect(store.selectedStageId.value).toBe('')
+  expect(store.selectedFieldBuffIds.value).toEqual([])
+  expect(store.buildSanitizedSnapshotJson()).toBeTruthy()
+})

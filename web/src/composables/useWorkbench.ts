@@ -14,6 +14,7 @@ import {
 } from '../services/engineClient'
 import {
   createWorkbenchSnapshot,
+  isBossKeyValidForBundle,
   parseWorkbenchSnapshot,
   serializeWorkbenchSnapshot,
   type ParsedWorkbenchSnapshot,
@@ -368,7 +369,6 @@ export function useWorkbench() {
     if (comboMode.value === 'preset') return
     const { combo } = calcInput.value
     if (slot === 'first') {
-      calcInput.value.custom_skills = []
       combo.hits = combo.hits.filter((hit) => hit.attribution.owner !== slot)
       const first = defaultHit('first')
       if (first) combo.hits.unshift(first)
@@ -395,6 +395,23 @@ export function useWorkbench() {
           delete hit.context
         }
       }
+    }
+
+    // Prune orphaned custom_skills whose owner agent is no longer in the team,
+    // preserving valid custom_skills owned by remaining team members.
+    if (calcInput.value.custom_skills.length > 0) {
+      const occupiedAgentIds = new Set<number>([calcInput.value.team.first.agent])
+      if (calcInput.value.team.second) occupiedAgentIds.add(calcInput.value.team.second.agent)
+      if (calcInput.value.team.third) occupiedAgentIds.add(calcInput.value.team.third.agent)
+      const referencedSkillIds = new Set(combo.hits.map((hit) => hit.skill))
+      calcInput.value.custom_skills = calcInput.value.custom_skills.filter((skill) => {
+        if (!skill || typeof skill !== 'object') return false
+        const rec = skill as { id?: unknown; owner?: unknown }
+        if (typeof rec.owner !== 'number' || !occupiedAgentIds.has(rec.owner)) {
+          return false
+        }
+        return typeof rec.id !== 'number' || referencedSkillIds.has(rec.id)
+      })
     }
   }
 
@@ -835,6 +852,10 @@ export function useWorkbench() {
       info.fields.presets[0] ??
       null
 
+    if (!isBossKeyValidForBundle(selectedBossKey.value, info)) {
+      selectedBossKey.value = 'boss-70'
+    }
+
     if (preferredField) {
       enemyUiMode.value = 'field'
       selectedFieldId.value = preferredField.id
@@ -845,6 +866,9 @@ export function useWorkbench() {
     } else {
       enemyUiMode.value = 'boss'
       selectedBossKey.value = 'boss-70'
+      selectedFieldId.value = ''
+      selectedStageId.value = ''
+      selectedFieldBuffIds.value = []
     }
 
     const preferredAgentIds = [1091, 1381, 1371, 1431, 1241]
