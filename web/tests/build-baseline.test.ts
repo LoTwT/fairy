@@ -112,7 +112,10 @@ function makeTestBundle(overrides?: {
         { id: 14124, name: '防暴者Ⅵ型', specialty: 'attack', rarity: 5 },
       ],
       drive_discs: [{ id: 31000, name: '啄木鸟电音' }],
-      bangboos: [],
+      bangboos: [
+        { id: 54001, name: '阿全', rarity: 5 },
+        { id: 54002, name: '巴特勒', rarity: 5 },
+      ],
       boss_presets: [],
     },
     fields: {
@@ -357,14 +360,14 @@ describe('useBuildBaseline single-baseline A/B comparison', () => {
       expect(crDiff.relativePercent).toBeCloseTo((0.12 / 0.72) * 100, 4)
     }
 
-    // Re-lock A to current B -> delta becomes 0 and identical
+    // Re-lock A to current B -> delta becomes 0 and all listed comparison metrics match
     expect(baseline.lockCurrent()).toBe(true)
     const relocked = baseline.comparison.value
     expect(relocked.status).toBe('ready')
     if (relocked.status === 'ready') {
       expect(relocked.damage.absoluteDelta).toBe(0)
       expect(relocked.damage.relativePercent).toBe(0)
-      expect(relocked.isIdenticalResult).toBe(true)
+      expect(relocked.allComparedMetricsUnchanged).toBe(true)
     }
 
     // Clear baseline -> returns cleanly to idle
@@ -579,6 +582,71 @@ describe('useBuildBaseline single-baseline A/B comparison', () => {
       expect(baseline.comparison.value.keyPanelStats).toEqual([])
     }
   })
+
+  it('counts input combo.hits (excluding triggered trace hits) and reflects Bangboo changes in team diff notes', async () => {
+    const bundle = makeTestBundle()
+    const { store, evalSpy } = setupMockWorkbench(bundle, 1241)
+
+    // Trace returns 2 hits (1 input hit + 1 extra triggered-effect hit) while combo.hits has 1 entry
+    evalSpy.mockImplementation(async (input) => {
+      const stats =
+        input.team.first.build.mode === 'panel' && !Array.isArray(input.team.first.build.input.stats)
+          ? input.team.first.build.input.stats
+          : {}
+      const hit1 = makeHitWithPreCombatPanel(1241001, stats, 8000)
+      const triggeredHit: HitTrace = {
+        ...makeHitWithPreCombatPanel(1241999, stats, 2000),
+        source_effect: 'first/triggered.extra',
+      }
+      return {
+        enemy: input.enemy,
+        buffs: input.buffs,
+        trace: {
+          hits: [hit1, triggeredHit],
+          buff_groups: [],
+          needs_verify: [],
+          policy: {},
+          totals: { damage: 10000, displayed_damage: 10000, daze: 100, buildup: 50 },
+        },
+      }
+    })
+
+    await store.runEvaluateNow()
+    expect(store.calcInput.value!.combo.hits).toHaveLength(1)
+    expect(store.trace.value!.hits).toHaveLength(2)
+
+    const baseline = useBuildBaseline(store)
+    expect(baseline.lockCurrent()).toBe(true)
+    expect(baseline.baseline.value!.hitCount).toBe(1)
+
+    // Equip Bangboo (无邦布 -> 阿全)
+    store.updateBangboo(54001)
+    await vi.advanceTimersByTimeAsync(100)
+    let cmp = baseline.comparison.value
+    expect(cmp.status).toBe('ready')
+    if (cmp.status === 'ready') {
+      expect(cmp.contextNotes).toContain('配队已变更（A：朱鸢 · 无邦布 → B：朱鸢 · 阿全）')
+    }
+
+    // Re-lock with 阿全, then swap Bangboo (阿全 -> 巴特勒)
+    expect(baseline.lockCurrent()).toBe(true)
+    store.updateBangboo(54002)
+    await vi.advanceTimersByTimeAsync(100)
+    cmp = baseline.comparison.value
+    expect(cmp.status).toBe('ready')
+    if (cmp.status === 'ready') {
+      expect(cmp.contextNotes).toContain('配队已变更（A：朱鸢 · 阿全 → B：朱鸢 · 巴特勒）')
+    }
+
+    // Remove Bangboo (阿全 -> 无邦布)
+    store.updateBangboo(null)
+    await vi.advanceTimersByTimeAsync(100)
+    cmp = baseline.comparison.value
+    expect(cmp.status === 'ready')
+    if (cmp.status === 'ready') {
+      expect(cmp.contextNotes).toContain('配队已变更（A：朱鸢 · 阿全 → B：朱鸢 · 无邦布）')
+    }
+  })
 })
 
 const wasmPath = resolve(import.meta.dirname, '../src/wasm/fairy_wasm_bg.wasm')
@@ -663,6 +731,51 @@ describe.skipIf(!hasLocalBundle)('useBuildBaseline with real fairy-wasm and loca
       // Export snapshot (#341) stays clean and unaffected by in-memory baseline
       const exported = store.buildSanitizedSnapshotJson()!
       expect(exported).not.toContain('baseline')
+
+      // Klare (1611): triggered wounding hit in trace.hits must NOT inflate combo input hitCount
+      if (activeBundle.catalog.agents.some((a) => a.id === 1611)) {
+        await store.selectAgentForSlot('first', 1611)
+        expect(baseline.lockCurrent()).toBe(true)
+        const inputHits = store.calcInput.value!.combo.hits.length
+        const traceHits = store.trace.value!.hits.length
+        expect(traceHits).toBeGreaterThan(inputHits)
+        expect(baseline.baseline.value!.hitCount).toBe(inputHits)
+      }
+
+      // Zhu Yuan (1241): changing unlisted impact (100 -> 150) increases daze while listed metrics stay unchanged;
+      // swapping Bangboo reflects Bangboo name and 无邦布 in contextNotes.
+      if (activeBundle.catalog.agents.some((a) => a.id === 1241)) {
+        await store.selectAgentForSlot('first', 1241)
+        expect(baseline.lockCurrent()).toBe(true)
+        const dazeBefore = store.trace.value!.totals.daze
+        if (store.calcInput.value!.team.first.build.mode === 'panel') {
+          ;(store.calcInput.value!.team.first.build.input.stats as NamedStatSheet).pre_combat_impact = 150
+        }
+        await store.runEvaluateNow()
+        expect(store.trace.value!.totals.daze).toBeGreaterThan(dazeBefore)
+        const impactCmp = baseline.comparison.value
+        expect(impactCmp.status).toBe('ready')
+        if (impactCmp.status === 'ready') {
+          expect(impactCmp.damage.absoluteDelta).toBe(0)
+          expect(impactCmp.allComparedMetricsUnchanged).toBe(true)
+        }
+
+        const firstBangboo = activeBundle.catalog.bangboos[0]
+        if (firstBangboo) {
+          store.calcInput.value!.team.bangboo = {
+            bangboo: firstBangboo.id,
+            level: 60,
+            promotion: 5,
+            refinement: 1,
+          }
+          await store.runEvaluateNow()
+          const bangbooCmp = baseline.comparison.value
+          expect(bangbooCmp.status).toBe('ready')
+          if (bangbooCmp.status === 'ready') {
+            expect(bangbooCmp.contextNotes.some((n) => n.includes('无邦布') && n.includes(firstBangboo.name))).toBe(true)
+          }
+        }
+      }
     } finally {
       engine.free()
     }

@@ -155,7 +155,7 @@ export type BaselineComparisonState =
       readonly keyPanelAvailable: boolean
       readonly keyPanelStats: readonly KeyPanelStatDiff[]
       readonly contextNotes: readonly string[]
-      readonly isIdenticalResult: boolean
+      readonly allComparedMetricsUnchanged: boolean
     }
 
 const ZERO_EPSILON = 1e-9
@@ -381,9 +381,17 @@ function resolveWEngineLabel(build: AgentBuildInput, catalog: CatalogIndex | nul
   return `${name} · ${build.engine.refinement}精`
 }
 
+function resolveBangbooLabel(input: CalculationInput, catalog: CatalogIndex | null): string {
+  const bangboo = input.team.bangboo
+  if (!bangboo) return '无邦布'
+  const meta = catalog?.bangboos.find((item) => item.id === bangboo.bangboo)
+  return meta?.name ?? `邦布 #${bangboo.bangboo}`
+}
+
 function resolveTeamSummary(
   input: CalculationInput,
   findAgentMeta: (agentId: number) => CatalogAgent | null,
+  catalog: CatalogIndex | null,
 ): string {
   const names: string[] = [
     findAgentMeta(input.team.first.agent)?.name ?? `#${input.team.first.agent}`,
@@ -394,7 +402,7 @@ function resolveTeamSummary(
   if (input.team.third) {
     names.push(findAgentMeta(input.team.third.agent)?.name ?? `#${input.team.third.agent}`)
   }
-  return names.join(' / ')
+  return `${names.join(' / ')} · ${resolveBangbooLabel(input, catalog)}`
 }
 
 function resolveRotationLabel(store: ReadonlyWorkbenchForBaseline): string {
@@ -431,7 +439,7 @@ function captureSnapshot(
     leadSpecialty: leadMeta?.specialty ?? null,
     buildMode: lead.build.mode,
     wEngineLabel: resolveWEngineLabel(lead, store.catalog.value),
-    teamSummary: resolveTeamSummary(calcInput, store.findAgentMeta),
+    teamSummary: resolveTeamSummary(calcInput, store.findAgentMeta, store.catalog.value),
     teamSignature: canonicalJson({
       first: calcInput.team.first.agent,
       second: calcInput.team.second?.agent ?? null,
@@ -441,9 +449,7 @@ function captureSnapshot(
     buffSignature: canonicalJson(calcInput.buffs),
     comboMode: store.comboMode.value,
     rotationLabel: resolveRotationLabel(store),
-    hitCount: Array.isArray(trace.hits) && trace.hits.length > 0
-      ? trace.hits.length
-      : calcInput.combo.hits.length,
+    hitCount: calcInput.combo.hits.length,
     comboSignature: canonicalJson({
       hits: calcInput.combo.hits,
       custom_skills: calcInput.custom_skills,
@@ -682,12 +688,10 @@ export function useBuildBaseline(store: ReadonlyWorkbenchForBaseline) {
       )
     }
 
-    const isIdenticalResult =
+    const allComparedMetricsUnchanged =
       Math.abs(damage.absoluteDelta) < ZERO_EPSILON &&
       (!keyPanelAvailable ||
-        keyPanelStats.every((item) => Math.abs(item.absoluteDelta) < ZERO_EPSILON)) &&
-      contextNotes.length === 0 &&
-      locked.wEngineLabel === current.wEngineLabel
+        keyPanelStats.every((item) => Math.abs(item.absoluteDelta) < ZERO_EPSILON))
 
     return {
       status: 'ready',
@@ -698,7 +702,7 @@ export function useBuildBaseline(store: ReadonlyWorkbenchForBaseline) {
       keyPanelAvailable,
       keyPanelStats,
       contextNotes,
-      isIdenticalResult,
+      allComparedMetricsUnchanged,
     }
   })
 

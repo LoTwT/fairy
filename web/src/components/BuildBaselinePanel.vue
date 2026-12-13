@@ -117,10 +117,11 @@ function formatSignedStatDelta(row: KeyPanelStatDiff): string {
               当前排轴口径 · 非全队模拟
             </span>
             <span
-              v-if="comparison.status === 'ready' && comparison.isIdenticalResult"
+              v-if="comparison.status === 'ready' && comparison.allComparedMetricsUnchanged"
               class="rounded-[4px] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-muted)]"
+              data-testid="baseline-metrics-unchanged"
             >
-              当前 B 与基准 A 一致
+              所列对比指标一致
             </span>
           </div>
           <p class="mt-1 text-xs text-[var(--text-muted)]" data-testid="baseline-summary">
