@@ -27,6 +27,7 @@ import {
   loadSanitizedInventory,
   loadThemePreference,
   mergeInventory,
+  resolveSameAccountEnkaPrefixMigration,
   saveAutosavedWorkbenchSnapshot,
   saveSanitizedAgents,
   saveSanitizedInventory,
@@ -378,21 +379,11 @@ export function useWorkbench() {
     trackedEquippedDiscIds.set(key, entry)
   }
 
-  function clearTrackedEquippedDiscIdsForSlot(slot: AgentSlot) {
-    const prefix = `${slot}:`
-    for (const key of Array.from(trackedEquippedDiscIds.keys())) {
-      if (key.startsWith(prefix)) {
-        trackedEquippedDiscIds.delete(key)
-      }
-    }
-  }
-
   function setTrackedEquippedDiscIdsForLoadout(
     slot: AgentSlot,
     agentId: number,
     discIds: readonly string[],
   ) {
-    clearTrackedEquippedDiscIdsForSlot(slot)
     trackedEquippedDiscIds.set(draftKey(slot, agentId), [
       discIds[0] ?? null,
       discIds[1] ?? null,
@@ -449,28 +440,79 @@ export function useWorkbench() {
     })
   }
 
+  function parseDraftKey(key: string): { slot: AgentSlot; agentId: number } | null {
+    const sep = key.indexOf(':')
+    if (sep <= 0) return null
+    const slot = key.slice(0, sep)
+    if (slot !== 'first' && slot !== 'second' && slot !== 'third') return null
+    const agentId = Number(key.slice(sep + 1))
+    if (!Number.isInteger(agentId) || agentId <= 0) return null
+    return { slot, agentId }
+  }
+
   function collectActiveTeamEquippedRefs(): ActiveTeamDiscRef[] {
     if (!calcInput.value) return []
     const refs: ActiveTeamDiscRef[] = []
+    const claimedIds = new Set<string>()
+    const coveredDraftKeys = new Set<string>()
     const slots: AgentSlot[] = ['first', 'second', 'third']
-    for (const slot of slots) {
-      const build = getSlotBuild(slot)
-      if (!build || build.build.mode !== 'disc') continue
+
+    const collectDiscs = (
+      slot: AgentSlot,
+      agentId: number,
+      discs: DiscBuildInput['discs'],
+      isActiveSlotDisc: boolean,
+    ) => {
       for (let discIndex = 0; discIndex < 6; discIndex += 1) {
-        const piece = build.build.input.discs[discIndex] ?? null
+        const piece = discs[discIndex] ?? null
         if (!piece) continue
-        const matched = getEquippedInventoryDisc(slot, discIndex)
-        const discId = matched?.id ?? getTrackedEquippedDiscId(slot, build.agent, discIndex)
+        const trackedId = getTrackedEquippedDiscId(slot, agentId, discIndex)
+        const matched = isActiveSlotDisc
+          ? getEquippedInventoryDisc(slot, discIndex)
+          : findMatchedInventoryDisc({
+              inventory: inventoryDiscs.value,
+              agentId,
+              discSlot: discIndex + 1,
+              currentPiece: piece,
+              trackedDiscId: trackedId,
+              duplicateIds: duplicateInventoryDiscIds.value,
+              excludeIds: claimedIds,
+            })
+        const discId =
+          matched && !claimedIds.has(matched.id)
+            ? matched.id
+            : trackedId && !claimedIds.has(trackedId)
+              ? trackedId
+              : null
         if (!discId) continue
+        claimedIds.add(discId)
         refs.push({
           slot,
-          agentId: build.agent,
+          agentId,
           discIndex,
           discId,
           piece,
         })
       }
     }
+
+    // 1. Active team slots currently in disc mode take priority.
+    for (const slot of slots) {
+      const build = getSlotBuild(slot)
+      if (!build || build.build.mode !== 'disc') continue
+      coveredDraftKeys.add(draftKey(slot, build.agent))
+      collectDiscs(slot, build.agent, build.build.input.discs, true)
+    }
+
+    // 2. Recoverable disc drafts (e.g. a slot temporarily switched to panel mode) must also
+    //    keep their inventory ownership reconciled across backpack imports.
+    for (const [key, entry] of slotBuildDrafts.entries()) {
+      if (coveredDraftKeys.has(key) || !entry.disc) continue
+      const parsed = parseDraftKey(key)
+      if (!parsed) continue
+      collectDiscs(parsed.slot, parsed.agentId, entry.disc.discs, false)
+    }
+
     return refs
   }
 
@@ -1250,7 +1292,9 @@ export function useWorkbench() {
     const existing = getSlotBuild(slot)
     if (existing) saveDraftForSlot(slot, existing)
     const changedAgent = existing?.agent !== build.agent
-    clearTrackedEquippedDiscIdsForSlot(slot)
+    if (build.build.mode === 'disc') {
+      trackedEquippedDiscIds.delete(draftKey(slot, build.agent))
+    }
     setSlotBuild(slot, build)
     samplePanelSlots[slot] = sample
     if (!sample) saveDraftForSlot(slot, build)
@@ -1313,7 +1357,6 @@ export function useWorkbench() {
       saveDraftForSlot(slot, existing)
     }
     calcInput.value.team[slot] = null
-    clearTrackedEquippedDiscIdsForSlot(slot)
     samplePanelSlots[slot] = false
     cleanupSlotOverridesAndHits(slot, true)
     if (activeSlot.value === slot) activeSlot.value = 'first'
@@ -1962,6 +2005,7 @@ export function useWorkbench() {
     if (result.inventory.length > 0) {
       invalidateOptimization()
       const activeTeamRefs = collectActiveTeamEquippedRefs()
+      const idMigration = resolveSameAccountEnkaPrefixMigration(result.inventory, payload)
       const mergedInventory =
         mergeMode === 'replace-inventory'
           ? result.inventory
@@ -1969,6 +2013,7 @@ export function useWorkbench() {
       const reconciled = reconcileInventoryWithActiveTeam({
         nextInventory: mergedInventory,
         activeTeamRefs,
+        idMigration,
       })
       trackedEquippedDiscIds.clear()
       for (const ref of reconciled.survivingTrackedRefs) {

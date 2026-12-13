@@ -10,7 +10,7 @@ import {
 } from '../src/services/buildSnapshot'
 import { engineClient, FairyEngineClient, StaleRequestError, type ActiveBundleInfo } from '../src/services/engineClient'
 import * as bundleCache from '../src/services/bundleCache'
-import { AUTOSAVE_SNAPSHOT_KEY } from '../src/services/localStorageState'
+import { AUTOSAVE_SNAPSHOT_KEY, sanitizeLegacyEnkaDiscId } from '../src/services/localStorageState'
 import type { CalculationInput, DiscPiece, InventoryDisc, OptimizeReport } from '../src/types/fairy'
 
 function createMemoryStorage(): Storage {
@@ -2294,4 +2294,236 @@ it('rejects non-integer rank values and handles corrupted disc entries safely wi
   expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBefore)
   expect(store.inputRevision.value).toBe(revBefore)
   expect(evalSpy.mock.calls.length).toBe(evalsBefore)
+})
+
+it('reconciles ownership across reordered substats and panel-mode recoverable disc drafts without allowing cross-agent duplicates', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: {
+      mode: 'disc',
+      input: { discs: teammateDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof teammateDiscs },
+    },
+  }
+
+  const origLeadSlot4: InventoryDisc = {
+    id: 'reconcile-orig-4',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: leadDiscs[3],
+  }
+  const discX: InventoryDisc = {
+    id: 'reconcile-disc-x',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [
+        { stat: 'pre_combat_crit_rate', value: 0.048 },
+        { stat: 'pre_combat_attack_percent', value: 0.06 },
+      ],
+    },
+  }
+  store.inventoryDiscs.value = [origLeadSlot4, discX]
+  await store.runEvaluateNow()
+
+  // Agent A equips disc X
+  expect(await store.replaceSlotDisc('first', 3, discX.id)).toEqual({ ok: true })
+  expect(store.inventoryDiscs.value.find((d) => d.id === discX.id)?.equipped_by).toBe(1091)
+
+  // Trigger 1: merge-import same disc ID with reordered sub_stats and equipped_by: null
+  const reorderedDiscX: InventoryDisc = {
+    ...discX,
+    equipped_by: null,
+    piece: {
+      ...discX.piece,
+      sub_stats: [
+        { stat: 'pre_combat_attack_percent', value: 0.06 },
+        { stat: 'pre_combat_crit_rate', value: 0.048 },
+      ],
+    },
+  }
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [origLeadSlot4, reorderedDiscX],
+    warnings: [],
+  })
+  await store.runImportJson('[]', 'drive-discs', 'merge')
+
+  expect(store.inventoryDiscs.value.find((d) => d.id === discX.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(store.inventoryDiscs.value.find((d) => d.id === origLeadSlot4.id)?.equipped_by).toBeNull()
+  expect(store.getDiscSlotCandidates('second', 3).find((c) => c.disc.id === discX.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」装备',
+  })
+  expect((await store.replaceSlotDisc('second', 3, discX.id)).ok).toBe(false)
+
+  // Trigger 2: Agent A switches to panel mode, re-imports original backpack (equipped_by: null),
+  // then switches back to disc mode restoring the draft -> Agent B still cannot equip X
+  store.updateSlotBuildMode('first', 'panel')
+  expect(store.calcInput.value!.team.first.build.mode).toBe('panel')
+
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [origLeadSlot4, reorderedDiscX],
+    warnings: [],
+  })
+  await store.runImportJson('[]', 'drive-discs', 'merge')
+
+  // Even while A is in panel mode with a recoverable disc draft, ownership stays reconciled
+  expect(store.inventoryDiscs.value.find((d) => d.id === discX.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(store.getDiscSlotCandidates('second', 3).find((c) => c.disc.id === discX.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「星见雅」装备',
+  })
+
+  // Restore A's disc draft and confirm A sees X as current while B is still rejected with zero side effects
+  store.updateSlotBuildMode('first', 'disc')
+  expect(store.getDiscSlotCandidates('first', 3).find((c) => c.disc.id === discX.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+    unavailableReason: '当前已装备',
+  })
+  const calcBeforeReject = JSON.stringify(store.calcInput.value)
+  const invBeforeReject = JSON.stringify(store.inventoryDiscs.value)
+  const evalsBeforeReject = evalSpy.mock.calls.length
+  const dupResult = await store.replaceSlotDisc('second', 3, discX.id)
+  expect(dupResult.ok).toBe(false)
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBeforeReject)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBeforeReject)
+  expect(evalSpy.mock.calls.length).toBe(evalsBeforeReject)
+})
+
+it('preserves cross-account Enka isolation on inventory replace while supporting explicit same-account legacy prefix migration', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const sharedStatsPiece: DiscPiece = {
+    set: 31000,
+    level: 15,
+    rank: 4,
+    main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+    sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+  }
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+
+  // Trigger 3: Account A has disc enka:acct-aaaaaaaaaaaa:42 equipped on 1091
+  const accountADisc42: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:42',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: sharedStatsPiece,
+  }
+  store.inventoryDiscs.value = [accountADisc42]
+  await store.runEvaluateNow()
+  expect(await store.replaceSlotDisc('first', 3, accountADisc42.id)).toEqual({ ok: true })
+  expect(store.inventoryDiscs.value[0].equipped_by).toBe(1091)
+
+  // Replace inventory with a DIFFERENT account (acct-bbbbbbbbbbbb) that has identical suffix :42
+  // and stats plus its own equipped disc Y for 1091
+  const accountBDisc42: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:42',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: sharedStatsPiece,
+  }
+  const accountBDiscY: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:99',
+    slot: 4,
+    equipped_by: 1091,
+    locked: true,
+    piece: leadDiscs[3],
+  }
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [accountBDisc42, accountBDiscY],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'replace-inventory',
+  )
+
+  // Cross-account suffix match must NOT occur: Account B's free disc stays null and Y keeps 1091
+  expect(store.inventoryDiscs.value.find((d) => d.id === accountBDisc42.id)).toMatchObject({
+    equipped_by: null,
+    locked: false,
+  })
+  expect(store.inventoryDiscs.value.find((d) => d.id === accountBDiscY.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+
+  // Valid same-account legacy Enka prefix migration (proven by UID in showcase payload)
+  const legacyId = sanitizeLegacyEnkaDiscId('enka:1009876543:77')
+  const canonicalId = 'enka:acct-111122223333:77'
+  const legacyDisc: InventoryDisc = {
+    id: legacyId,
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: sharedStatsPiece,
+  }
+  store.inventoryDiscs.value = [legacyDisc]
+  expect(await store.replaceSlotDisc('first', 3, legacyId)).toEqual({ ok: true })
+  expect(store.inventoryDiscs.value[0].equipped_by).toBe(1091)
+
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [
+      {
+        id: canonicalId,
+        slot: 4,
+        equipped_by: null,
+        locked: true,
+        piece: sharedStatsPiece,
+      },
+    ],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: '1009876543', PlayerInfo: {} }),
+    'enka',
+    'merge',
+  )
+
+  // Proven same-account migration reconciles ownership onto the canonical ID
+  expect(store.inventoryDiscs.value).toHaveLength(1)
+  expect(store.inventoryDiscs.value[0]).toMatchObject({
+    id: canonicalId,
+    equipped_by: 1091,
+    locked: true,
+  })
 })

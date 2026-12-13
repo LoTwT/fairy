@@ -69,7 +69,11 @@ const FLAT_DISC_STATS: ReadonlySet<StatKey> = new Set<StatKey>([
 ])
 
 const STAT_VALUE_EPSILON = 1e-9
-const HASHED_ENKA_DISC_ID_RE = /^enka:acct-[0-9a-f]{12}:(.+)$/
+
+export interface DiscIdPrefixMigration {
+  fromPrefix: string
+  toPrefix: string
+}
 
 export type DiscCandidateStatus =
   | 'available'
@@ -142,6 +146,20 @@ export function cloneSanitizedDiscPiece(piece: DiscPiece): DiscPiece {
   }
 }
 
+function sortStatsForComparison(
+  stats: readonly unknown[],
+): Array<{ stat: string; value: number }> | null {
+  const out: Array<{ stat: string; value: number }> = []
+  for (const entry of stats) {
+    if (!isPlainObject(entry)) return null
+    if (typeof entry.stat !== 'string') return null
+    if (typeof entry.value !== 'number' || !Number.isFinite(entry.value)) return null
+    out.push({ stat: entry.stat, value: entry.value })
+  }
+  out.sort((l, r) => (l.stat < r.stat ? -1 : l.stat > r.stat ? 1 : l.value - r.value))
+  return out
+}
+
 export function areDiscPiecesEqual(
   a: DiscPiece | null | undefined,
   b: DiscPiece | null | undefined,
@@ -161,8 +179,14 @@ export function areDiscPiecesEqual(
   if (!areDiscStatsEqual(a.main_stat, b.main_stat)) return false
   if (!Array.isArray(a.sub_stats) || !Array.isArray(b.sub_stats)) return false
   if (a.sub_stats.length !== b.sub_stats.length) return false
-  for (let i = 0; i < a.sub_stats.length; i += 1) {
-    if (!areDiscStatsEqual(a.sub_stats[i], b.sub_stats[i])) {
+  const sortedA = sortStatsForComparison(a.sub_stats)
+  const sortedB = sortStatsForComparison(b.sub_stats)
+  if (!sortedA || !sortedB) return false
+  for (let i = 0; i < sortedA.length; i += 1) {
+    if (
+      sortedA[i].stat !== sortedB[i].stat ||
+      Math.abs(sortedA[i].value - sortedB[i].value) > STAT_VALUE_EPSILON
+    ) {
       return false
     }
   }
@@ -381,11 +405,12 @@ export function collectOtherTeamSlotOccupants(params: {
 export function reconcileInventoryWithActiveTeam(params: {
   nextInventory: readonly InventoryDisc[]
   activeTeamRefs: readonly ActiveTeamDiscRef[]
+  idMigration?: DiscIdPrefixMigration | null
 }): {
   inventory: InventoryDisc[]
   survivingTrackedRefs: ActiveTeamDiscRef[]
 } {
-  const { nextInventory, activeTeamRefs } = params
+  const { nextInventory, activeTeamRefs, idMigration } = params
   if (activeTeamRefs.length === 0) {
     return { inventory: [...nextInventory], survivingTrackedRefs: [] }
   }
@@ -397,36 +422,21 @@ export function reconcileInventoryWithActiveTeam(params: {
 
   for (const ref of activeTeamRefs) {
     const discSlot = ref.discIndex + 1
-    let matched = nextInventory.find(
+    // Only map a legacy disc ID when explicit same-account migration evidence is supplied.
+    const expectedDiscId =
+      idMigration && ref.discId.startsWith(idMigration.fromPrefix)
+        ? idMigration.toPrefix + ref.discId.slice(idMigration.fromPrefix.length)
+        : ref.discId
+
+    const matched = nextInventory.find(
       (item) =>
         isPlainObject(item) &&
         typeof item.id === 'string' &&
         !duplicateIds.has(item.id) &&
-        item.id === ref.discId &&
+        item.id === expectedDiscId &&
         item.slot === discSlot &&
         areDiscPiecesEqual(item.piece, ref.piece),
     )
-
-    // Handle legacy hashed Enka disc ID migration when mergeInventory rewrites the account prefix.
-    if (!matched) {
-      const legacyMatch = HASHED_ENKA_DISC_ID_RE.exec(ref.discId)
-      if (legacyMatch) {
-        const suffix = `:${legacyMatch[1]}`
-        const suffixMatches = nextInventory.filter(
-          (item) =>
-            isPlainObject(item) &&
-            typeof item.id === 'string' &&
-            !duplicateIds.has(item.id) &&
-            HASHED_ENKA_DISC_ID_RE.test(item.id) &&
-            item.id.endsWith(suffix) &&
-            item.slot === discSlot &&
-            areDiscPiecesEqual(item.piece, ref.piece),
-        )
-        if (suffixMatches.length === 1) {
-          matched = suffixMatches[0]
-        }
-      }
-    }
 
     if (!matched) continue
     if (matched.equipped_by !== null && matched.equipped_by !== ref.agentId) {

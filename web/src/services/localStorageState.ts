@@ -56,21 +56,40 @@ export function sanitizeLegacyInventory(discs: InventoryDisc[]): {
   return { cleaned, migrated }
 }
 
+export interface EnkaPrefixMigration {
+  fromPrefix: string
+  toPrefix: string
+}
+
 // A legacy account hash cannot be reversed. On the next showcase import, the
 // original UID and the canonical Rust prefix are both available in memory.
+export function resolveSameAccountEnkaPrefixMigration(
+  added: readonly InventoryDisc[],
+  payload: string,
+): EnkaPrefixMigration | null {
+  const canonical = /^enka:acct-[0-9a-f]{12}:/.exec(added[0]?.id ?? '')?.[0]
+  if (!canonical) return null
+  try {
+    const showcase = JSON.parse(payload) as { PlayerInfo?: unknown; uid?: unknown } | null
+    const uid = showcase?.PlayerInfo ? String(showcase.uid ?? '').trim() : ''
+    if (!/^\d+$/.test(uid)) return null
+    const legacy = `enka:acct-${deterministicShortHash(uid)}:`
+    return legacy === canonical ? null : { fromPrefix: legacy, toPrefix: canonical }
+  } catch {
+    return null
+  }
+}
+
 export function mergeInventory(
   existing: InventoryDisc[],
   added: InventoryDisc[],
   payload: string,
 ): InventoryDisc[] {
-  const canonical = /^enka:acct-[0-9a-f]{12}:/.exec(added[0]?.id ?? '')?.[0]
-  const showcase = canonical ? JSON.parse(payload) : null
-  const uid = showcase?.PlayerInfo ? String(showcase.uid ?? '').trim() : ''
-  const legacy = /^\d+$/.test(uid) ? `enka:acct-${deterministicShortHash(uid)}:` : null
+  const migration = resolveSameAccountEnkaPrefixMigration(added, payload)
   const byId = new Map<string, InventoryDisc>()
   for (const disc of existing) {
-    if (canonical && legacy && disc.id.startsWith(legacy)) {
-      const id = canonical + disc.id.slice(legacy.length)
+    if (migration && disc.id.startsWith(migration.fromPrefix)) {
+      const id = migration.toPrefix + disc.id.slice(migration.fromPrefix.length)
       if (!byId.has(id)) byId.set(id, { ...disc, id })
     } else {
       byId.set(disc.id, disc)
