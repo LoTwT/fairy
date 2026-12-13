@@ -33,6 +33,16 @@ import {
   saveThemePreference,
   type ThemeMode,
 } from '../services/localStorageState'
+import {
+  cloneSanitizedDiscPiece,
+  collectOtherTeamSlotDiscIds,
+  evaluateDiscReplacementCandidate,
+  findDuplicateInventoryDiscIds,
+  findMatchedInventoryDisc,
+  listDiscSlotCandidates,
+  type DiscReplacementCandidate,
+  type DiscReplacementResult,
+} from '../services/discReplacement'
 import type {
   AgentBuildInput,
   AgentPresetCatalog,
@@ -194,6 +204,11 @@ export function useWorkbench() {
 
   // Per-(slot, agentId) mode drafts so switching panel <-> disc never loses applied discs or edits
   const slotBuildDrafts = new Map<string, { panel?: PanelInput; disc?: DiscBuildInput }>()
+  // Per-(slot, agentId) tracked inventory disc IDs so identically-statted discs remain distinct
+  const trackedEquippedDiscIds = new Map<
+    string,
+    [string | null, string | null, string | null, string | null, string | null, string | null]
+  >()
   const samplePanelSlots = reactive<Record<AgentSlot, boolean>>({
     first: false,
     second: false,
@@ -339,6 +354,224 @@ export function useWorkbench() {
 
   function draftKey(slot: AgentSlot, agentId: number): string {
     return `${slot}:${agentId}`
+  }
+
+  function getTrackedEquippedDiscId(
+    slot: AgentSlot,
+    agentId: number,
+    discIndex: number,
+  ): string | null {
+    return trackedEquippedDiscIds.get(draftKey(slot, agentId))?.[discIndex] ?? null
+  }
+
+  function setTrackedEquippedDiscId(
+    slot: AgentSlot,
+    agentId: number,
+    discIndex: number,
+    discId: string | null,
+  ) {
+    const key = draftKey(slot, agentId)
+    const entry = trackedEquippedDiscIds.get(key) ?? [null, null, null, null, null, null]
+    entry[discIndex] = discId
+    trackedEquippedDiscIds.set(key, entry)
+  }
+
+  function clearTrackedEquippedDiscIdsForSlot(slot: AgentSlot) {
+    const prefix = `${slot}:`
+    for (const key of Array.from(trackedEquippedDiscIds.keys())) {
+      if (key.startsWith(prefix)) {
+        trackedEquippedDiscIds.delete(key)
+      }
+    }
+  }
+
+  function setTrackedEquippedDiscIdsForLoadout(
+    slot: AgentSlot,
+    agentId: number,
+    discIds: readonly string[],
+  ) {
+    clearTrackedEquippedDiscIdsForSlot(slot)
+    trackedEquippedDiscIds.set(draftKey(slot, agentId), [
+      discIds[0] ?? null,
+      discIds[1] ?? null,
+      discIds[2] ?? null,
+      discIds[3] ?? null,
+      discIds[4] ?? null,
+      discIds[5] ?? null,
+    ])
+  }
+
+  const knownDriveDiscSetIds = computed<ReadonlySet<number> | null>(() => {
+    const discs = catalog.value?.drive_discs
+    if (!discs) return null
+    return new Set(discs.map((d) => d.id))
+  })
+
+  const duplicateInventoryDiscIds = computed<ReadonlySet<string>>(() =>
+    findDuplicateInventoryDiscIds(inventoryDiscs.value),
+  )
+
+  function hasOtherTeamSlotWithAgent(slot: AgentSlot, agentId: number): boolean {
+    if (!calcInput.value) return false
+    const slots: AgentSlot[] = ['first', 'second', 'third']
+    return slots.some((otherSlot) => {
+      if (otherSlot === slot) return false
+      return getSlotBuild(otherSlot)?.agent === agentId
+    })
+  }
+
+  function getEquippedInventoryDisc(slot: AgentSlot, discIndex: number): InventoryDisc | null {
+    if (!calcInput.value || !Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
+      return null
+    }
+    const build = getSlotBuild(slot)
+    if (!build || build.build.mode !== 'disc') return null
+    const currentPiece = build.build.input.discs[discIndex] ?? null
+    if (!currentPiece) return null
+    const otherTeamSlotIds = collectOtherTeamSlotDiscIds({
+      team: calcInput.value.team,
+      targetSlot: slot,
+      targetAgentId: build.agent,
+      discIndex,
+      inventory: inventoryDiscs.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getTrackedDiscId: getTrackedEquippedDiscId,
+    })
+    return findMatchedInventoryDisc({
+      inventory: inventoryDiscs.value,
+      agentId: build.agent,
+      discSlot: discIndex + 1,
+      currentPiece,
+      trackedDiscId: getTrackedEquippedDiscId(slot, build.agent, discIndex),
+      duplicateIds: duplicateInventoryDiscIds.value,
+      excludeIds: otherTeamSlotIds,
+    })
+  }
+
+  function getDiscSlotCandidates(slot: AgentSlot, discIndex: number): DiscReplacementCandidate[] {
+    if (!calcInput.value || !Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
+      return []
+    }
+    const build = getSlotBuild(slot)
+    if (!build || build.build.mode !== 'disc') return []
+    const otherTeamSlotDiscIds = collectOtherTeamSlotDiscIds({
+      team: calcInput.value.team,
+      targetSlot: slot,
+      targetAgentId: build.agent,
+      discIndex,
+      inventory: inventoryDiscs.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getTrackedDiscId: getTrackedEquippedDiscId,
+    })
+    const currentEquipped = getEquippedInventoryDisc(slot, discIndex)
+    return listDiscSlotCandidates({
+      inventory: inventoryDiscs.value,
+      expectedSlot: discIndex + 1,
+      targetAgentId: build.agent,
+      currentEquippedDiscId: currentEquipped?.id ?? null,
+      otherTeamSlotDiscIds,
+      knownSetIds: knownDriveDiscSetIds.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      resolveAgentName: (agentId) => findAgentMeta(agentId)?.name ?? null,
+    })
+  }
+
+  async function replaceSlotDisc(
+    slot: AgentSlot,
+    discIndex: number,
+    candidateDiscId: string,
+  ): Promise<DiscReplacementResult> {
+    if (!calcInput.value || bundleStatus.value !== 'ready') {
+      return { ok: false, reason: '离线运行包尚未就绪，无法更换驱动盘。' }
+    }
+    if (!Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
+      return { ok: false, reason: '驱动盘槽位索引无效（须为 1–6 号位）。' }
+    }
+    const build = getSlotBuild(slot)
+    if (!build) {
+      return { ok: false, reason: '目标队伍槽位为空，无法更换驱动盘。' }
+    }
+    if (build.build.mode !== 'disc') {
+      return { ok: false, reason: '仅在「装备 / 导入」模式下支持单件驱动盘替换。' }
+    }
+
+    const matchingCandidates = inventoryDiscs.value.filter((item) => item.id === candidateDiscId)
+    if (matchingCandidates.length === 0) {
+      return { ok: false, reason: '本地背包中未找到该候选驱动盘。' }
+    }
+    if (matchingCandidates.length > 1) {
+      return { ok: false, reason: '背包中存在重复驱动盘 ID，无法安全替换。' }
+    }
+    const candidate = matchingCandidates[0]
+    const discSlot = discIndex + 1
+    const agentId = build.agent
+
+    const otherTeamSlotDiscIds = collectOtherTeamSlotDiscIds({
+      team: calcInput.value.team,
+      targetSlot: slot,
+      targetAgentId: agentId,
+      discIndex,
+      inventory: inventoryDiscs.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getTrackedDiscId: getTrackedEquippedDiscId,
+    })
+    const previousEquipped = getEquippedInventoryDisc(slot, discIndex)
+
+    const evaluation = evaluateDiscReplacementCandidate({
+      disc: candidate,
+      expectedSlot: discSlot,
+      targetAgentId: agentId,
+      currentEquippedDiscId: previousEquipped?.id ?? null,
+      otherTeamSlotDiscIds,
+      knownSetIds: knownDriveDiscSetIds.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      resolveAgentName: (id) => findAgentMeta(id)?.name ?? null,
+    })
+    if (!evaluation.available) {
+      return { ok: false, reason: evaluation.unavailableReason ?? '该驱动盘当前不可替换。' }
+    }
+
+    // Mutate only the selected disc slot; preserve the other 5 slots and all unrelated agents.
+    const nextDiscs = [...build.build.input.discs] as DiscBuildInput['discs']
+    nextDiscs[discIndex] = cloneSanitizedDiscPiece(candidate.piece)
+    build.build.input.discs = nextDiscs
+    samplePanelSlots[slot] = false
+    saveDraftForSlot(slot, build)
+    setTrackedEquippedDiscId(slot, agentId, discIndex, candidate.id)
+
+    // Sync ownership in local inventory while preserving `locked` metadata and unrelated agents.
+    const otherSlotsHoldingAgent = hasOtherTeamSlotWithAgent(slot, agentId)
+    const previousId = previousEquipped?.id ?? null
+    inventoryDiscs.value = inventoryDiscs.value.map((item) => {
+      if (item.id === candidate.id) {
+        return { ...item, equipped_by: agentId }
+      }
+      if (previousId !== null && item.id === previousId) {
+        return { ...item, equipped_by: null }
+      }
+      if (!otherSlotsHoldingAgent && item.slot === discSlot && item.equipped_by === agentId) {
+        return { ...item, equipped_by: null }
+      }
+      return item
+    })
+    saveSanitizedInventory(inventoryDiscs.value)
+
+    // Invalidate existing or in-flight optimizer results and trigger fresh evaluation.
+    invalidateOptimization()
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    const replaceRev = bumpRevision()
+    await runEvaluateNow()
+    if (replaceRev === inputRevision.value && hasCurrentResult.value) {
+      const slotLabel = slot === 'first' ? '1 号位' : slot === 'second' ? '2 号位' : '3 号位'
+      const agentName = findAgentMeta(agentId)?.name
+      showNotice(
+        `已更换 ${slotLabel}${agentName ? `（${agentName}）` : ''} ${discSlot} 号位驱动盘并同步背包归属`,
+      )
+    }
+    return { ok: true }
   }
 
   function saveDraftForSlot(slot: AgentSlot, build: AgentBuildInput) {
@@ -726,6 +959,7 @@ export function useWorkbench() {
     samplePanelSlots.third = Boolean(wb.sample_panel_slots?.third)
 
     slotBuildDrafts.clear()
+    trackedEquippedDiscIds.clear()
     saveDraftForSlot('first', committedInput.team.first)
     if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
     if (committedInput.team.third) saveDraftForSlot('third', committedInput.team.third)
@@ -788,6 +1022,7 @@ export function useWorkbench() {
     invalidateOptimization()
     for (const key of Object.keys(agentPresetMap)) delete agentPresetMap[Number(key)]
     slotBuildDrafts.clear()
+    trackedEquippedDiscIds.clear()
     const myBundleEpoch = ++bundleEpoch
     bundleInfo.value = info
     bundleStatus.value = 'loading'
@@ -988,6 +1223,7 @@ export function useWorkbench() {
     const existing = getSlotBuild(slot)
     if (existing) saveDraftForSlot(slot, existing)
     const changedAgent = existing?.agent !== build.agent
+    clearTrackedEquippedDiscIdsForSlot(slot)
     setSlotBuild(slot, build)
     samplePanelSlots[slot] = sample
     if (!sample) saveDraftForSlot(slot, build)
@@ -1050,6 +1286,7 @@ export function useWorkbench() {
       saveDraftForSlot(slot, existing)
     }
     calcInput.value.team[slot] = null
+    clearTrackedEquippedDiscIdsForSlot(slot)
     samplePanelSlots[slot] = false
     cleanupSlotOverridesAndHits(slot, true)
     if (activeSlot.value === slot) activeSlot.value = 'first'
@@ -1650,6 +1887,7 @@ export function useWorkbench() {
     // Sync equipped_by on local inventory so teammate exclusion stays accurate
     const chosenIds = new Set(discIds)
     const agentId = build.agent
+    setTrackedEquippedDiscIdsForLoadout(targetSlot, agentId, discIds)
     inventoryDiscs.value = inventoryDiscs.value.map((item) => {
       if (chosenIds.has(item.id)) {
         return { ...item, equipped_by: agentId }
@@ -1696,6 +1934,9 @@ export function useWorkbench() {
 
     if (result.inventory.length > 0) {
       invalidateOptimization()
+      if (mergeMode === 'replace-inventory') {
+        trackedEquippedDiscIds.clear()
+      }
       inventoryDiscs.value = mergeMode === 'replace-inventory'
         ? result.inventory
         : mergeInventory(inventoryDiscs.value, result.inventory, payload)
@@ -1707,6 +1948,7 @@ export function useWorkbench() {
 
   function clearImportedUserData() {
     invalidateOptimization()
+    trackedEquippedDiscIds.clear()
     importedAgents.value = []
     inventoryDiscs.value = []
     lastImportResult.value = null
@@ -1968,6 +2210,9 @@ export function useWorkbench() {
     runOptimize,
     abortOptimize,
     applyOptimizedLoadout,
+    getEquippedInventoryDisc,
+    getDiscSlotCandidates,
+    replaceSlotDisc,
     runImportJson,
     clearImportedUserData,
     buildSanitizedSnapshotJson,

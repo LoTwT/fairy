@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, Plus, Trash2, Users } from 'lucide-vue-next'
+import DiscDetailPanel from './DiscDetailPanel.vue'
 import type { WorkbenchStore } from '../composables/useWorkbench'
 import {
   CORE_LABELS,
@@ -24,6 +25,7 @@ const agentSearch = ref('')
 const skillsExpanded = ref(false)
 const panelFieldsExpanded = ref(false)
 const confirmRemoveSlot = ref<AgentSlot | null>(null)
+const selectedDiscIndex = ref(0)
 
 const slots: AgentSlot[] = ['first', 'second', 'third']
 
@@ -98,6 +100,12 @@ const discSummary = computed(() => {
   }))
   return { discs, equippedCount, sets }
 })
+
+function discSetShortName(setId: number): string {
+  return (
+    props.store.catalog.value?.drive_discs.find((d) => d.id === setId)?.name ?? `#${setId}`
+  )
+}
 
 function slotAgentName(slot: AgentSlot): string {
   const build = props.store.getSlotBuild(slot)
@@ -625,12 +633,12 @@ function handleRemoveTeammate() {
         </div>
       </div>
 
-      <!-- Mode A: Disc Build summary -->
+      <!-- Mode A: Disc Build summary, slot selector, and single-disc detail/replacement -->
       <div
         v-if="activeBuild.build.mode === 'disc' && discSummary"
-        class="space-y-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 text-xs"
+        class="space-y-3 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs"
       >
-        <div class="flex flex-wrap items-center justify-between gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-[var(--text-secondary)]">
             已装备 <strong class="font-mono-num text-[var(--text-primary)]">{{ discSummary.equippedCount }}/6</strong> 件驱动盘
           </span>
@@ -645,25 +653,49 @@ function handleRemoveTeammate() {
           </div>
         </div>
 
-        <div v-if="discSummary.equippedCount > 0" class="grid grid-cols-2 gap-1.5">
-          <div
+        <div class="grid grid-cols-2 gap-2" role="group" aria-label="驱动盘号位选择">
+          <button
             v-for="(piece, idx) in discSummary.discs"
             :key="idx"
-            class="flex items-center justify-between rounded-[5px] bg-[var(--bg-surface)] px-2 py-1 text-[11px]"
+            type="button"
+            class="flex flex-col gap-1 rounded-[6px] border px-2.5 py-2 text-left transition-colors"
+            :class="
+              selectedDiscIndex === idx
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+            "
+            :aria-pressed="selectedDiscIndex === idx"
+            :data-disc-slot="idx + 1"
+            @click="selectedDiscIndex = idx"
           >
-            <span class="font-mono-num text-[var(--text-muted)]">{{ idx + 1 }}号</span>
-            <span v-if="piece" class="truncate text-[var(--text-primary)]">
-              {{ formatStatShort(piece.main_stat.stat) }}
-              <span class="font-mono-num text-[var(--text-secondary)]">
-                {{ formatStatValue(piece.main_stat.stat, piece.main_stat.value) }}
+            <div class="flex items-center justify-between gap-1.5 text-[11px]">
+              <span class="font-mono-num shrink-0 font-medium text-[var(--text-muted)]">
+                {{ idx + 1 }}号
               </span>
-            </span>
-            <span v-else class="text-[var(--text-muted)]">空</span>
-          </div>
+              <span v-if="piece" class="truncate text-[var(--text-secondary)]">
+                {{ discSetShortName(piece.set) }}
+              </span>
+              <span v-else class="text-[var(--text-muted)]">空</span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1.5 text-xs">
+              <template v-if="piece">
+                <span class="truncate font-medium text-[var(--text-primary)]">
+                  {{ formatStatShort(piece.main_stat.stat) }}
+                </span>
+                <span class="font-mono-num shrink-0 text-[11px] text-[var(--text-secondary)]">
+                  {{ formatStatValue(piece.main_stat.stat, piece.main_stat.value) }}
+                </span>
+              </template>
+              <span v-else class="text-[11px] text-[var(--text-muted)]">未装备</span>
+            </div>
+          </button>
         </div>
-        <p v-else class="text-[11px] text-[var(--text-muted)]">
-          暂无驱动盘。可点击顶部「导入数据」导入展柜/背包，或在「背包配装优化」求解后一键应用。
-        </p>
+
+        <DiscDetailPanel
+          :store="store"
+          :slot="store.activeSlot.value"
+          :disc-index="selectedDiscIndex"
+        />
       </div>
 
       <!-- Mode B: Quick Manual Panel (collapsible to keep first screen compact) -->

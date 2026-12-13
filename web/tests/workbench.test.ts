@@ -1445,3 +1445,520 @@ it('prunes orphaned custom_skills on teammate removal and normalizes inactive bo
   expect(store.selectedFieldBuffIds.value).toEqual([])
   expect(store.buildSanitizedSnapshotJson()).toBeTruthy()
 })
+
+it('classifies empty inventory, locked metadata vs other-agent occupancy, duplicate, and illegal single-disc candidates without mutating state on rejection', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const initialDiscs = makeSixDiscs(32700)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: initialDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: { mode: 'disc', input: { discs: makeSixDiscs(31000) } },
+  }
+  await store.runEvaluateNow()
+
+  // Empty inventory -> no candidates and rejection leaves state untouched
+  expect(store.getDiscSlotCandidates('first', 3)).toEqual([])
+  const revBeforeEmpty = store.inputRevision.value
+  const evalCallsBeforeEmpty = evalSpy.mock.calls.length
+  const emptyResult = await store.replaceSlotDisc('first', 3, 'non-existent')
+  expect(emptyResult.ok).toBe(false)
+  expect(store.inputRevision.value).toBe(revBeforeEmpty)
+  expect(evalSpy.mock.calls.length).toBe(evalCallsBeforeEmpty)
+
+  // Populate inventory covering locked metadata, in-team & off-field occupancy, duplicate, and legality violations
+  const currentSlot4: InventoryDisc = {
+    id: 'disc-cur-4',
+    slot: 4,
+    equipped_by: 1091,
+    locked: true,
+    piece: initialDiscs[3],
+  }
+  const freeLockedCandidate: InventoryDisc = {
+    id: 'disc-free-locked-4',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.072 }],
+    },
+  }
+  const occupiedByTeammate: InventoryDisc = {
+    id: 'disc-teammate-4',
+    slot: 4,
+    equipped_by: 1011,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_attack_percent', value: 0.06 }],
+    },
+  }
+  const occupiedByOffFieldAgent: InventoryDisc = {
+    id: 'disc-offfield-4',
+    slot: 4,
+    equipped_by: 1311,
+    locked: true,
+    piece: {
+      set: 32700,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_rate', value: 0.24 },
+      sub_stats: [{ stat: 'pre_combat_attack', value: 19 }],
+    },
+  }
+  const unknownSetDisc: InventoryDisc = {
+    id: 'disc-unknown-set-4',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 99999,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_rate', value: 0.24 },
+      sub_stats: [],
+    },
+  }
+  const illegalMainStatDisc: InventoryDisc = {
+    id: 'disc-bad-main-4',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [],
+    },
+  }
+  const duplicateSubstatDisc: InventoryDisc = {
+    id: 'disc-dup-sub-4',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_rate', value: 0.24 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.024 }],
+    },
+  }
+  const overleveledRankDisc: InventoryDisc = {
+    id: 'disc-overlevel-4',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 3,
+      main_stat: { stat: 'pre_combat_crit_rate', value: 0.16 },
+      sub_stats: [],
+    },
+  }
+  const crossSlotDisc: InventoryDisc = {
+    id: 'disc-slot-5',
+    slot: 5,
+    equipped_by: null,
+    locked: false,
+    piece: initialDiscs[4],
+  }
+
+  store.inventoryDiscs.value = [
+    currentSlot4,
+    freeLockedCandidate,
+    occupiedByTeammate,
+    occupiedByOffFieldAgent,
+    unknownSetDisc,
+    illegalMainStatDisc,
+    duplicateSubstatDisc,
+    overleveledRankDisc,
+    crossSlotDisc,
+  ]
+
+  // Current equipped disc resolves with locked metadata preserved
+  expect(store.getEquippedInventoryDisc('first', 3)).toMatchObject({
+    id: 'disc-cur-4',
+    locked: true,
+    equipped_by: 1091,
+  })
+
+  const candidates = store.getDiscSlotCandidates('first', 3)
+  expect(candidates.some((c) => c.disc.id === 'disc-slot-5')).toBe(false)
+
+  const byId = new Map(candidates.map((c) => [c.disc.id, c]))
+  // Free legal disc with locked: true is available (locked is metadata, distinct from occupancy)
+  expect(byId.get('disc-free-locked-4')).toMatchObject({
+    status: 'available',
+    available: true,
+    unavailableReason: null,
+  })
+  expect(byId.get('disc-free-locked-4')?.disc.locked).toBe(true)
+
+  // Currently equipped disc cannot be redundantly re-equipped
+  expect(byId.get('disc-cur-4')).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+    unavailableReason: '当前已装备',
+  })
+
+  // Other-agent occupancy (both in-team and off-field) is unavailable
+  expect(byId.get('disc-teammate-4')).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被「安比」装备',
+  })
+  expect(byId.get('disc-offfield-4')).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被角色 #1311 装备',
+  })
+
+  // Illegal candidates are flagged invalid
+  expect(byId.get('disc-unknown-set-4')).toMatchObject({ status: 'invalid', available: false })
+  expect(byId.get('disc-bad-main-4')).toMatchObject({ status: 'invalid', available: false })
+  expect(byId.get('disc-dup-sub-4')).toMatchObject({ status: 'invalid', available: false })
+  expect(byId.get('disc-overlevel-4')).toMatchObject({ status: 'invalid', available: false })
+
+  // Direct write-path calls reject every unavailable or cross-slot candidate with zero side effects
+  const snapshotBefore = JSON.stringify(store.calcInput.value)
+  const inventoryBefore = JSON.stringify(store.inventoryDiscs.value)
+  const revBefore = store.inputRevision.value
+  const evalCallsBefore = evalSpy.mock.calls.length
+
+  for (const blockedId of [
+    'disc-cur-4',
+    'disc-teammate-4',
+    'disc-offfield-4',
+    'disc-unknown-set-4',
+    'disc-bad-main-4',
+    'disc-dup-sub-4',
+    'disc-overlevel-4',
+    'disc-slot-5',
+  ]) {
+    const res = await store.replaceSlotDisc('first', 3, blockedId)
+    expect(res.ok).toBe(false)
+    expect(res.reason).toBeTruthy()
+  }
+
+  expect(JSON.stringify(store.calcInput.value)).toBe(snapshotBefore)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(inventoryBefore)
+  expect(store.inputRevision.value).toBe(revBefore)
+  expect(evalSpy.mock.calls.length).toBe(evalCallsBefore)
+})
+
+it('replaces a single disc, preserves other 5 pieces, unrelated agents and locked flags, invalidates optimizer, and round-trips sanitized autosave', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: {
+      mode: 'disc',
+      input: { discs: teammateDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof teammateDiscs },
+    },
+  }
+
+  const leadInventory: InventoryDisc[] = leadDiscs.map((piece, idx) => ({
+    id: `enka:acct-0123456789ab:10${idx + 1}`,
+    slot: idx + 1,
+    equipped_by: 1091,
+    locked: idx === 3,
+    piece,
+  }))
+  const teammateSlot4: InventoryDisc = {
+    id: 'enka:acct-0123456789ab:204',
+    slot: 4,
+    equipped_by: 1011,
+    locked: true,
+    piece: teammateDiscs[3],
+  }
+  const offFieldSlot4: InventoryDisc = {
+    id: 'enka:acct-0123456789ab:304',
+    slot: 4,
+    equipped_by: 1311,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_attack_percent', value: 0.24 },
+      sub_stats: [],
+    },
+  }
+  // Attach stray sensitive fields on runtime object to verify strict DiscPiece whitelisting
+  const pollutedReplacementPiece = {
+    set: 31000,
+    level: 12,
+    rank: 4,
+    main_stat: { stat: 'pre_combat_crit_damage', value: 0.384 },
+    sub_stats: [
+      { stat: 'pre_combat_crit_rate', value: 0.048 },
+      { stat: 'pre_combat_attack_percent', value: 0.06 },
+    ],
+    id: 'enka:1009876543:9004',
+    uid: '1009876543',
+    PlayerInfo: { Nickname: 'Secret' },
+  } as unknown as DiscPiece
+  const spareLockedSlot4: InventoryDisc = {
+    id: 'enka:acct-0123456789ab:9004',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: pollutedReplacementPiece,
+  }
+  store.inventoryDiscs.value = [
+    ...leadInventory,
+    teammateSlot4,
+    offFieldSlot4,
+    spareLockedSlot4,
+  ]
+  await store.runEvaluateNow()
+  const damageBefore = store.trace.value!.totals.damage
+
+  // Seed an existing optimization report and start a pending search to verify invalidation
+  const fakeReport = {
+    results: [
+      {
+        discs: leadInventory.map((d) => d.piece),
+        disc_ids: leadInventory.map((d) => d.id),
+      },
+    ],
+  } as OptimizeReport
+  const abortSpy = vi.spyOn(engineClient, 'abortOptimize').mockResolvedValue(undefined)
+  vi.spyOn(engineClient, 'optimize').mockResolvedValueOnce(fakeReport)
+  await store.runOptimize()
+  const cachedRow = store.optimizeReport.value!.results[0]
+
+  let finishPendingSearch!: (report: OptimizeReport) => void
+  const pendingSearchPromise = new Promise<OptimizeReport>((resolve) => {
+    finishPendingSearch = resolve
+  })
+  vi.spyOn(engineClient, 'optimize').mockReturnValueOnce(pendingSearchPromise)
+  const inFlightSearch = store.runOptimize()
+  expect(store.optimizing.value).toBe(true)
+
+  // Replace only slot 4 (index 3) on first slot with the free locked disc
+  const res = await store.replaceSlotDisc('first', 3, spareLockedSlot4.id)
+  expect(res).toEqual({ ok: true })
+
+  // Optimizer was invalidated and late search result is discarded
+  expect(abortSpy).toHaveBeenCalledTimes(1)
+  expect(store.optimizing.value).toBe(false)
+  expect(store.optimizeReport.value).toBeNull()
+  expect(store.optimizeBinding.value).toBeNull()
+  finishPendingSearch(fakeReport)
+  await inFlightSearch
+  expect(store.optimizeReport.value).toBeNull()
+  await store.applyOptimizedLoadout(cachedRow.discs, cachedRow.disc_ids)
+  expect(store.optimizeError.value).toContain('重新求解')
+
+  // Only slot 4 changed; other 5 pieces and teammate build remain intact
+  const firstBuild = store.calcInput.value!.team.first.build
+  expect(firstBuild.mode).toBe('disc')
+  if (firstBuild.mode === 'disc') {
+    expect(firstBuild.input.discs[3]).toEqual({
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.384 },
+      sub_stats: [
+        { stat: 'pre_combat_crit_rate', value: 0.048 },
+        { stat: 'pre_combat_attack_percent', value: 0.06 },
+      ],
+    })
+    expect(Object.keys(firstBuild.input.discs[3]!).sort()).toEqual([
+      'level',
+      'main_stat',
+      'rank',
+      'set',
+      'sub_stats',
+    ])
+    for (const untouchedIdx of [0, 1, 2, 4, 5]) {
+      expect(firstBuild.input.discs[untouchedIdx]).toEqual(leadDiscs[untouchedIdx])
+    }
+  }
+  expect(store.calcInput.value!.team.second!.build).toEqual({
+    mode: 'disc',
+    input: { discs: teammateDiscs },
+  })
+
+  // Inventory ownership updated and locked flags preserved verbatim on both discs and unrelated agents
+  const invById = new Map(store.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(invById.get('enka:acct-0123456789ab:104')).toMatchObject({
+    equipped_by: null,
+    locked: true,
+  })
+  expect(invById.get('enka:acct-0123456789ab:9004')).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  for (const idx of [1, 2, 3, 5, 6]) {
+    expect(invById.get(`enka:acct-0123456789ab:10${idx}`)?.equipped_by).toBe(1091)
+  }
+  expect(invById.get(teammateSlot4.id)).toMatchObject({ equipped_by: 1011, locked: true })
+  expect(invById.get(offFieldSlot4.id)).toMatchObject({ equipped_by: 1311, locked: false })
+
+  // Recalculated damage reflects new level (12 instead of 15 -> -300 in snapshot mock)
+  expect(store.trace.value!.totals.damage).toBe(damageBefore - 300)
+
+  // Switching disc -> panel -> disc preserves the replaced slot 4 disc
+  store.updateSlotBuildMode('first', 'panel')
+  store.updateSlotBuildMode('first', 'disc')
+  if (store.calcInput.value!.team.first.build.mode === 'disc') {
+    expect(store.calcInput.value!.team.first.build.input.discs[3]?.main_stat.stat).toBe(
+      'pre_combat_crit_damage',
+    )
+  }
+  await store.runEvaluateNow()
+
+  // Sanitized autosave contains no UID/Enka IDs and restores cleanly in a fresh store session
+  const autosaveRaw = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+  expect(autosaveRaw).toBeTruthy()
+  expect(autosaveRaw).not.toContain('enka:')
+  expect(autosaveRaw).not.toContain('1009876543')
+  expect(autosaveRaw).not.toContain('Secret')
+
+  const restored = useWorkbench()
+  await restored.bootBundle()
+  const restoredFirst = restored.calcInput.value!.team.first.build
+  expect(restoredFirst.mode).toBe('disc')
+  if (restoredFirst.mode === 'disc') {
+    expect(restoredFirst.input.discs[3]?.main_stat.stat).toBe('pre_combat_crit_damage')
+    expect(restoredFirst.input.discs[3]?.level).toBe(12)
+    for (const untouchedIdx of [0, 1, 2, 4, 5]) {
+      expect(restoredFirst.input.discs[untouchedIdx]).toEqual(leadDiscs[untouchedIdx])
+    }
+  }
+  expect(restored.getEquippedInventoryDisc('first', 3)).toMatchObject({
+    id: spareLockedSlot4.id,
+    equipped_by: 1091,
+    locked: true,
+  })
+  const restoredInvById = new Map(restored.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(restoredInvById.get('enka:acct-0123456789ab:104')).toMatchObject({
+    equipped_by: null,
+    locked: true,
+  })
+  expect(restoredInvById.get(teammateSlot4.id)).toMatchObject({ equipped_by: 1011, locked: true })
+  expect(restoredInvById.get(offFieldSlot4.id)).toMatchObject({ equipped_by: 1311, locked: false })
+})
+
+it('rejects stale async evaluation results across back-to-back single-disc replacements', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs },
+  }
+  const candA: InventoryDisc = {
+    id: 'cand-a',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 9,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.3 },
+      sub_stats: [],
+    },
+  }
+  const candB: InventoryDisc = {
+    id: 'cand-b',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_attack_percent', value: 0.3 },
+      sub_stats: [],
+    },
+  }
+  store.inventoryDiscs.value = [
+    { id: 'orig-4', slot: 4, equipped_by: 1091, locked: false, piece: leadDiscs[3] },
+    candA,
+    candB,
+  ]
+  await store.runEvaluateNow()
+
+  type EvalOut = Awaited<ReturnType<typeof engineClient.evaluateCombo>>
+  const pending: Array<{ damage: number; resolve: (out: EvalOut) => void }> = []
+  vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(
+    (input) =>
+      new Promise<EvalOut>((resolve) => {
+        const dmg =
+          input.team.first.build.mode === 'disc'
+            ? (input.team.first.build.input.discs[3]?.level ?? 0) * 1000
+            : 0
+        pending.push({
+          damage: dmg,
+          resolve: () =>
+            resolve({
+              enemy: input.enemy,
+              buffs: input.buffs,
+              trace: {
+                hits: [],
+                buff_groups: [],
+                needs_verify: [],
+                policy: {},
+                totals: { damage: dmg, displayed_damage: dmg, daze: 0, buildup: 0 },
+              },
+            }),
+        })
+      }),
+  )
+
+  const replaceA = store.replaceSlotDisc('first', 3, 'cand-a')
+  const replaceB = store.replaceSlotDisc('first', 3, 'cand-b')
+  expect(pending).toHaveLength(2)
+
+  // Resolve newer replacement B first, then stale replacement A late
+  pending[1].resolve(undefined as unknown as EvalOut)
+  await replaceB
+  expect(store.trace.value!.totals.damage).toBe(15000)
+
+  pending[0].resolve(undefined as unknown as EvalOut)
+  await replaceA
+  // Stale result A (9000) must not overwrite newer result B (15000)
+  expect(store.trace.value!.totals.damage).toBe(15000)
+  expect(store.inventoryDiscs.value.find((d) => d.id === 'cand-b')?.equipped_by).toBe(1091)
+  expect(store.inventoryDiscs.value.find((d) => d.id === 'cand-a')?.equipped_by).toBeNull()
+  expect(store.inventoryDiscs.value.find((d) => d.id === 'orig-4')?.equipped_by).toBeNull()
+  const saved = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!) as WorkbenchBuildSnapshot
+  expect(saved.input.team.first.build.mode).toBe('disc')
+  if (saved.input.team.first.build.mode === 'disc') {
+    expect(saved.input.team.first.build.input.discs[3]?.main_stat.stat).toBe(
+      'pre_combat_attack_percent',
+    )
+  }
+})
