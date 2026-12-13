@@ -66,6 +66,23 @@ impl TracePath {
         }
     }
 
+    fn record_turbulence_notice(&mut self, uses_default_table: bool) {
+        let notice = turbulence_policy_notice(uses_default_table);
+        if self.needs_verify.insert(notice.id.clone()) {
+            let pos = self
+                .verification_notices
+                .binary_search_by(|existing| existing.id.cmp(&notice.id))
+                .unwrap_or_else(|idx| idx);
+            self.verification_notices.insert(pos, notice);
+        } else if uses_default_table
+            && let Ok(pos) = self
+                .verification_notices
+                .binary_search_by(|existing| existing.id.as_str().cmp(notice.id.as_str()))
+        {
+            self.verification_notices[pos] = notice;
+        }
+    }
+
     pub fn displayed_uncritical_damage(&self) -> f64 {
         self.hits
             .iter()
@@ -1025,7 +1042,9 @@ impl Prepared<'_> {
                         .context("异常事件须指定触发者槽位")?,
                 )
             };
+            let mut panel_provider_slots = Vec::new();
             let (provider, trigger) = if direct::is_direct(kind) {
+                panel_provider_slots.push(attack.attribution.owner);
                 let owner = self.snapshot(active_panels, attack.attribution.owner)?;
                 (owner.clone(), owner)
             } else {
@@ -1043,13 +1062,15 @@ impl Prepared<'_> {
                 let provider = if let Some(sample) = sample {
                     match &sample.snapshot {
                         Some(snapshot) => snapshot.clone(),
-                        None => self.snapshot(active_panels, sample.provider)?,
+                        None => {
+                            panel_provider_slots.push(sample.provider);
+                            self.snapshot(active_panels, sample.provider)?
+                        }
                     }
                 } else if attack.combo.context.contributions.is_empty() {
-                    self.snapshot(
-                        active_panels,
-                        provider_slot.context("异常事件须指定强度提供者或积蓄贡献")?,
-                    )?
+                    let slot = provider_slot.context("异常事件须指定强度提供者或积蓄贡献")?;
+                    panel_provider_slots.push(slot);
+                    self.snapshot(active_panels, slot)?
                 } else {
                     for item in &attack.combo.context.contributions {
                         if let Some(slot) = item.slot {
@@ -1076,7 +1097,12 @@ impl Prepared<'_> {
                     anomaly::weighted_snapshot(
                         &attack.combo.context.contributions,
                         threshold,
-                        |slot| self.snapshot(active_panels, slot),
+                        |slot| {
+                            if !panel_provider_slots.contains(&slot) {
+                                panel_provider_slots.push(slot);
+                            }
+                            self.snapshot(active_panels, slot)
+                        },
                     )?
                 };
                 anomaly::validate_snapshot(&provider)?;
@@ -1243,6 +1269,7 @@ impl Prepared<'_> {
                         evidence,
                         active: &active_panels.active,
                         provider_slot,
+                        panel_provider_slots: &panel_provider_slots,
                         trigger_slot,
                         contributor_weights: sample_contributors,
                         evaluated_segments: &evaluated_segments,
@@ -1546,6 +1573,27 @@ fn needs_verification(evidence: EvidenceLevel) -> bool {
     )
 }
 
+fn turbulence_policy_notice(uses_default_table: bool) -> VerificationNotice {
+    let (title, detail) = if uses_default_table {
+        (
+            "乱流基础倍率表与时间补偿",
+            "当前乱流采用双 P1 共识的六属性默认倍率表与类紊乱时间补偿，各元素实测常量与减防归属仍待游戏内终验。",
+        )
+    } else {
+        (
+            "乱流显式参数与机制归属",
+            "当前乱流使用输入或技能段显式提供的基础倍率与时间补偿参数（未使用默认倍率表），但时间补偿结算与减防归属仍待游戏内终验。",
+        )
+    };
+    VerificationNotice {
+        id: "policy/turbulence_compensation".into(),
+        kind: VerificationNoticeKind::Policy,
+        evidence: EvidenceLevel::NeedsVerify,
+        title: title.into(),
+        detail: detail.into(),
+    }
+}
+
 fn policy_notice(id: &str) -> VerificationNotice {
     let (title, detail) = match id {
         "policy/weapon_growth_and_white_stat_rounding" => (
@@ -1652,6 +1700,7 @@ struct SampleNoticeContext<'a> {
     evidence: EvidenceLevel,
     active: &'a [effects::Applied<'a>],
     provider_slot: Option<AgentSlot>,
+    panel_provider_slots: &'a [AgentSlot],
     trigger_slot: Option<AgentSlot>,
     contributor_weights: &'a [(AgentSlot, f64)],
     evaluated_segments: &'a [(usize, DamageSegment)],
@@ -1681,7 +1730,12 @@ fn add_sample_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
         trace.record_notice(policy_notice("policy/radiance_multi_sample_attribution"));
     }
     if ctx.hit.kind == DamageType::Turbulence {
-        trace.record_notice(policy_notice("policy/turbulence_compensation"));
+        let uses_default_table = ctx.attack.combo.context.turbulence_coefficients.is_none()
+            && ctx
+                .evaluated_segments
+                .iter()
+                .any(|(_, seg)| seg.time_compensation.is_none());
+        trace.record_turbulence_notice(uses_default_table);
     }
     if matches!(
         ctx.hit.kind,
@@ -1702,53 +1756,28 @@ fn imbue_or_damage_penalty_active(hit: Hit<'_>) -> bool {
         || (hit.rules.imbue - 1.0).abs() > NOTICE_EPSILON)
 }
 
-fn insert_stat_with_percent(
-    stats: &mut BTreeSet<(EffectRecipient, StatKey)>,
+fn record_read_stat(
+    stats: &mut BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage>,
     recipient: EffectRecipient,
+    stage: effects::PanelReadStage,
     stat: StatKey,
 ) {
     let key = stat.panel_key();
-    stats.insert((recipient, key));
+    let mut bump = |k: StatKey| {
+        stats
+            .entry((recipient, k))
+            .and_modify(|existing| {
+                if stage > *existing {
+                    *existing = stage;
+                }
+            })
+            .or_insert(stage);
+    };
+    bump(key);
     if let Some(percent) = panel::percent_attribute(key)
         && !(recipient == EffectRecipient::Enemy && key == StatKey::PreCombatDefense)
     {
-        stats.insert((recipient, percent));
-    }
-}
-
-fn collect_condition_stat_deps<'a>(
-    condition: &'a Condition,
-    effect: &effects::Applied<'a>,
-    out: &mut Vec<(EffectRecipient, StatKey)>,
-) {
-    match condition {
-        Condition::And(children) | Condition::Or(children) => {
-            for child in children {
-                collect_condition_stat_deps(child, effect, out);
-            }
-        }
-        Condition::Not(child) => collect_condition_stat_deps(child, effect, out),
-        Condition::StatAtLeast { owner, stat, .. } => {
-            if let Some(recipient) = stat_owner_recipient(*owner, effect) {
-                out.push((recipient, stat.panel_key()));
-            }
-        }
-        _ => {}
-    }
-}
-
-fn collect_condition_tags<'a>(condition: &'a Condition, out: &mut BTreeSet<&'a StateTag>) {
-    match condition {
-        Condition::And(children) | Condition::Or(children) => {
-            for child in children {
-                collect_condition_tags(child, out);
-            }
-        }
-        Condition::Not(child) => collect_condition_tags(child, out),
-        Condition::HasTag(tag) => {
-            out.insert(tag);
-        }
-        _ => {}
+        bump(percent);
     }
 }
 
@@ -1764,24 +1793,23 @@ fn stat_owner_recipient(
     }
 }
 
-fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient, StatKey)> {
+fn direct_read_stats(
+    ctx: &SampleNoticeContext<'_>,
+) -> BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage> {
     use StatKey::*;
-    let mut stats = BTreeSet::new();
+    let mut stats = BTreeMap::new();
+    let mut insert_final = |recipient: EffectRecipient, stat: StatKey| {
+        record_read_stat(&mut stats, recipient, effects::PanelReadStage::Final, stat);
+    };
     let kind = ctx.hit.kind;
     let direct_hit = direct::is_direct(kind);
     let owner = EffectRecipient::Agent(ctx.attack.attribution.owner);
-    let mut providers = Vec::new();
-    if direct_hit {
-        providers.push(owner);
-    } else if let Some(slot) = ctx.provider_slot {
-        providers.push(EffectRecipient::Agent(slot));
-    } else {
-        for &(slot, weight) in ctx.contributor_weights {
-            if weight > 0.0 {
-                providers.push(EffectRecipient::Agent(slot));
-            }
-        }
-    }
+    let providers: Vec<EffectRecipient> = ctx
+        .panel_provider_slots
+        .iter()
+        .copied()
+        .map(EffectRecipient::Agent)
+        .collect();
     let trigger = if direct_hit {
         Some(owner)
     } else {
@@ -1795,7 +1823,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
             .iter()
             .any(|(_, seg)| seg.enemy_hp_ratio != 0.0)
         {
-            insert_stat_with_percent(&mut stats, enemy, PreCombatHp);
+            insert_final(enemy, PreCombatHp);
         }
         return stats;
     }
@@ -1808,7 +1836,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
             PreCombatDefenseIgnore,
             PreCombatPenetrationRate,
         ] {
-            insert_stat_with_percent(&mut stats, enemy, key);
+            insert_final(enemy, key);
         }
         for &provider in &providers {
             for key in [
@@ -1817,7 +1845,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                 PreCombatPenetrationRate,
                 PreCombatPenetration,
             ] {
-                insert_stat_with_percent(&mut stats, provider, key);
+                insert_final(provider, key);
             }
         }
     }
@@ -1836,54 +1864,54 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
         path_vuln,
         path_red,
     ] {
-        insert_stat_with_percent(&mut stats, enemy, key);
+        insert_final(enemy, key);
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, key);
+            insert_final(provider, key);
         }
     }
 
-    insert_stat_with_percent(&mut stats, enemy, PreCombatGlobalStunVulnerability);
+    insert_final(enemy, PreCombatGlobalStunVulnerability);
     if ctx.hit.stunned || ctx.hit.rules.veil_vulnerability_bonus_cap.is_some() {
-        insert_stat_with_percent(&mut stats, enemy, PreCombatStunnedVulnerability);
+        insert_final(enemy, PreCombatStunnedVulnerability);
     }
     if ctx.hit.rules.veil_vulnerability_bonus_cap.is_none() {
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, PreCombatGlobalStunVulnerability);
+            insert_final(provider, PreCombatGlobalStunVulnerability);
             if ctx.hit.stunned {
-                insert_stat_with_percent(&mut stats, provider, PreCombatStunnedVulnerability);
+                insert_final(provider, PreCombatStunnedVulnerability);
             }
         }
     }
 
     for key in [PreCombatDamageResistance, PreCombatResistanceReduction] {
-        insert_stat_with_percent(&mut stats, enemy, key);
+        insert_final(enemy, key);
     }
     for &provider in &providers {
         for key in [PreCombatResistanceReduction, PreCombatResistancePenetration] {
-            insert_stat_with_percent(&mut stats, provider, key);
+            insert_final(provider, key);
         }
     }
     if kind == DamageType::Radiance
         && let Some(trigger) = trigger
     {
-        insert_stat_with_percent(&mut stats, trigger, PreCombatRadianceResistancePenetration);
+        insert_final(trigger, PreCombatRadianceResistancePenetration);
     }
 
     let self_radiance = kind == DamageType::Radiance && ctx.hit.rules.self_radiance;
     if !self_radiance {
-        insert_stat_with_percent(&mut stats, enemy, PreCombatDamageBonus);
+        insert_final(enemy, PreCombatDamageBonus);
         let elem_stat = direct::damage_bonus_stat(ctx.hit.element);
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, PreCombatDamageBonus);
-            insert_stat_with_percent(&mut stats, provider, elem_stat);
+            insert_final(provider, PreCombatDamageBonus);
+            insert_final(provider, elem_stat);
             if direct_hit {
-                insert_stat_with_percent(&mut stats, provider, PreCombatDamagePenalty);
+                insert_final(provider, PreCombatDamagePenalty);
             }
         }
     }
 
     for &provider in &providers {
-        insert_stat_with_percent(&mut stats, provider, PreCombatSpecialMultiplier);
+        insert_final(provider, PreCombatSpecialMultiplier);
     }
 
     if direct_hit {
@@ -1893,11 +1921,11 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                 DamageType::Sharpen => PreCombatDefense,
                 _ => PreCombatAttack,
             });
-            insert_stat_with_percent(&mut stats, owner, base_stat);
+            insert_final(owner, base_stat);
             if segment.finalization {
-                insert_stat_with_percent(&mut stats, owner, PreCombatFinalizationMultiplier);
+                insert_final(owner, PreCombatFinalizationMultiplier);
             } else {
-                insert_stat_with_percent(&mut stats, owner, PreCombatDirectMultiplier);
+                insert_final(owner, PreCombatDirectMultiplier);
             }
         }
         for key in [
@@ -1905,21 +1933,21 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
             PreCombatImbueDamageBonus,
             PreCombatCritRate,
         ] {
-            insert_stat_with_percent(&mut stats, owner, key);
+            insert_final(owner, key);
         }
         if kind == DamageType::Sharpen {
-            insert_stat_with_percent(&mut stats, owner, PreCombatSharpCritDamage);
-            insert_stat_with_percent(&mut stats, owner, PreCombatSharpenDamageBonus);
+            insert_final(owner, PreCombatSharpCritDamage);
+            insert_final(owner, PreCombatSharpenDamageBonus);
         } else {
-            insert_stat_with_percent(&mut stats, owner, PreCombatCritDamage);
+            insert_final(owner, PreCombatCritDamage);
             if kind == DamageType::Sheer {
-                insert_stat_with_percent(&mut stats, owner, PreCombatSheerDamageBonus);
+                insert_final(owner, PreCombatSheerDamageBonus);
             }
         }
     } else {
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, PreCombatAttack);
-            insert_stat_with_percent(&mut stats, provider, PreCombatAnomalyProficiency);
+            insert_final(provider, PreCombatAttack);
+            insert_final(provider, PreCombatAnomalyProficiency);
         }
         if let Some(trigger) = trigger {
             let allow_crit = ctx.hit.rules.allow_anomaly_crit;
@@ -1930,12 +1958,12 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                         PreCombatAnomalyMultiplierCorrection,
                         PreCombatAnomalyDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatAnomalyDamageBonus);
+                    insert_final(enemy, PreCombatAnomalyDamageBonus);
                     if allow_crit {
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatAnomalyCritRate);
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatAnomalyCritDamage);
+                        insert_final(trigger, PreCombatAnomalyCritRate);
+                        insert_final(trigger, PreCombatAnomalyCritDamage);
                     }
                 }
                 DamageType::Disorder => {
@@ -1945,12 +1973,12 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                         PreCombatDisorderCompensation,
                         PreCombatDisorderDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatDisorderDamageBonus);
+                    insert_final(enemy, PreCombatDisorderDamageBonus);
                     if allow_crit {
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatDisorderCritRate);
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatDisorderCritDamage);
+                        insert_final(trigger, PreCombatDisorderCritRate);
+                        insert_final(trigger, PreCombatDisorderCritDamage);
                     }
                 }
                 DamageType::PolarityDisorder => {
@@ -1962,26 +1990,32 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                         PreCombatPolarityMultiplierCorrection,
                         PreCombatDisorderDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatDisorderDamageBonus);
+                    insert_final(enemy, PreCombatDisorderDamageBonus);
                     if allow_crit {
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatDisorderCritRate);
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatDisorderCritDamage);
+                        insert_final(trigger, PreCombatDisorderCritRate);
+                        insert_final(trigger, PreCombatDisorderCritDamage);
                     }
                 }
                 DamageType::AnomalyRelease => {
+                    if ctx
+                        .evaluated_segments
+                        .iter()
+                        .any(|(_, seg)| seg.release_share.is_some())
+                    {
+                        insert_final(trigger, PreCombatAnomalyProficiency);
+                    }
                     for key in [
-                        PreCombatAnomalyProficiency,
                         PreCombatAnomalyReleaseMultiplier,
                         PreCombatAnomalyReleaseMultiplierCorrection,
                         PreCombatAnomalyDamageBonus,
                         PreCombatAnomalyReleaseDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatAnomalyDamageBonus);
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatAnomalyReleaseDamageBonus);
+                    insert_final(enemy, PreCombatAnomalyDamageBonus);
+                    insert_final(enemy, PreCombatAnomalyReleaseDamageBonus);
                     if allow_crit {
                         for key in [
                             PreCombatAnomalyCritRate,
@@ -1989,7 +2023,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                             PreCombatAnomalyCritDamage,
                             PreCombatAnomalyReleaseCritDamage,
                         ] {
-                            insert_stat_with_percent(&mut stats, trigger, key);
+                            insert_final(trigger, key);
                         }
                     }
                 }
@@ -2001,10 +2035,10 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                         PreCombatAnomalyDamageBonus,
                         PreCombatTurbulenceDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatAnomalyDamageBonus);
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatTurbulenceDamageBonus);
+                    insert_final(enemy, PreCombatAnomalyDamageBonus);
+                    insert_final(enemy, PreCombatTurbulenceDamageBonus);
                     if allow_crit {
                         for key in [
                             PreCombatAnomalyCritRate,
@@ -2012,7 +2046,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                             PreCombatAnomalyCritDamage,
                             PreCombatTurbulenceCritDamage,
                         ] {
-                            insert_stat_with_percent(&mut stats, trigger, key);
+                            insert_final(trigger, key);
                         }
                     }
                 }
@@ -2026,13 +2060,13 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
                         PreCombatAnomalyDamageBonus,
                         PreCombatRadianceDamageBonus,
                     ] {
-                        insert_stat_with_percent(&mut stats, trigger, key);
+                        insert_final(trigger, key);
                     }
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatAnomalyDamageBonus);
-                    insert_stat_with_percent(&mut stats, enemy, PreCombatRadianceDamageBonus);
+                    insert_final(enemy, PreCombatAnomalyDamageBonus);
+                    insert_final(enemy, PreCombatRadianceDamageBonus);
                     if allow_crit {
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatRadianceCritRate);
-                        insert_stat_with_percent(&mut stats, trigger, PreCombatRadianceCritDamage);
+                        insert_final(trigger, PreCombatRadianceCritRate);
+                        insert_final(trigger, PreCombatRadianceCritDamage);
                     }
                 }
                 _ => {}
@@ -2042,18 +2076,18 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
 
     if ctx.has_daze {
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, PreCombatImpact);
-            insert_stat_with_percent(&mut stats, provider, PreCombatDazeBonus);
+            insert_final(provider, PreCombatImpact);
+            insert_final(provider, PreCombatDazeBonus);
         }
-        insert_stat_with_percent(&mut stats, enemy, PreCombatDazeVulnerability);
-        insert_stat_with_percent(&mut stats, enemy, PreCombatDazeResistance);
+        insert_final(enemy, PreCombatDazeVulnerability);
+        insert_final(enemy, PreCombatDazeResistance);
     }
 
     if ctx.has_buildup {
         for &provider in &providers {
-            insert_stat_with_percent(&mut stats, provider, PreCombatAnomalyMastery);
-            insert_stat_with_percent(&mut stats, provider, PreCombatAnomalyBuildupRate);
-            insert_stat_with_percent(&mut stats, provider, PreCombatAnomalyBuildup);
+            insert_final(provider, PreCombatAnomalyMastery);
+            insert_final(provider, PreCombatAnomalyBuildupRate);
+            insert_final(provider, PreCombatAnomalyBuildup);
         }
         for key in [
             PreCombatAnomalyBuildupRate,
@@ -2061,7 +2095,7 @@ fn direct_read_stats(ctx: &SampleNoticeContext<'_>) -> BTreeSet<(EffectRecipient
             PreCombatAnomalyBuildupResistance,
             PreCombatAnomalyBuildupResistanceReduction,
         ] {
-            insert_stat_with_percent(&mut stats, enemy, key);
+            insert_final(enemy, key);
         }
     }
 
@@ -2118,8 +2152,13 @@ fn non_stat_effect_affects_hit(
                 applies_to_event(effect.target, ctx.attack.attribution)
             }
             PipelineRule::AllowAnomalyCrit => !direct_hit && applies(trigger),
-            PipelineRule::AnomalyTriggerDefenseIgnore(value)
-            | PipelineRule::AnomalyTriggerResistancePenetration(value) => {
+            PipelineRule::AnomalyTriggerDefenseIgnore(value) => {
+                !ctx.hit.rules.skip_defense
+                    && value.abs() > NOTICE_EPSILON
+                    && !direct_hit
+                    && applies(trigger)
+            }
+            PipelineRule::AnomalyTriggerResistancePenetration(value) => {
                 value.abs() > NOTICE_EPSILON && !direct_hit && applies(trigger)
             }
             PipelineRule::SegmentDirectMultiplier {
@@ -2130,10 +2169,9 @@ fn non_stat_effect_affects_hit(
                     && direct_hit
                     && kind != DamageType::TrueDamage
                     && applies(owner)
-                    && ctx
-                        .evaluated_segments
-                        .iter()
-                        .any(|&(idx, _)| u8::try_from(idx).ok() == Some(segment_index))
+                    && ctx.evaluated_segments.iter().any(|&(idx, seg)| {
+                        !seg.finalization && u8::try_from(idx).ok() == Some(segment_index)
+                    })
             }
             PipelineRule::ForceCritical => {
                 direct_hit && kind != DamageType::TrueDamage && applies(owner)
@@ -2170,7 +2208,7 @@ fn non_stat_effect_affects_hit(
 
 fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
     let mut read_stats = direct_read_stats(ctx);
-    let mut needed_tags: BTreeSet<&StateTag> = BTreeSet::new();
+    let mut needed_states: BTreeSet<(EffectRecipient, &StateTag)> = BTreeSet::new();
     let mut relevant = vec![false; ctx.active.len()];
 
     loop {
@@ -2181,10 +2219,13 @@ fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'
             }
             let hits = match &effect.outcome {
                 EffectOutcome::StatDelta { stat, value } => {
+                    let write_stage = effects::effect_write_stage(&effect.entry.effect.payload);
                     value.abs() > NOTICE_EPSILON
-                        && read_stats.contains(&(effect.target, stat.panel_key()))
+                        && read_stats
+                            .get(&(effect.target, stat.panel_key()))
+                            .is_some_and(|&max_read| write_stage <= max_read)
                 }
-                EffectOutcome::State { tag } => needed_tags.contains(tag),
+                EffectOutcome::State { tag } => needed_states.contains(&(effect.target, tag)),
                 _ => non_stat_effect_affects_hit(effect, ctx),
             };
             if !hits {
@@ -2193,18 +2234,31 @@ fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'
             relevant[index] = true;
             changed = true;
             if let EffectPayload::StatConvert {
-                from_owner, from, ..
+                from_owner,
+                from,
+                from_stage,
+                subtract_pre_combat,
+                ..
             } = &effect.entry.effect.payload
                 && let Some(recipient) = stat_owner_recipient(*from_owner, effect)
             {
-                insert_stat_with_percent(&mut read_stats, recipient, *from);
+                let stage =
+                    effects::read_stage_for_payload(*from_stage, &effect.entry.effect.payload);
+                record_read_stat(&mut read_stats, recipient, stage, *from);
+                if *subtract_pre_combat {
+                    let prior_stage = effects::read_stage_for_payload(
+                        ReadStage::PreCombat,
+                        &effect.entry.effect.payload,
+                    );
+                    record_read_stat(&mut read_stats, recipient, prior_stage, *from);
+                }
             }
-            let mut cond_stats = Vec::new();
-            collect_condition_stat_deps(&effect.entry.effect.condition, effect, &mut cond_stats);
-            for (recipient, stat) in cond_stats {
-                insert_stat_with_percent(&mut read_stats, recipient, stat);
+            for &(recipient, stage, stat) in &effect.condition_deps.stats {
+                record_read_stat(&mut read_stats, recipient, stage, stat);
             }
-            collect_condition_tags(&effect.entry.effect.condition, &mut needed_tags);
+            for &(recipient, tag) in &effect.condition_deps.states {
+                needed_states.insert((recipient, tag));
+            }
         }
         if !changed {
             break;

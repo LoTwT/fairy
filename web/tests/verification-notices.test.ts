@@ -83,7 +83,7 @@ describe('verification notice resolution and fallback', () => {
     ])
   })
 
-  it('falls back cleanly for legacy traces and unknown notice IDs or evidence levels', () => {
+  it('uses conservative ungraded fallback for legacy traces and unknown notice IDs or evidence levels', () => {
     const group: BuffGroup = {
       id: 'second/robin.special',
       label: '守护咏叹',
@@ -106,10 +106,40 @@ describe('verification notice resolution and fallback', () => {
       ],
     }
 
+    const emptyPanels = {
+      agents: [null, null, null] as [number[] | null, number[] | null, number[] | null],
+      enemy: [],
+      bangboo: null,
+    }
     const trace = minimalTrace({
       buff_groups: [group],
+      hits: [
+        {
+          skill: 9901,
+          name: '自定义测试技',
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          damage_type: 'regular_direct',
+          element: 'fire',
+          source_effect: null,
+          delayed: false,
+          repetitions: 1,
+          totals: { damage: 1000, displayed_damage: 1000, daze: 10, buildup: 0 },
+          segments: [],
+          panels: {
+            base: emptyPanels,
+            pre_combat: emptyPanels,
+            combat_before_conversion: emptyPanels,
+            final_panels: emptyPanels,
+          },
+          effects: [],
+        },
+      ],
       needs_verify: [
         'policy/3.3_zone_bounds',
+        'policy/imbue_and_damage_penalty',
+        'policy/weapon_growth_and_white_stat_rounding',
+        'policy/turbulence_compensation',
+        'skill/9901',
         'second/robin.special.guardian_aria_def',
         'policy/unregistered_future_policy',
         'skill/99999999',
@@ -119,30 +149,66 @@ describe('verification notice resolution and fallback', () => {
     })
 
     const notices = resolveVerificationNotices(trace)
-    expect(notices).toHaveLength(5)
+    expect(notices).toHaveLength(9)
     expect(notices[0]).toMatchObject({
       id: 'policy/3.3_zone_bounds',
-      title: '乘区上下限裁剪边界',
-      isFallback: false,
+      title: '乘区上下限边界（旧版标识）',
+      evidence: { label: '待确认（未分级）', code: 'Unknown', tone: 'unknown' },
+      isFallback: true,
     })
+    expect(notices[0].detail).toContain('无法据此确认')
+    expect(notices[0].detail).not.toContain('本次计算中有乘区触及并被上下限裁剪')
+
     expect(notices[1]).toMatchObject({
+      id: 'policy/imbue_and_damage_penalty',
+      evidence: { label: '待确认（未分级）', tone: 'unknown' },
+      isFallback: true,
+    })
+    expect(notices[1].detail).toContain('无法据此确认')
+    expect(notices[1].detail).not.toContain('本次直伤命中实际生效了')
+
+    expect(notices[2]).toMatchObject({
+      id: 'policy/weapon_growth_and_white_stat_rounding',
+      evidence: { label: '待确认（未分级）', tone: 'unknown' },
+      isFallback: true,
+    })
+    expect(notices[2].detail).toContain('无法据此确认')
+    expect(notices[2].detail).not.toContain('当前队伍包含未满 60 级')
+
+    expect(notices[3]).toMatchObject({
+      id: 'policy/turbulence_compensation',
+      evidence: { label: '待确认（未分级）', tone: 'unknown' },
+      isFallback: true,
+    })
+    expect(notices[3].detail).toContain('无法据此确认')
+
+    expect(notices[4]).toMatchObject({
+      id: 'skill/9901',
+      title: '招式 · 自定义测试技（旧版标识）',
+      evidence: { label: '待确认（未分级）', code: 'Unknown', tone: 'unknown' },
+      isFallback: true,
+    })
+    expect(notices[4].detail).toContain('无法区分')
+
+    expect(notices[5]).toMatchObject({
       id: 'second/robin.special.guardian_aria_def',
       title: '2号位 · 知更鸟·守护咏叹全队防御力',
       evidence: { label: '待实测', code: 'NeedsVerify' },
-      isFallback: false,
+      isFallback: true,
     })
-    expect(notices[2]).toMatchObject({
+    expect(notices[6]).toMatchObject({
       id: 'policy/unregistered_future_policy',
       title: '未登记机制边界告警',
       evidence: { label: '待确认（未分级）', tone: 'unknown' },
       isFallback: true,
     })
-    expect(notices[3]).toMatchObject({
+    expect(notices[7]).toMatchObject({
       id: 'skill/99999999',
       title: '未登记招式告警（99999999）',
+      evidence: { label: '待确认（未分级）', tone: 'unknown' },
       isFallback: true,
     })
-    expect(notices[4]).toMatchObject({
+    expect(notices[8]).toMatchObject({
       id: 'custom/mystery_rule',
       title: '未登记规则条目',
       evidence: { label: '待确认（未分级）', tone: 'unknown' },

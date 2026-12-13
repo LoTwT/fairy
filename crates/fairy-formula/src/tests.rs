@@ -3111,3 +3111,646 @@ fn verification_notices_track_only_actually_hit_effects_and_skills() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn verification_notices_respect_read_stage_for_conversions_and_conditions() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Electric);
+    rules.skills.push(bound_skill(
+        skill(
+            60,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    input.combo.hits[0].skill = EntityId(60);
+
+    let mut second_combat_hp = stat(
+        "second_combat_hp_nv",
+        CombatDirectHp,
+        1000.0,
+        TargetScope::SelfOnly,
+    );
+    second_combat_hp.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, Second, second_combat_hp);
+
+    // 1. Conversion reading ReadStage::PreCombat must ignore CombatDirectHp.
+    let mut pre_conv_input = input.clone();
+    add(
+        &mut pre_conv_input,
+        Second,
+        effect(
+            "pre_hp_to_team_atk",
+            EffectPayload::StatConvert {
+                from_owner: StatOwner::Source,
+                from: PreCombatHp,
+                from_stage: ReadStage::PreCombat,
+                to: CombatDirectAttack,
+                threshold: 0.0,
+                ratio: 0.1,
+                absolute_cap: None,
+                scaling: None,
+                step_size: None,
+                subtract_pre_combat: false,
+            },
+            TargetScope::Team,
+        ),
+    );
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let pre_conv_trace = engine.evaluate_combo(&pre_conv_input)?;
+    assert!(
+        pre_conv_trace.needs_verify.is_empty(),
+        "PreCombat conversion must not blame CombatDirectHp: {:?}",
+        pre_conv_trace.needs_verify
+    );
+
+    // 2. Condition::StatAtLeast reading ReadStage::PreCombat must ignore CombatDirectHp,
+    //    whereas ReadStage::CombatBeforeConversion must include it.
+    let mut pre_cond_input = input.clone();
+    let mut pre_cond_buff = stat(
+        "pre_cond_dmg",
+        CombatDirectDamageBonus,
+        0.2,
+        TargetScope::Team,
+    );
+    pre_cond_buff.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatHp,
+        stage: ReadStage::PreCombat,
+        minimum: 100.0,
+    };
+    add(&mut pre_cond_input, Second, pre_cond_buff);
+    let pre_cond_trace = engine.evaluate_combo(&pre_cond_input)?;
+    assert!(
+        pre_cond_trace.needs_verify.is_empty(),
+        "PreCombat condition must not blame CombatDirectHp: {:?}",
+        pre_cond_trace.needs_verify
+    );
+
+    let mut combat_cond_input = input.clone();
+    let mut combat_cond_buff = stat(
+        "combat_cond_dmg",
+        CombatDirectDamageBonus,
+        0.2,
+        TargetScope::Team,
+    );
+    combat_cond_buff.condition = Condition::StatAtLeast {
+        owner: StatOwner::Source,
+        stat: PreCombatHp,
+        stage: ReadStage::CombatBeforeConversion,
+        minimum: 100.0,
+    };
+    add(&mut combat_cond_input, Second, combat_cond_buff);
+    let combat_cond_trace = engine.evaluate_combo(&combat_cond_input)?;
+    assert_eq!(
+        combat_cond_trace.needs_verify,
+        BTreeSet::from(["custom/second_combat_hp_nv".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_respect_explicit_anomaly_snapshots() -> Result<()> {
+    let registry = CustomRuleRegistry::standard();
+
+    // 1. Radiance sample with explicit snapshot excludes provider's live ATK/AP,
+    //    while preserving trigger and enemy NeedsVerify dependencies.
+    let (rad_catalog, mut rad_input, mut rad_rules) = fixture(Element::Lumen, Element::Ice);
+    rad_rules.skills.push(bound_skill(
+        skill(
+            61,
+            DamageType::Radiance,
+            Element::Lumen,
+            DamageSegment {
+                multiplier: 1.8,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::VerifiedInGame,
+    ));
+    let mut provider_atk = stat(
+        "provider_atk_nv",
+        CombatDirectAttack,
+        300.0,
+        TargetScope::SelfOnly,
+    );
+    provider_atk.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut rad_input, Second, provider_atk);
+
+    let mut provider_ap = stat(
+        "provider_ap_nv",
+        CombatDirectAnomalyProficiency,
+        50.0,
+        TargetScope::SelfOnly,
+    );
+    provider_ap.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut rad_input, Second, provider_ap);
+
+    let mut trigger_bonus = stat(
+        "trigger_rad_bonus_nv",
+        CombatDirectRadianceDamageBonus,
+        0.2,
+        TargetScope::SelfOnly,
+    );
+    trigger_bonus.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut rad_input, First, trigger_bonus);
+
+    let mut enemy_vuln = stat(
+        "enemy_vuln_nv",
+        CombatDirectVulnerability,
+        0.1,
+        TargetScope::Enemy,
+    );
+    enemy_vuln.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut rad_input, First, enemy_vuln);
+
+    let mut explicit_stats = StatSheet::default();
+    explicit_stats[PreCombatAttack] = 2000.0;
+    explicit_stats[PreCombatAnomalyProficiency] = 300.0;
+    let explicit_snapshot = ProviderSnapshot {
+        level: 60,
+        stats: explicit_stats,
+    };
+
+    rad_input.combo.hits[0].skill = EntityId(61);
+    rad_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    rad_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    rad_input.combo.hits[0].context.radiance_samples = vec![RadianceSample {
+        provider: Second,
+        element: Element::Lumen,
+        snapshot: Some(explicit_snapshot.clone()),
+    }];
+    let rad_engine = Engine {
+        catalog: &rad_catalog,
+        rules: &rad_rules,
+        registry: &registry,
+    };
+    let explicit_rad = rad_engine.evaluate_combo(&rad_input)?;
+    assert_eq!(
+        explicit_rad.needs_verify,
+        BTreeSet::from([
+            "custom/enemy_vuln_nv".to_owned(),
+            "custom/trigger_rad_bonus_nv".to_owned(),
+            "policy/radiance_multi_sample_attribution".to_owned(),
+        ])
+    );
+
+    rad_input.combo.hits[0].context.radiance_samples[0].snapshot = None;
+    let live_rad = rad_engine.evaluate_combo(&rad_input)?;
+    assert!(live_rad.needs_verify.contains("custom/provider_atk_nv"));
+    assert!(live_rad.needs_verify.contains("custom/provider_ap_nv"));
+
+    // 2. Anomaly contributions: explicit snapshot slot is excluded; live-panel slot is included.
+    let (anom_catalog, mut anom_input, mut anom_rules) = fixture(Element::Fire, Element::Fire);
+    anom_rules.skills.push(bound_skill(
+        skill(
+            62,
+            DamageType::Anomaly,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    let mut first_atk = stat(
+        "first_atk_nv",
+        CombatDirectAttack,
+        200.0,
+        TargetScope::SelfOnly,
+    );
+    first_atk.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut anom_input, First, first_atk);
+    let mut second_atk = stat(
+        "second_atk_nv",
+        CombatDirectAttack,
+        200.0,
+        TargetScope::SelfOnly,
+    );
+    second_atk.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut anom_input, Second, second_atk);
+
+    anom_input.combo.hits[0].skill = EntityId(62);
+    anom_input.combo.hits[0].attribution.anomaly_provider = None;
+    anom_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    anom_input.combo.hits[0].context.buildup_threshold = Some(100.0);
+    anom_input.combo.hits[0].context.contributions = vec![
+        AnomalyContribution {
+            slot: Some(First),
+            buildup: 50.0,
+            snapshot: Some(explicit_snapshot),
+        },
+        AnomalyContribution {
+            slot: Some(Second),
+            buildup: 50.0,
+            snapshot: None,
+        },
+    ];
+    let anom_engine = Engine {
+        catalog: &anom_catalog,
+        rules: &anom_rules,
+        registry: &registry,
+    };
+    let contrib_trace = anom_engine.evaluate_combo(&anom_input)?;
+    assert_eq!(
+        contrib_trace.needs_verify,
+        BTreeSet::from(["custom/second_atk_nv".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_respect_condition_short_circuit_and_state_scope() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Electric);
+    rules.skills.push(bound_skill(
+        skill(
+            63,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    input.combo.hits[0].skill = EntityId(63);
+
+    // 1. Short-circuited Or([Always, HasTag("unused_tag")]) must not blame unused_tag grant.
+    let mut unused_grant = effect(
+        "unused_tag_grant_nv",
+        EffectPayload::StateGrant(StateTag("unused_tag".to_owned())),
+        TargetScope::SelfOnly,
+    );
+    unused_grant.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, unused_grant);
+
+    let mut short_circuit_buff = stat(
+        "or_short_circuit_dmg",
+        CombatDirectDamageBonus,
+        0.15,
+        TargetScope::SelfOnly,
+    );
+    short_circuit_buff.condition = Condition::Or(vec![
+        Condition::Always,
+        Condition::HasTag(StateTag("unused_tag".to_owned())),
+    ]);
+    add(&mut input, First, short_circuit_buff);
+
+    // 2. Same-name SelfOnly state granted by Second (NeedsVerify) is invisible to First;
+    //    First's Consensus grant satisfies First's HasTag without blaming Second.
+    let shared_tag = StateTag("shared_self_state".to_owned());
+    let first_grant = effect(
+        "first_state_consensus",
+        EffectPayload::StateGrant(shared_tag.clone()),
+        TargetScope::SelfOnly,
+    );
+    add(&mut input, First, first_grant);
+
+    let mut second_grant = effect(
+        "second_state_nv",
+        EffectPayload::StateGrant(shared_tag.clone()),
+        TargetScope::SelfOnly,
+    );
+    second_grant.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, Second, second_grant);
+
+    let mut scoped_buff = stat(
+        "first_uses_shared_state",
+        CombatDirectDamageBonus,
+        0.2,
+        TargetScope::SelfOnly,
+    );
+    scoped_buff.condition = Condition::HasTag(shared_tag);
+    add(&mut input, First, scoped_buff);
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let clean_trace = engine.evaluate_combo(&input)?;
+    assert!(
+        clean_trace.needs_verify.is_empty(),
+        "short-circuited branch and invisible same-name state must not be reported: {:?}",
+        clean_trace.needs_verify
+    );
+
+    // Positive check: when First's visible grant itself is NeedsVerify, it IS reported.
+    let mut visible_nv_input = input.clone();
+    visible_nv_input.buffs.custom_buffs[2].effect.evidence = EvidenceLevel::NeedsVerify;
+    let visible_trace = engine.evaluate_combo(&visible_nv_input)?;
+    assert_eq!(
+        visible_trace.needs_verify,
+        BTreeSet::from(["custom/first_state_consensus".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_align_with_formula_branches() -> Result<()> {
+    let (catalog, input, mut rules) = fixture(Element::Fire, Element::Electric);
+    // 1. AnomalyRelease without release_share and trigger != provider must not blame trigger AP.
+    rules.skills.push(bound_skill(
+        skill(
+            64,
+            DamageType::AnomalyRelease,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 2.0,
+                release_share: None,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            65,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.5,
+                finalization: true,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            66,
+            DamageType::Anomaly,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // (a) AnomalyRelease without release_share
+    let mut release_input = input.clone();
+    release_input.combo.hits[0].skill = EntityId(64);
+    release_input.combo.hits[0].attribution.anomaly_provider = Some(Second);
+    release_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    let mut trigger_ap = stat(
+        "trigger_ap_nv",
+        CombatDirectAnomalyProficiency,
+        60.0,
+        TargetScope::SelfOnly,
+    );
+    trigger_ap.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut release_input, First, trigger_ap);
+    let release_trace = engine.evaluate_combo(&release_input)?;
+    assert_eq!(
+        release_trace.needs_verify,
+        BTreeSet::from(["policy/anomaly_attribution_and_additional_multiplier".to_owned()])
+    );
+    // Positive check: when release_share IS set, trigger AP IS reported.
+    rules.skills.push(bound_skill(
+        skill(
+            69,
+            DamageType::AnomalyRelease,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                release_share: Some(0.1),
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    release_input.combo.hits[0].skill = EntityId(69);
+    let release_share_trace = engine.evaluate_combo(&release_input)?;
+    assert_eq!(
+        release_share_trace.needs_verify,
+        BTreeSet::from([
+            "custom/trigger_ap_nv".to_owned(),
+            "policy/anomaly_attribution_and_additional_multiplier".to_owned(),
+        ])
+    );
+
+    // (b) SegmentDirectMultiplier pointing at a finalization segment must not be reported,
+    //     whereas pointing at a normal direct segment IS reported.
+    let mut fin_input = input.clone();
+    fin_input.combo.hits[0].skill = EntityId(65);
+    fin_input.combo.hits[0].include_secondary_damage = true;
+    let mut seg_mult = effect(
+        "seg0_direct_mult_nv",
+        EffectPayload::PipelineRule(PipelineRule::SegmentDirectMultiplier {
+            segment_index: 0,
+            amount: 0.5,
+        }),
+        TargetScope::SelfOnly,
+    );
+    seg_mult.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut fin_input, First, seg_mult);
+    let fin_trace = engine.evaluate_combo(&fin_input)?;
+    assert!(
+        fin_trace.needs_verify.is_empty(),
+        "SegmentDirectMultiplier must not be reported for a finalization segment: {:?}",
+        fin_trace.needs_verify
+    );
+    rules.skills.push(bound_skill(
+        skill(
+            70,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.5,
+                finalization: false,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    fin_input.combo.hits[0].skill = EntityId(70);
+    let normal_seg_trace = engine.evaluate_combo(&fin_input)?;
+    assert_eq!(
+        normal_seg_trace.needs_verify,
+        BTreeSet::from(["custom/seg0_direct_mult_nv".to_owned()])
+    );
+
+    // (c) AnomalyTriggerDefenseIgnore on an anomaly hit with SkipDefense must not be reported.
+    let mut skip_def_input = input.clone();
+    skip_def_input.combo.hits[0].skill = EntityId(66);
+    skip_def_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    skip_def_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    add(
+        &mut skip_def_input,
+        First,
+        effect(
+            "skip_def_rule",
+            EffectPayload::PipelineRule(PipelineRule::SkipDefense),
+            TargetScope::SelfOnly,
+        ),
+    );
+    let mut def_ignore = effect(
+        "anom_def_ignore_nv",
+        EffectPayload::PipelineRule(PipelineRule::AnomalyTriggerDefenseIgnore(0.2)),
+        TargetScope::SelfOnly,
+    );
+    def_ignore.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut skip_def_input, First, def_ignore);
+    let skip_def_trace = engine.evaluate_combo(&skip_def_input)?;
+    assert!(
+        skip_def_trace.needs_verify.is_empty(),
+        "AnomalyTriggerDefenseIgnore must not be reported when SkipDefense is active: {:?}",
+        skip_def_trace.needs_verify
+    );
+
+    // Positive check: without SkipDefense, AnomalyTriggerDefenseIgnore IS reported.
+    skip_def_input.buffs.custom_buffs.remove(0);
+    let no_skip_trace = engine.evaluate_combo(&skip_def_input)?;
+    assert_eq!(
+        no_skip_trace.needs_verify,
+        BTreeSet::from(["custom/anom_def_ignore_nv".to_owned()])
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Wind, Element::Fire);
+    rules.skills.push(bound_skill(
+        skill(
+            67,
+            DamageType::Turbulence,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            68,
+            DamageType::Turbulence,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 9.0,
+                time_compensation: Some(TimeCompensation {
+                    interval_seconds: 0.5,
+                    per_interval: 0.5,
+                }),
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    input.combo.hits[0].skill = EntityId(67);
+    input.combo.hits[0].attribution.anomaly_provider = Some(Second);
+    input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    input.combo.hits[0].context.remaining_seconds = Some(4.0);
+
+    // 1. Default table reports dual-P1 default table wording.
+    let default_trace = engine.evaluate_combo(&input)?;
+    assert_eq!(default_trace.verification_notices.len(), 1);
+    assert_eq!(
+        default_trace.verification_notices[0].id,
+        "policy/turbulence_compensation"
+    );
+    assert!(
+        default_trace.verification_notices[0]
+            .detail
+            .contains("双 P1 共识"),
+        "{}",
+        default_trace.verification_notices[0].detail
+    );
+
+    // 2. Explicit context turbulence_coefficients reports explicit-param wording.
+    let mut ctx_override = input.clone();
+    ctx_override.combo.hits[0].context.turbulence_coefficients = Some(TurbulenceCoefficients {
+        base: 10.0,
+        compensation: TimeCompensation {
+            interval_seconds: 0.5,
+            per_interval: 0.5,
+        },
+    });
+    let ctx_trace = engine.evaluate_combo(&ctx_override)?;
+    assert_eq!(ctx_trace.verification_notices.len(), 1);
+    assert!(
+        ctx_trace.verification_notices[0].detail.contains("显式"),
+        "{}",
+        ctx_trace.verification_notices[0].detail
+    );
+    assert!(
+        !ctx_trace.verification_notices[0]
+            .detail
+            .contains("双 P1 共识"),
+        "{}",
+        ctx_trace.verification_notices[0].detail
+    );
+
+    // 3. Explicit segment parameters report explicit-param wording.
+    let mut seg_override = input.clone();
+    seg_override.combo.hits[0].skill = EntityId(68);
+    let seg_trace = engine.evaluate_combo(&seg_override)?;
+    assert_eq!(seg_trace.verification_notices.len(), 1);
+    assert!(
+        seg_trace.verification_notices[0].detail.contains("显式"),
+        "{}",
+        seg_trace.verification_notices[0].detail
+    );
+    assert!(
+        !seg_trace.verification_notices[0]
+            .detail
+            .contains("双 P1 共识"),
+        "{}",
+        seg_trace.verification_notices[0].detail
+    );
+
+    // 4. Combo with explicit hit then default-table hit upgrades wording to mention default table.
+    let mut mixed = seg_override.clone();
+    mixed.combo.hits.push(input.combo.hits[0].clone());
+    let mixed_trace = engine.evaluate_combo(&mixed)?;
+    assert_eq!(mixed_trace.verification_notices.len(), 1);
+    assert!(
+        mixed_trace.verification_notices[0]
+            .detail
+            .contains("双 P1 共识"),
+        "{}",
+        mixed_trace.verification_notices[0].detail
+    );
+    Ok(())
+}

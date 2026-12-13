@@ -72,41 +72,46 @@ export const NOTICE_KIND_LABELS: Record<DisplayNoticeKind, string> = {
   unknown: '未分类',
 }
 
-const POLICY_NOTICE_FALLBACK: Record<string, { title: string; detail: string }> = {
+const LEGACY_POLICY_NOTICE_FALLBACK: Record<string, { title: string; detail: string }> = {
   'policy/weapon_growth_and_white_stat_rounding': {
-    title: '低等级音擎成长曲线与白值取整',
+    title: '音擎成长曲线与白值取整（旧版标识）',
     detail:
-      '当前队伍包含未满 60 级或未满 5 阶突破的音擎；60 级满破白值取整已获实测确认，但低等级音擎成长曲线（rate2）仍待实测核对。',
+      '该条目来自旧版告警标识，仅表示涉及音擎成长或白值取整相关口径，无法据此确认队伍中是否存在未满 60 级或未满 5 阶突破的音擎；已保留原始标识供核查。',
   },
   'policy/3.3_zone_bounds': {
-    title: '乘区上下限裁剪边界',
+    title: '乘区上下限边界（旧版标识）',
     detail:
-      '本次计算中有乘区触及并被上下限裁剪（如穿透率上限、增伤/暴伤/易伤/抗性/失衡区间或异常乘区上限），不同口径的极值边界仍待游戏内实测终验。',
+      '该条目来自旧版告警标识，仅表示涉及乘区上下限口径，无法据此确认本次计算是否实际触发上下限裁剪；已保留原始标识供核查。',
   },
   'policy/imbue_and_damage_penalty': {
-    title: '浸染独立增伤与弱伤乘区口径',
+    title: '浸染增伤与弱伤乘区口径（旧版标识）',
     detail:
-      '本次直伤命中实际生效了浸染增伤或弱伤扣减，相关独立乘区与扣减口径仍待游戏内实测确认。',
+      '该条目来自旧版告警标识，仅表示涉及浸染增伤或弱伤扣减口径，无法据此确认本次命中是否实际生效浸染或弱伤；已保留原始标识供核查。',
+  },
+  'policy/sharp_crit_second_roll_and_rounding': {
+    title: '锐暴判定与取整口径（旧版标识）',
+    detail:
+      '该条目来自旧版告警标识，仅表示旧版对锐化结算的宽泛提示，无法据此确认是否命中未实测边界；已保留原始标识供核查。',
   },
   'policy/radiance_multi_sample_attribution': {
-    title: '多份 / 异元素虚曜耀变归属与取整',
+    title: '多份 / 异元素虚曜耀变归属与取整（旧版标识）',
     detail:
-      '单人及顺位流明抗性继承已获实测确认，但多份虚曜样本、非本人提供者或异元素耀变的逐份取整与元素增伤归属仍待实测。',
+      '该条目来自旧版告警标识，仅表示涉及多份虚曜样本、非本人提供者或异元素耀变的逐份取整与归属口径；已保留原始标识供核查。',
   },
   'policy/lumen_resistance_and_radiance_attribution': {
-    title: '流明抗性与耀变归属口径',
+    title: '流明抗性与耀变归属口径（旧版标识）',
     detail:
-      '多份虚曜样本、非本人提供者或异元素耀变的逐份取整与元素增伤归属仍待实测确认。',
+      '该条目来自旧版告警标识，仅表示涉及流明抗性或耀变归属相关口径，无法据此确认具体触发边界；已保留原始标识供核查。',
   },
   'policy/turbulence_compensation': {
-    title: '乱流基础倍率表与时间补偿',
+    title: '乱流倍率与时间补偿口径（旧版标识）',
     detail:
-      '当前乱流采用双 P1 共识的六属性倍率表与类紊乱时间补偿，各元素实测常量与减防归属仍待游戏内终验。',
+      '该条目来自旧版告警标识，仅表示涉及乱流倍率、时间补偿或减防归属口径，无法据此确认采用默认倍率表或显式参数；已保留原始标识供核查。',
   },
   'policy/anomaly_attribution_and_additional_multiplier': {
-    title: '极性紊乱 / 异放额外项归属',
+    title: '极性紊乱 / 异放额外项归属（旧版标识）',
     detail:
-      '极性紊乱与异放的额外倍率项在增伤、抗性、精通及暴击上的精确归属仍待游戏内实测核对。',
+      '该条目来自旧版告警标识，仅表示涉及极性紊乱或异放额外倍率项的归属口径；已保留原始标识供核查。',
   },
 }
 
@@ -149,16 +154,16 @@ function fallbackNoticeFromId(
   skillNameById: Map<string, string>,
 ): DisplayVerificationNotice {
   if (id.startsWith('policy/')) {
-    const known = POLICY_NOTICE_FALLBACK[id]
+    const known = LEGACY_POLICY_NOTICE_FALLBACK[id]
     if (known) {
       return {
         id,
         kind: 'policy',
         kindLabel: NOTICE_KIND_LABELS.policy,
-        evidence: EVIDENCE_LEVEL_META.needs_verify,
+        evidence: UNKNOWN_EVIDENCE_FALLBACK,
         title: known.title,
         detail: known.detail,
-        isFallback: false,
+        isFallback: true,
       }
     }
     return {
@@ -180,10 +185,11 @@ function fallbackNoticeFromId(
         id,
         kind: 'skill',
         kindLabel: NOTICE_KIND_LABELS.skill,
-        evidence: EVIDENCE_LEVEL_META.needs_verify,
-        title: `招式 · ${skillName}`,
-        detail: '本次命中的该招式倍率结构或属性分段尚未完成游戏内实测，当前结果供参考对比。',
-        isFallback: false,
+        evidence: UNKNOWN_EVIDENCE_FALLBACK,
+        title: `招式 · ${skillName}（旧版标识）`,
+        detail:
+          '该条目来自旧版告警标识，仅能确认关联该招式，无法区分其证据等级为待实测（NeedsVerify）或暂定口径（Provisional）；已保留原始标识供核查。',
+        isFallback: true,
       }
     }
     return {
@@ -208,10 +214,8 @@ function fallbackNoticeFromId(
       evidence,
       title: `${sourcePrefixLabel(entry.source)} · ${label}`,
       detail:
-        entry.effect.evidence === 'provisional'
-          ? '本次计算实际命中了暂定口径增益，机制细节尚未最终确认。'
-          : '本次计算实际命中了待实测增益（如转模连续/整档、读取阶段或乘区归属存在分歧），当前按默认规则结算。',
-      isFallback: false,
+        '该条目来自旧版告警标识，已按增益定义保留对应证据等级，但旧版数据未附带新版结构化命中说明；已保留原始标识供核查。',
+      isFallback: true,
     }
   }
 
