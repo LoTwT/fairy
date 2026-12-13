@@ -1274,7 +1274,6 @@ impl Prepared<'_> {
                         has_buildup: sample_has_buildup,
                         zone_clamped: sample_zone_clamped,
                         radiance_sample_count: samples.len(),
-                        is_radiance_sample: sample.is_some(),
                     },
                 );
             }
@@ -1313,7 +1312,11 @@ impl Prepared<'_> {
             });
         }
         let mut fired = BTreeSet::new();
-        for effect in resolution.active.iter().filter(active_effect) {
+        let mut fired_relevant = trace.as_ref().map(|_| vec![false; resolution.active.len()]);
+        for (index, effect) in resolution.active.iter().enumerate() {
+            if !active_effect(&effect) {
+                continue;
+            }
             let EffectPayload::TriggeredDamage {
                 skill,
                 damage_type,
@@ -1329,10 +1332,8 @@ impl Prepared<'_> {
             {
                 continue;
             }
-            if let Some(trace) = trace.as_mut()
-                && needs_verification(effect.entry.effect.evidence)
-            {
-                trace.record_notice(effect_notice(effect.entry));
+            if let Some(relevant) = fired_relevant.as_mut() {
+                relevant[index] = true;
             }
             ensure!(
                 lineage.len() < 12 && !lineage.contains(&effect.entry.id.as_str()),
@@ -1370,6 +1371,11 @@ impl Prepared<'_> {
                 turbulence_sources,
             )?);
             lineage.pop();
+        }
+        if let (Some(trace), Some(fired_relevant)) = (trace, fired_relevant)
+            && fired_relevant.iter().any(|&hit| hit)
+        {
+            collect_triggered_damage_notices(trace, &resolution.active, fired_relevant);
         }
         Ok(totals)
     }
@@ -1761,7 +1767,6 @@ struct SampleNoticeContext<'a> {
     has_buildup: bool,
     zone_clamped: bool,
     radiance_sample_count: usize,
-    is_radiance_sample: bool,
 }
 
 fn add_sample_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
@@ -2222,9 +2227,24 @@ fn non_stat_effect_affects_hit(
                 direct_hit && kind != DamageType::TrueDamage && applies(owner)
             }
             PipelineRule::SkipDefense => {
-                kind != DamageType::TrueDamage
+                ctx.hit.rules.skip_defense
+                    && kind != DamageType::TrueDamage
                     && kind != DamageType::Sheer
-                    && (applies(provider) || virtual_team)
+                    && (applies(provider)
+                        || (virtual_team
+                            && ctx.contributor_weights.iter().all(|&(slot, weight)| {
+                                weight <= 0.0
+                                    || ctx.active.iter().any(|candidate| {
+                                        candidate.entry.effect.target_scope == TargetScope::Team
+                                            && candidate.target == EffectRecipient::Agent(slot)
+                                            && matches!(
+                                                candidate.outcome,
+                                                EffectOutcome::Rule {
+                                                    rule: PipelineRule::SkipDefense
+                                                }
+                                            )
+                                    })
+                            })))
             }
             PipelineRule::ReplaceStunWithVeilVulnerability { .. } => {
                 direct_hit && kind != DamageType::TrueDamage && applies(owner)
@@ -2235,30 +2255,60 @@ fn non_stat_effect_affects_hit(
             }
             PipelineRule::SelfRadiance => kind == DamageType::Radiance && applies(owner),
         },
-        EffectOutcome::Damage { .. } => {
-            !ctx.is_radiance_sample
-                && applies_to_event(effect.target, ctx.attack.attribution)
-                && matches!(
-                    effect.entry.effect.payload,
-                    EffectPayload::TriggeredDamage { delayed, .. }
-                        if ctx.attack.combo.include_secondary_damage
-                            && (!delayed || ctx.attack.combo.include_delayed_damage)
-                )
-        }
-        EffectOutcome::StatDelta { .. }
+        EffectOutcome::Damage { .. }
+        | EffectOutcome::StatDelta { .. }
         | EffectOutcome::State { .. }
         | EffectOutcome::EnergyGainBonus { .. } => false,
     }
 }
 
-fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
-    let mut read_stats = direct_read_stats(ctx);
-    let mut needed_states: BTreeSet<(EffectRecipient, &StateTag)> = BTreeSet::new();
-    let mut relevant = vec![false; ctx.active.len()];
+fn record_effect_dependencies<'a>(
+    effect: &effects::Applied<'a>,
+    read_stats: &mut BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage>,
+    needed_states: &mut BTreeSet<(EffectRecipient, &'a StateTag)>,
+) {
+    if let EffectPayload::StatConvert {
+        from_owner,
+        from,
+        from_stage,
+        subtract_pre_combat,
+        ..
+    } = &effect.entry.effect.payload
+        && let Some(recipient) = stat_owner_recipient(*from_owner, effect)
+    {
+        let stage = effects::read_stage_for_payload(*from_stage, &effect.entry.effect.payload);
+        record_read_stat(read_stats, recipient, stage, *from);
+        if *subtract_pre_combat {
+            let prior_stage =
+                effects::read_stage_for_payload(ReadStage::PreCombat, &effect.entry.effect.payload);
+            record_read_stat(read_stats, recipient, prior_stage, *from);
+        }
+    }
+    for &(recipient, stage, stat) in &effect.condition_deps.stats {
+        record_read_stat(read_stats, recipient, stage, stat);
+    }
+    for &(recipient, tag) in &effect.condition_deps.states {
+        needed_states.insert((recipient, tag));
+    }
+}
+
+fn propagate_effect_dependencies<'a>(
+    trace: &mut TracePath,
+    active: &[effects::Applied<'a>],
+    mut relevant: Vec<bool>,
+    mut read_stats: BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage>,
+    mut needed_states: BTreeSet<(EffectRecipient, &'a StateTag)>,
+    mut extra_match: impl FnMut(&effects::Applied<'a>) -> bool,
+) {
+    for (index, effect) in active.iter().enumerate() {
+        if relevant[index] {
+            record_effect_dependencies(effect, &mut read_stats, &mut needed_states);
+        }
+    }
 
     loop {
         let mut changed = false;
-        for (index, effect) in ctx.active.iter().enumerate() {
+        for (index, effect) in active.iter().enumerate() {
             if relevant[index] {
                 continue;
             }
@@ -2271,48 +2321,49 @@ fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'
                             .is_some_and(|&max_read| write_stage <= max_read)
                 }
                 EffectOutcome::State { tag } => needed_states.contains(&(effect.target, tag)),
-                _ => non_stat_effect_affects_hit(effect, ctx),
+                _ => extra_match(effect),
             };
             if !hits {
                 continue;
             }
             relevant[index] = true;
             changed = true;
-            if let EffectPayload::StatConvert {
-                from_owner,
-                from,
-                from_stage,
-                subtract_pre_combat,
-                ..
-            } = &effect.entry.effect.payload
-                && let Some(recipient) = stat_owner_recipient(*from_owner, effect)
-            {
-                let stage =
-                    effects::read_stage_for_payload(*from_stage, &effect.entry.effect.payload);
-                record_read_stat(&mut read_stats, recipient, stage, *from);
-                if *subtract_pre_combat {
-                    let prior_stage = effects::read_stage_for_payload(
-                        ReadStage::PreCombat,
-                        &effect.entry.effect.payload,
-                    );
-                    record_read_stat(&mut read_stats, recipient, prior_stage, *from);
-                }
-            }
-            for &(recipient, stage, stat) in &effect.condition_deps.stats {
-                record_read_stat(&mut read_stats, recipient, stage, stat);
-            }
-            for &(recipient, tag) in &effect.condition_deps.states {
-                needed_states.insert((recipient, tag));
-            }
+            record_effect_dependencies(effect, &mut read_stats, &mut needed_states);
         }
         if !changed {
             break;
         }
     }
 
-    for (index, effect) in ctx.active.iter().enumerate() {
+    for (index, effect) in active.iter().enumerate() {
         if relevant[index] && needs_verification(effect.entry.effect.evidence) {
             trace.record_notice(effect_notice(effect.entry));
         }
     }
+}
+
+fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
+    propagate_effect_dependencies(
+        trace,
+        ctx.active,
+        vec![false; ctx.active.len()],
+        direct_read_stats(ctx),
+        BTreeSet::new(),
+        |effect| non_stat_effect_affects_hit(effect, ctx),
+    );
+}
+
+fn collect_triggered_damage_notices(
+    trace: &mut TracePath,
+    active: &[effects::Applied<'_>],
+    fired_relevant: Vec<bool>,
+) {
+    propagate_effect_dependencies(
+        trace,
+        active,
+        fired_relevant,
+        BTreeMap::new(),
+        BTreeSet::new(),
+        |_| false,
+    );
 }

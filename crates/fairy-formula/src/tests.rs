@@ -3843,3 +3843,217 @@ fn verification_notices_distinguish_turbulence_default_vs_explicit_params() -> R
     );
     Ok(())
 }
+
+#[test]
+fn verification_notices_require_full_virtual_provider_skip_defense() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Wind);
+    rules.skills.push(bound_skill(
+        skill(
+            72,
+            DamageType::Anomaly,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    input.enemy = EnemySpec::Custom(EnemyParameters {
+        defense: 200.0,
+        ..enemy()
+    });
+    let hit = &mut input.combo.hits[0];
+    hit.skill = EntityId(72);
+    hit.attribution.anomaly_provider = None;
+    hit.attribution.anomaly_trigger = Some(First);
+    hit.context.buildup_threshold = Some(100.0);
+    hit.context.contributions = [First, Second]
+        .map(|slot| AnomalyContribution {
+            slot: Some(slot),
+            buildup: 50.0,
+            snapshot: None,
+        })
+        .to_vec();
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    let baseline = engine.evaluate_combo(&input)?;
+    assert!(baseline.hits[0].segments[0].zones.defense < 1.0);
+    assert!(baseline.needs_verify.is_empty());
+
+    // 1. Partial coverage (only First of 50%/50% contributors): defense still applies,
+    //    totals match baseline, and SkipDefense must NOT be reported.
+    let mut partial_input = input.clone();
+    let mut partial_skip = effect(
+        "virtual_skip_def_nv",
+        EffectPayload::PipelineRule(PipelineRule::SkipDefense),
+        TargetScope::Team,
+    );
+    partial_skip.condition = Condition::RecipientSlotIs(First);
+    partial_skip.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut partial_input, First, partial_skip);
+
+    let partial_trace = engine.evaluate_combo(&partial_input)?;
+    assert!(partial_trace.hits[0].segments[0].zones.defense < 1.0);
+    assert_eq!(partial_trace.totals, baseline.totals);
+    assert_eq!(partial_trace.totals, engine.evaluate_fast(&partial_input)?);
+    assert!(
+        partial_trace.needs_verify.is_empty(),
+        "partial virtual-provider SkipDefense must not be reported: {:?}",
+        partial_trace.needs_verify
+    );
+
+    // 2. Full coverage (both First and Second receive SkipDefense): defense is skipped
+    //    and SkipDefense IS reported.
+    let mut full_input = partial_input.clone();
+    full_input.buffs.custom_buffs[0].effect.condition = Condition::Always;
+
+    let full_trace = engine.evaluate_combo(&full_input)?;
+    assert!((full_trace.hits[0].segments[0].zones.defense - 1.0).abs() < 1e-12);
+    assert!(full_trace.totals.damage > baseline.totals.damage);
+    assert_eq!(full_trace.totals, engine.evaluate_fast(&full_input)?);
+    assert_eq!(
+        full_trace.needs_verify,
+        BTreeSet::from(["custom/virtual_skip_def_nv".to_owned()])
+    );
+
+    // 3. Enemy Consensus SkipDefense already skips defense while partial Team SkipDefense
+    //    still covers only First -> partial Team SkipDefense must NOT be blamed.
+    let mut enemy_skip_input = partial_input.clone();
+    add(
+        &mut enemy_skip_input,
+        First,
+        effect(
+            "enemy_skip_def_consensus",
+            EffectPayload::PipelineRule(PipelineRule::SkipDefense),
+            TargetScope::Enemy,
+        ),
+    );
+    let enemy_skip_trace = engine.evaluate_combo(&enemy_skip_input)?;
+    assert!((enemy_skip_trace.hits[0].segments[0].zones.defense - 1.0).abs() < 1e-12);
+    assert_eq!(
+        enemy_skip_trace.totals,
+        engine.evaluate_fast(&enemy_skip_input)?
+    );
+    assert!(
+        enemy_skip_trace.needs_verify.is_empty(),
+        "partial virtual-provider SkipDefense must not be reported when Enemy already skips defense: {:?}",
+        enemy_skip_trace.needs_verify
+    );
+    Ok(())
+}
+
+#[test]
+fn verification_notices_trace_triggered_damage_deps_with_explicit_radiance_samples() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Lumen, Element::Ice);
+    rules.skills.push(bound_skill(
+        skill(
+            73,
+            DamageType::Radiance,
+            Element::Lumen,
+            DamageSegment {
+                multiplier: 1.8,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::VerifiedInGame,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            74,
+            DamageType::RegularDirect,
+            Element::Lumen,
+            DamageSegment {
+                multiplier: 1.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    let tag = StateTag("rad_trigger_state".to_owned());
+    let mut state_grant = effect(
+        "rad_trigger_state_nv",
+        EffectPayload::StateGrant(tag.clone()),
+        TargetScope::SelfOnly,
+    );
+    state_grant.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, state_grant);
+
+    let mut triggered = effect(
+        "rad_secondary_consensus",
+        EffectPayload::TriggeredDamage {
+            skill: EntityId(74),
+            damage_type: DamageType::RegularDirect,
+            delayed: false,
+            repetitions: 1,
+        },
+        TargetScope::SelfOnly,
+    );
+    triggered.condition = Condition::And(vec![
+        Condition::SkillIs(EntityId(73)),
+        Condition::HasTag(tag),
+    ]);
+    add(&mut input, First, triggered);
+
+    // Unrelated NeedsVerify stat on Second must stay excluded (sample only uses First).
+    let mut second_atk = stat(
+        "second_unrelated_atk_nv",
+        CombatDirectAttack,
+        300.0,
+        TargetScope::SelfOnly,
+    );
+    second_atk.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, Second, second_atk);
+
+    input.combo.hits[0].skill = EntityId(73);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    input.combo.hits[0].context.radiance_samples = vec![RadianceSample {
+        provider: First,
+        element: Element::Lumen,
+        snapshot: None,
+    }];
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // 1. Secondary damage enabled: child hit fires and its top-level condition dependency IS reported,
+    //    while unrelated Second stat stays excluded.
+    let mut enabled_input = input.clone();
+    enabled_input.combo.hits[0].include_secondary_damage = true;
+    let enabled_trace = engine.evaluate_combo(&enabled_input)?;
+    assert_eq!(enabled_trace.hits.len(), 2);
+    assert_eq!(enabled_trace.totals, engine.evaluate_fast(&enabled_input)?);
+    assert_eq!(
+        enabled_trace.needs_verify,
+        BTreeSet::from(["custom/rad_trigger_state_nv".to_owned()])
+    );
+
+    // 2. Secondary damage disabled: child hit does not fire and neither state nor Second stat is reported.
+    let mut disabled_input = input.clone();
+    disabled_input.combo.hits[0].include_secondary_damage = false;
+    let disabled_trace = engine.evaluate_combo(&disabled_input)?;
+    assert_eq!(disabled_trace.hits.len(), 1);
+    assert!(disabled_trace.totals.damage < enabled_trace.totals.damage);
+    assert_eq!(
+        disabled_trace.totals,
+        engine.evaluate_fast(&disabled_input)?
+    );
+    assert!(
+        disabled_trace.needs_verify.is_empty(),
+        "disabled triggered damage must not report its condition state: {:?}",
+        disabled_trace.needs_verify
+    );
+    Ok(())
+}
