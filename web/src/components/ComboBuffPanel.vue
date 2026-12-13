@@ -452,6 +452,12 @@ const unavailableCount = computed(() => {
             >
               待实测
             </span>
+            <span
+              v-else-if="group.entries.some((e) => e.effect.evidence === 'provisional')"
+              class="shrink-0 rounded-[4px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]"
+            >
+              暂定
+            </span>
           </div>
 
           <div

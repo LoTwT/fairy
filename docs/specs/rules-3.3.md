@@ -159,7 +159,7 @@ cargo run -p fairy-cli -- data review-sheet 3.3 --entity character --zzzhp <loca
 
 ## 输出
 
-`calc` 输出组合总量、逐命中乘区、四阶段面板、各目标增益归因和待确认项。`--toggle-diff` 或 `--toggle-group` 对同一输入重新计算开关两端。相对伤害变化使用关闭时的期望伤害作分母，分母为零时输出空值。
+`calc` 输出组合总量、逐命中乘区、四阶段面板、各目标增益归因、待确认标识 `needs_verify` 及结构化中文说明 `verification_notices`（仅记录本次实际参与结算且尚未完成实测的招式、增益与机制边界，并附带证据等级）。`--toggle-diff` 或 `--toggle-group` 对同一输入重新计算开关两端。相对伤害变化使用关闭时的期望伤害作分母，分母为零时输出空值。
 
 耀变含多份虚曜时，`radiance_samples` 按输入顺序记录每份样本实际使用的面板及效果。样本关联 `segments` 中左闭右开的段索引。顶层记录招式本身的触发上下文。
 

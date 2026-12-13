@@ -676,7 +676,7 @@ pub fn source_slot(source: &EffectSource) -> Option<AgentSlot> {
     }
 }
 
-fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
+pub(crate) fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
     match source {
         EffectSource::Enemy { .. } => Some(EffectRecipient::Enemy),
         EffectSource::Bangboo { .. } => Some(EffectRecipient::Bangboo),
@@ -694,6 +694,15 @@ fn source_key(source: &EffectSource) -> (u8, u64, &str) {
         EffectSource::Field { id } => (5, 0, id),
         EffectSource::Custom { id, .. } => (6, 0, id),
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum PanelReadStage {
+    Base,
+    PreBeforeConversion,
+    PreCombat,
+    CombatBeforeConversion,
+    Final,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -714,6 +723,32 @@ fn phase(payload: &EffectPayload) -> Phase {
         }
         EffectPayload::StatConvert { .. } => Phase::CombatConvert,
         _ => Phase::CombatDirect,
+    }
+}
+
+pub(crate) fn effect_write_stage(payload: &EffectPayload) -> PanelReadStage {
+    match phase(payload) {
+        Phase::PreDirect => PanelReadStage::PreBeforeConversion,
+        Phase::PreConvert => PanelReadStage::PreCombat,
+        Phase::CombatDirect => PanelReadStage::CombatBeforeConversion,
+        Phase::CombatConvert => PanelReadStage::Final,
+    }
+}
+
+pub(crate) fn read_stage_for_payload(stage: ReadStage, payload: &EffectPayload) -> PanelReadStage {
+    read_stage_for_phase(stage, phase(payload))
+}
+
+fn read_stage_for_phase(stage: ReadStage, phase: Phase) -> PanelReadStage {
+    match (phase, stage) {
+        (_, ReadStage::Base) => PanelReadStage::Base,
+        (Phase::PreDirect | Phase::PreConvert, _) => PanelReadStage::PreBeforeConversion,
+        (Phase::CombatDirect | Phase::CombatConvert, ReadStage::PreCombat) => {
+            PanelReadStage::PreCombat
+        }
+        (Phase::CombatDirect | Phase::CombatConvert, ReadStage::CombatBeforeConversion) => {
+            PanelReadStage::CombatBeforeConversion
+        }
     }
 }
 
@@ -749,10 +784,24 @@ pub struct Resolution<'a> {
     pub trace: Vec<ResolvedEffect>,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct ConditionDeps<'a> {
+    pub(crate) stats: Vec<(EffectRecipient, PanelReadStage, StatKey)>,
+    pub(crate) states: Vec<(EffectRecipient, &'a StateTag)>,
+}
+
+impl<'a> ConditionDeps<'a> {
+    fn extend(&mut self, other: Self) {
+        self.stats.extend(other.stats);
+        self.states.extend(other.states);
+    }
+}
+
 pub struct Applied<'a> {
     pub entry: &'a BuffEntry,
     pub target: EffectRecipient,
     pub outcome: EffectOutcome,
+    pub(crate) condition_deps: ConditionDeps<'a>,
 }
 
 struct Contexts<'a> {
@@ -924,6 +973,84 @@ impl Contexts<'_> {
             Condition::SourceEntryStacksAtLeast { id, minimum } => self
                 .source_entry(candidate.entry, id)
                 .is_some_and(|entry| entry.control.stacks >= *minimum),
+        })
+    }
+
+    fn condition_with_deps<'a>(
+        &self,
+        condition: &'a Condition,
+        candidate: Candidate<'a>,
+        states: &Blackboard<'a>,
+        phase: Phase,
+    ) -> Result<(bool, ConditionDeps<'a>)> {
+        Ok(match condition {
+            Condition::And(children) => {
+                let mut deps = ConditionDeps::default();
+                for child in children {
+                    let (matched, child_deps) =
+                        self.condition_with_deps(child, candidate, states, phase)?;
+                    deps.extend(child_deps);
+                    if !matched {
+                        return Ok((false, deps));
+                    }
+                }
+                (true, deps)
+            }
+            Condition::Or(children) => {
+                let mut all_deps = ConditionDeps::default();
+                for child in children {
+                    let (matched, child_deps) =
+                        self.condition_with_deps(child, candidate, states, phase)?;
+                    if matched {
+                        return Ok((true, child_deps));
+                    }
+                    all_deps.extend(child_deps);
+                }
+                (false, all_deps)
+            }
+            Condition::Not(child) => {
+                let (matched, child_deps) =
+                    self.condition_with_deps(child, candidate, states, phase)?;
+                (!matched, child_deps)
+            }
+            Condition::HasTag(tag) => {
+                match visible_state_recipients(candidate, self.event, tag)
+                    .find(|&recipient| states.contains(&(recipient, tag)))
+                {
+                    Some(recipient) => (
+                        true,
+                        ConditionDeps {
+                            stats: Vec::new(),
+                            states: vec![(recipient, tag)],
+                        },
+                    ),
+                    None => (false, ConditionDeps::default()),
+                }
+            }
+            Condition::StatAtLeast {
+                owner,
+                stat,
+                stage,
+                minimum,
+            } => {
+                let value = self.read(*stage, *owner, *stat, candidate)?;
+                let recipient = owner_target(*owner, candidate)?;
+                (
+                    value >= *minimum,
+                    ConditionDeps {
+                        stats: vec![(
+                            recipient,
+                            read_stage_for_phase(*stage, phase),
+                            stat.panel_key(),
+                        )],
+                        states: Vec::new(),
+                    },
+                )
+            }
+            _ => (
+                self.condition(condition, candidate, states)?,
+                ConditionDeps::default(),
+            ),
         })
     }
 }
@@ -1297,6 +1424,7 @@ fn compute<'a>(
             entry,
             target: candidate.target,
             outcome,
+            condition_deps: ConditionDeps::default(),
         });
     }
     Ok((deltas, tags, active))
@@ -1503,6 +1631,27 @@ fn resolve_snapshot<'a>(
                 compute(in_phase(Phase::CombatConvert), &candidates, &ctx, registry)?;
             panel::add_deltas(&mut combat_deltas, &conversion);
             active.extend(applied);
+            if keep_trace {
+                for item in &mut active {
+                    let effect_phase = phase(&item.entry.effect.payload);
+                    let (context, active_states) = match effect_phase {
+                        Phase::PreDirect | Phase::PreConvert => (&pre_context, &empty_states),
+                        Phase::CombatDirect | Phase::CombatConvert => (&ctx, &states),
+                    };
+                    let candidate = Candidate {
+                        entry: item.entry,
+                        target: item.target,
+                    };
+                    item.condition_deps = context
+                        .condition_with_deps(
+                            &item.entry.effect.condition,
+                            candidate,
+                            active_states,
+                            effect_phase,
+                        )?
+                        .1;
+                }
+            }
             break (
                 pre_combat,
                 combat,
