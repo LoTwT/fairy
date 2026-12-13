@@ -398,19 +398,15 @@ export function useWorkbench() {
     }
 
     // Prune orphaned custom_skills whose owner agent is no longer in the team,
-    // preserving valid custom_skills owned by remaining team members.
+    // preserving valid custom_skills owned by remaining team members even if unreferenced.
     if (calcInput.value.custom_skills.length > 0) {
       const occupiedAgentIds = new Set<number>([calcInput.value.team.first.agent])
       if (calcInput.value.team.second) occupiedAgentIds.add(calcInput.value.team.second.agent)
       if (calcInput.value.team.third) occupiedAgentIds.add(calcInput.value.team.third.agent)
-      const referencedSkillIds = new Set(combo.hits.map((hit) => hit.skill))
       calcInput.value.custom_skills = calcInput.value.custom_skills.filter((skill) => {
         if (!skill || typeof skill !== 'object') return false
-        const rec = skill as { id?: unknown; owner?: unknown }
-        if (typeof rec.owner !== 'number' || !occupiedAgentIds.has(rec.owner)) {
-          return false
-        }
-        return typeof rec.id !== 'number' || referencedSkillIds.has(rec.id)
+        const rec = skill as { owner?: unknown }
+        return typeof rec.owner === 'number' && occupiedAgentIds.has(rec.owner)
       })
     }
   }

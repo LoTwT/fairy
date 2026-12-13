@@ -1399,6 +1399,26 @@ it('prunes orphaned custom_skills on teammate removal and normalizes inactive bo
   expect((store.calcInput.value!.custom_skills[0] as { owner: number }).owner).toBe(1091)
   expect(store.buildSanitizedSnapshotJson()).toBeTruthy()
 
+  // Finding 12: unreferenced custom_skill of an in-team agent is preserved across unrelated slot edits
+  store.calcInput.value!.combo.hits = [
+    {
+      skill: 1091001,
+      repetitions: 1,
+      target_stunned: false,
+      attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+      include_delayed_damage: true,
+      include_secondary_damage: true,
+    },
+  ]
+  await store.selectAgentForSlot('third', 1011)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(store.calcInput.value!.custom_skills).toHaveLength(1)
+  expect((store.calcInput.value!.custom_skills[0] as { id: number }).id).toBe(30010910)
+  const exportedPreserved = store.buildSanitizedSnapshotJson()!
+  expect(JSON.parse(exportedPreserved).input.custom_skills.map((s: { id: number }) => s.id)).toEqual([
+    30010910,
+  ])
+
   // Finding 11a: select 3.4-only boss, then switch to 3.3 bundle -> selectedBossKey normalized to boss-70
   store.enemyUiMode.value = 'boss'
   store.selectedBossKey.value = 'deadly-assault/34-only#boss'

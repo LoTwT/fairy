@@ -961,6 +961,45 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       expect(refreshedSwap.calcInput.value!.team.second?.agent).toBe(1031)
       expect(refreshedSwap.trace.value!.totals).toEqual(store.trace.value!.totals)
 
+      // Finding 12 (real WASM): unrelated slot edit must preserve unreferenced custom_skills of in-team agents
+      await store.setComboMode('preset')
+      await store.selectAgentForSlot('second', 1561)
+      await store.selectRotationPreset('charred-anomaly')
+      await store.setComboMode('custom')
+      const fioniCustomSkill = store.calcInput.value!.custom_skills.find(
+        (s) => (s as { owner: number }).owner === 1641,
+      ) as { id: number; owner: number } | undefined
+      expect(fioniCustomSkill?.id).toBe(30016410)
+      const hitIdxToRemove = store.calcInput.value!.combo.hits.findIndex(
+        (h) => h.skill === 30016410,
+      )
+      expect(hitIdxToRemove).toBeGreaterThanOrEqual(0)
+      store.removeCustomHit(hitIdxToRemove)
+      await store.runEvaluateNow()
+      const exportedUnref = store.buildSanitizedSnapshotJson()!
+      await store.importBuildSnapshotJson(exportedUnref)
+      expect(
+        store.calcInput.value!.custom_skills.map((s) => (s as { id: number }).id),
+      ).toEqual([30016410, 30015610])
+
+      // Add Nicole (1031) into empty slot 3 -> Fioni (1641) is still in team so 30016410 must be preserved
+      await store.selectAgentForSlot('third', 1031)
+      await store.runEvaluateNow()
+      expect(store.evalError.value).toBeNull()
+      const exportedAfterSlot3 = store.buildSanitizedSnapshotJson()!
+      const parsedAfterSlot3 = JSON.parse(exportedAfterSlot3)
+      expect(
+        parsedAfterSlot3.input.custom_skills.map((s: { id: number }) => s.id),
+      ).toEqual([30016410, 30015610])
+
+      const refreshedSlot3 = useWorkbench()
+      await refreshedSlot3.bootBundle()
+      expect(refreshedSlot3.snapshotError.value).toBeNull()
+      expect(
+        refreshedSlot3.calcInput.value!.custom_skills.map((s) => (s as { id: number }).id),
+      ).toEqual([30016410, 30015610])
+      expect(refreshedSlot3.trace.value!.totals).toEqual(store.trace.value!.totals)
+
       // Strict import ownership validation must remain intact
       const tamperedOrphan = JSON.parse(exportedAfterRemove)
       tamperedOrphan.input.custom_skills.push({
