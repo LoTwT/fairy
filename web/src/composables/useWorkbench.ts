@@ -17,6 +17,7 @@ import {
   loadSanitizedAgents,
   loadSanitizedInventory,
   loadThemePreference,
+  mergeInventory,
   saveSanitizedAgents,
   saveSanitizedInventory,
   saveThemePreference,
@@ -33,7 +34,6 @@ import type {
   ComboEntry,
   DiscBuildInput,
   DiscPiece,
-  Element,
   EnemyParameters,
   FieldPresetSummary,
   FieldStageSummary,
@@ -41,6 +41,7 @@ import type {
   ImportResult,
   ImportedAgent,
   InventoryDisc,
+  LoadoutResult,
   NamedStatSheet,
   OptimizeObjective,
   OptimizeReport,
@@ -244,9 +245,15 @@ export function useWorkbench() {
   let evalSeq = 0
   let presetSeq = 0
   let analysisSeq = 0
+  let inventoryRevision = 0
+  const evaluatedRevision = ref(-1)
+  const hasCurrentResult = computed(() => evaluatedRevision.value === inputRevision.value)
 
   function bumpRevision(): number {
     inputRevision.value += 1
+    analysisReport.value = null
+    analysisError.value = null
+    clearToggleDiffs()
     return inputRevision.value
   }
 
@@ -343,57 +350,45 @@ export function useWorkbench() {
       }
     }
 
-    if (removed) {
-      const remainingHits = calcInput.value.combo.hits
-        .filter((hit) => hit.attribution.owner !== slot)
-        .map((hit) => ({
-          ...hit,
-          attribution: {
-            owner: hit.attribution.owner,
-            anomaly_provider:
-              hit.attribution.anomaly_provider === slot ? null : hit.attribution.anomaly_provider,
-            anomaly_trigger:
-              hit.attribution.anomaly_trigger === slot ? null : hit.attribution.anomaly_trigger,
-          },
-        }))
+    if (comboMode.value === 'preset') return
+    const { combo } = calcInput.value
+    if (slot === 'first') {
+      calcInput.value.custom_skills = []
+      combo.hits = combo.hits.filter((hit) => hit.attribution.owner !== slot)
+      const first = defaultHit('first')
+      if (first) combo.hits.unshift(first)
+    } else if (removed) {
+      combo.hits = combo.hits.filter((hit) => hit.attribution.owner !== slot)
+      if (!combo.hits.length) {
+        const first = defaultHit('first')
+        if (first) combo.hits.push(first)
+      }
+    }
 
-      if (remainingHits.length > 0) {
-        calcInput.value.combo.hits = remainingHits
-      } else {
-        const firstSkills = firstAgentCatalog.value?.skills ?? []
-        if (firstSkills[0]) {
-          calcInput.value.combo.hits = [
-            {
-              skill: firstSkills[0].id,
-              repetitions: 1,
-              target_stunned: false,
-              attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
-              include_delayed_damage: true,
-              include_secondary_damage: true,
-            },
-          ]
+    for (const hit of combo.hits) {
+      if (hit.context?.radiance_samples?.some((sample) => sample.provider === slot)) {
+        hit.context.radiance_samples = []
+      }
+      if (removed) {
+        if (hit.attribution.anomaly_provider === slot) hit.attribution.anomaly_provider = null
+        if (hit.attribution.anomaly_trigger === slot) hit.attribution.anomaly_trigger = null
+      } else if (slot !== 'first' && hit.attribution.owner === slot) {
+        const replacement = defaultHit(slot)
+        if (replacement) {
+          hit.skill = replacement.skill
+          hit.attribution = replacement.attribution
+          delete hit.context
         }
       }
-    } else if (slot !== 'first') {
-      // Agent replaced in slot 2/3: re-map any hits owned by that slot to the new agent's first skill
-      const newBuild = getSlotBuild(slot)
-      const newSkills = newBuild ? (agentPresetMap[newBuild.agent]?.skills ?? []) : []
-      calcInput.value.combo.hits = calcInput.value.combo.hits.filter((hit) => {
-        if (hit.attribution.owner !== slot) return true
-        if (newSkills.some((s) => s.id === hit.skill)) return true
-        if (newSkills[0]) {
-          hit.skill = newSkills[0].id
-          return true
-        }
-        return false
-      })
     }
   }
 
   async function ensureAgentPresets(agentId: number): Promise<AgentPresetCatalog | null> {
     if (agentPresetMap[agentId]) return agentPresetMap[agentId]
+    const bundle = bundleInfo.value
     try {
       const data = await engineClient.listAgentPresets(agentId)
+      if (bundle !== bundleInfo.value) return null
       agentPresetMap[agentId] = data
       return data
     } catch {
@@ -420,6 +415,15 @@ export function useWorkbench() {
     }
   }
 
+  function failEvaluation(err: unknown) {
+    trace.value = null
+    analysisReport.value = null
+    ++analysisSeq
+    analyzing.value = false
+    evaluatedRevision.value = -1
+    evalError.value = err instanceof Error ? err.message : String(err)
+  }
+
   async function runEvaluateNow() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
     const seq = ++evalSeq
@@ -429,16 +433,20 @@ export function useWorkbench() {
     clearToggleDiffs()
     try {
       const snapshot = cloneJson(calcInput.value)
-      const result = await engineClient.evaluateCombo(snapshot)
+      const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
+      const result = await engineClient.evaluateCombo(snapshot, boss)
       if (seq !== evalSeq || rev !== inputRevision.value) return
-      trace.value = result
+      calcInput.value.enemy = result.enemy
+      calcInput.value.buffs = result.buffs
+      trace.value = result.trace
+      evaluatedRevision.value = rev
       if (activeTab.value === 'analysis') {
         void runAnalysis()
       }
     } catch (err) {
       if (err instanceof StaleRequestError) return
       if (seq !== evalSeq || rev !== inputRevision.value) return
-      evalError.value = err instanceof Error ? err.message : String(err)
+      failEvaluation(err)
     } finally {
       if (seq === evalSeq) {
         evaluating.value = false
@@ -461,7 +469,9 @@ export function useWorkbench() {
     preserveBuffOverrides?: boolean
   }) {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (evaluateDebounceTimer) clearTimeout(evaluateDebounceTimer)
     const seq = ++presetSeq
+    const rev = bumpRevision()
     const current = calcInput.value
     const prevBuffs = options?.preserveBuffOverrides ? cloneJson(current.buffs) : null
 
@@ -500,7 +510,7 @@ export function useWorkbench() {
     evalError.value = null
     try {
       const output = await engineClient.buildPresetInput(req)
-      if (seq !== presetSeq) return
+      if (seq !== presetSeq || rev !== inputRevision.value) return
 
       normalizePanelInputsInPlace(output.input)
 
@@ -530,7 +540,6 @@ export function useWorkbench() {
         samplePanelSlots.second = Boolean(output.input.team.second?.build.mode === 'panel')
         samplePanelSlots.third = Boolean(output.input.team.third?.build.mode === 'panel')
       }
-      bumpRevision()
       selectedRotationId.value = output.rotation_id
       selectedRotationMeta.value = {
         id: output.rotation_id,
@@ -543,16 +552,22 @@ export function useWorkbench() {
         output.input.team.second ? ensureAgentPresets(output.input.team.second.agent) : null,
         output.input.team.third ? ensureAgentPresets(output.input.team.third.agent) : null,
       ])
-      if (seq !== presetSeq) return
+      if (seq !== presetSeq || rev !== inputRevision.value) return
       await runEvaluateNow()
     } catch (err) {
-      if (seq !== presetSeq) return
-      evalError.value = err instanceof Error ? err.message : String(err)
+      if (seq !== presetSeq || rev !== inputRevision.value) return
+      failEvaluation(err)
       evaluating.value = false
     }
   }
 
   async function initializeWorkbenchAfterBundle(info: ActiveBundleInfo) {
+    ++presetSeq
+    bumpRevision()
+    trace.value = null
+    invalidateOptimization()
+    for (const key of Object.keys(agentPresetMap)) delete agentPresetMap[Number(key)]
+    slotBuildDrafts.clear()
     bundleInfo.value = info
     bundleStatus.value = 'ready'
     bundleError.value = null
@@ -660,88 +675,51 @@ export function useWorkbench() {
   }
 
   // Team & Agent mutations
-  async function selectAgentForSlot(slot: AgentSlot, agentId: number) {
+  async function replaceSlotBuild(slot: AgentSlot, build: AgentBuildInput, sample: boolean) {
     if (!calcInput.value) return
+    bumpRevision()
     const existing = getSlotBuild(slot)
-    if (existing) {
-      saveDraftForSlot(slot, existing)
-    }
-    const agentMeta = findAgentMeta(agentId)
-
-    // Prefer imported agent build if available, else create tailored sample panel build for this specialty/element
-    const importedMatch = importedAgents.value.find((a) => a.build.agent === agentId)
-    let nextBuild: AgentBuildInput
-    if (importedMatch) {
-      nextBuild = cloneJson(importedMatch.build)
-      samplePanelSlots[slot] = false
-    } else {
-      nextBuild = createDefaultPanelBuild(agentId, agentMeta)
-      samplePanelSlots[slot] = true
-    }
-
-    setSlotBuild(slot, nextBuild)
-    await ensureAgentPresets(agentId)
-    cleanupSlotOverridesAndHits(slot, false)
-
-    if (slot === 'first') {
+    if (existing) saveDraftForSlot(slot, existing)
+    const changedAgent = existing?.agent !== build.agent
+    setSlotBuild(slot, build)
+    samplePanelSlots[slot] = sample
+    if (!sample) saveDraftForSlot(slot, build)
+    if (slot === 'first' && changedAgent) {
       selectedTeamPresetId.value = 'none'
-      if (comboMode.value === 'preset') {
-        selectedRotationId.value = 'auto'
-        await assembleFromPreset({ preserveBuffOverrides: false })
-      } else {
-        const presets = agentPresetMap[agentId]
-        const firstSkill = presets?.skills[0]
-        if (firstSkill) {
-          calcInput.value.combo.hits = [
-            {
-              skill: firstSkill.id,
-              repetitions: 1,
-              target_stunned: false,
-              attribution: {
-                owner: 'first',
-                anomaly_provider: null,
-                anomaly_trigger: null,
-              },
-              include_delayed_damage: true,
-              include_secondary_damage: true,
-            },
-          ]
-          calcInput.value.custom_skills = []
-        }
-        scheduleEvaluate(60)
-      }
-    } else {
-      scheduleEvaluate(80)
+      selectedRotationId.value = 'auto'
+      selectedRotationMeta.value = null
     }
+    const current = getSlotBuild(slot)
+    await ensureAgentPresets(build.agent)
+    if (getSlotBuild(slot) !== current) return
+    if (changedAgent) cleanupSlotOverridesAndHits(slot, false)
+    await refreshTeamComposition()
   }
 
-  async function applyImportedAgentToSlot(slot: AgentSlot, imported: ImportedAgent) {
-    if (!calcInput.value) return
-    const existing = getSlotBuild(slot)
-    if (existing) {
-      saveDraftForSlot(slot, existing)
-    }
-    const next = cloneJson(imported.build)
-    setSlotBuild(slot, next)
-    saveDraftForSlot(slot, next)
-    samplePanelSlots[slot] = false
-    await ensureAgentPresets(imported.build.agent)
-    cleanupSlotOverridesAndHits(slot, false)
-
-    if (slot === 'first' && comboMode.value === 'preset') {
-      selectedRotationId.value = 'auto'
-      await assembleFromPreset()
+  async function refreshTeamComposition() {
+    if (comboMode.value === 'preset') {
+      await assembleFromPreset({ preserveBuffOverrides: true })
     } else {
       scheduleEvaluate(60)
     }
+  }
+
+  async function selectAgentForSlot(slot: AgentSlot, agentId: number) {
+    const imported = importedAgents.value.find((a) => a.build.agent === agentId)
+    const build = imported
+      ? cloneJson(imported.build)
+      : createDefaultPanelBuild(agentId, findAgentMeta(agentId))
+    await replaceSlotBuild(slot, build, !imported)
+  }
+
+  async function applyImportedAgentToSlot(slot: AgentSlot, imported: ImportedAgent) {
+    await replaceSlotBuild(slot, cloneJson(imported.build), false)
     showNotice(`已将「${imported.name}」应用到${slot === 'first' ? ' 1 ' : slot === 'second' ? ' 2 ' : ' 3 '}号位`)
   }
 
   async function applyTeamPreset(teamPresetId: string) {
     if (!calcInput.value || teamPresetId === 'none') return
-    // Clean stale slot 2 & 3 buff overrides and explicitly replace teammates
-    cleanupSlotOverridesAndHits('second', true)
-    cleanupSlotOverridesAndHits('third', true)
+    comboMode.value = 'preset'
     selectedTeamPresetId.value = teamPresetId
     await assembleFromPreset({
       team: teamPresetId,
@@ -752,7 +730,7 @@ export function useWorkbench() {
     showNotice('已按参考配队填充 2 / 3 号位与推荐增益')
   }
 
-  function removeTeammate(slot: 'second' | 'third') {
+  async function removeTeammate(slot: 'second' | 'third') {
     if (!calcInput.value) return
     const existing = getSlotBuild(slot)
     if (existing) {
@@ -764,7 +742,7 @@ export function useWorkbench() {
     if (activeSlot.value === slot) activeSlot.value = 'first'
     if (analysisSlot.value === slot) analysisSlot.value = 'first'
     if (optSlot.value === slot) optSlot.value = 'first'
-    scheduleEvaluate(80)
+    await refreshTeamComposition()
   }
 
   function updateSlotBuildMode(slot: AgentSlot, mode: 'panel' | 'disc') {
@@ -948,35 +926,6 @@ export function useWorkbench() {
       }
     } else if (enemyUiMode.value === 'boss') {
       calcInput.value.field = null
-      const key = selectedBossKey.value
-      if (key === 'boss-70' || key === 'boss-70-weak' || key === 'boss-70-resist') {
-        const base = createDefaultCustomEnemy()
-        const firstEl = findAgentMeta(calcInput.value.team.first.agent)?.element
-        if (firstEl) {
-          const resEl: Element =
-            firstEl === 'frost'
-              ? 'ice'
-              : firstEl === 'auric_ink'
-                ? 'ether'
-                : firstEl === 'honed_edge'
-                  ? 'physical'
-                  : firstEl === 'genesis_flare'
-                    ? 'fire'
-                    : firstEl
-          if (key === 'boss-70-weak') {
-            base.weakness = [resEl]
-            base.damage_resistance = { [resEl]: -0.2 }
-          } else if (key === 'boss-70-resist') {
-            base.damage_resistance = { [resEl]: 0.2 }
-          }
-        }
-        calcInput.value.enemy = { mode: 'custom', input: base }
-      } else {
-        calcInput.value.enemy = {
-          mode: 'preset',
-          input: { id: key, overrides: {} },
-        }
-      }
     } else {
       calcInput.value.field = null
       calcInput.value.enemy = {
@@ -1019,24 +968,8 @@ export function useWorkbench() {
       await assembleFromPreset({ preserveBuffOverrides: true })
     } else if (calcInput.value) {
       if (calcInput.value.combo.hits.length === 0) {
-        const presets = firstAgentCatalog.value
-        const firstSkill = presets?.skills[0]
-        if (firstSkill) {
-          calcInput.value.combo.hits = [
-            {
-              skill: firstSkill.id,
-              repetitions: 1,
-              target_stunned: false,
-              attribution: {
-                owner: 'first',
-                anomaly_provider: null,
-                anomaly_trigger: null,
-              },
-              include_delayed_damage: true,
-              include_secondary_damage: true,
-            },
-          ]
-        }
+        const first = defaultHit('first')
+        if (first) calcInput.value.combo.hits.push(first)
       }
       scheduleEvaluate(60)
     }
@@ -1048,14 +981,11 @@ export function useWorkbench() {
     await assembleFromPreset({ rotation: rotationId, preserveBuffOverrides: true })
   }
 
-  function addCustomHit(owner: AgentSlot = 'first') {
-    if (!calcInput.value) return
-    const slotBuild = getSlotBuild(owner)
-    if (!slotBuild) return
-    const presets = agentPresetMap[slotBuild.agent]
-    const skill = presets?.skills[0]
-    if (!skill) return
-    const entry: ComboEntry = {
+  function defaultHit(owner: AgentSlot): ComboEntry | null {
+    const build = getSlotBuild(owner)
+    const skill = build && agentPresetMap[build.agent]?.skills[0]
+    if (!skill) return null
+    return {
       skill: skill.id,
       repetitions: 1,
       target_stunned: false,
@@ -1067,6 +997,11 @@ export function useWorkbench() {
       include_delayed_damage: true,
       include_secondary_damage: true,
     }
+  }
+
+  function addCustomHit(owner: AgentSlot = 'first') {
+    const entry = defaultHit(owner)
+    if (!calcInput.value || !entry) return
     calcInput.value.combo.hits.push(entry)
     scheduleEvaluate(60)
   }
@@ -1176,6 +1111,7 @@ export function useWorkbench() {
   // Analysis (revision-guarded)
   async function runAnalysis() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (!hasCurrentResult.value) return
     if (!getSlotBuild(analysisSlot.value)) {
       analysisSlot.value = 'first'
     }
@@ -1194,6 +1130,7 @@ export function useWorkbench() {
     } catch (err) {
       if (err instanceof StaleRequestError) return
       if (seq !== analysisSeq || rev !== inputRevision.value) return
+      analysisReport.value = null
       analysisError.value = err instanceof Error ? err.message : String(err)
     } finally {
       if (seq === analysisSeq) {
@@ -1211,8 +1148,24 @@ export function useWorkbench() {
     return counts.every((c) => c > 0)
   })
 
+  function invalidateOptimization() {
+    inventoryRevision++
+    optimizeReport.value = null
+    optimizeBinding.value = null
+    optimizeError.value = null
+    if (optimizing.value) {
+      optimizing.value = false
+      void engineClient.abortOptimize()
+    }
+  }
+
   async function runOptimize() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (!hasCurrentResult.value) {
+      optimizeError.value = '请等待当前配置计算成功后再求解。'
+      return
+    }
+    const inventoryAtStart = inventoryRevision
     if (!inventoryHasAllSixSlots.value) {
       optimizeError.value = '当前本地背包尚未覆盖 1–6 号位全部槽位，请先导入完整驱动盘背包。'
       return
@@ -1265,6 +1218,7 @@ export function useWorkbench() {
         max_evaluations: null,
         enable_pruning: true,
       })
+      if (inventoryAtStart !== inventoryRevision) return
       optimizeReport.value = report
       optimizeBinding.value = {
         slot: targetSlot,
@@ -1273,13 +1227,14 @@ export function useWorkbench() {
         inputRevision: boundRev,
       }
     } catch (err) {
+      if (inventoryAtStart !== inventoryRevision) return
       if (err instanceof AbortedSearchError) {
         optimizeError.value = err.message
       } else if (!(err instanceof StaleRequestError)) {
         optimizeError.value = err instanceof Error ? err.message : String(err)
       }
     } finally {
-      optimizing.value = false
+      if (inventoryAtStart === inventoryRevision) optimizing.value = false
     }
   }
 
@@ -1291,17 +1246,28 @@ export function useWorkbench() {
   }
 
   async function applyOptimizedLoadout(
-    discs: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece],
-    discIds: [string, string, string, string, string, string],
+    discs: LoadoutResult['discs'],
+    discIds: LoadoutResult['disc_ids'],
   ) {
     const binding = optimizeBinding.value
-    const targetSlot = binding?.slot ?? optSlot.value
+    const currentResult = optimizeReport.value?.results.some(
+      (row) => row.discs === discs && row.disc_ids === discIds,
+    )
+    const matchesInventory = discIds.every((id, index) => {
+      const disc = inventoryDiscs.value.find((item) => item.id === id)
+      return disc?.slot === index + 1 && JSON.stringify(disc.piece) === JSON.stringify(discs[index])
+    })
+    if (!binding || !currentResult || !matchesInventory) {
+      optimizeError.value = '背包或求解结果已变更，请重新求解后再应用。'
+      return
+    }
+    const targetSlot = binding.slot
     const build = getSlotBuild(targetSlot)
     if (!build) {
       optimizeError.value = '目标槽位当前为空，无法应用优选方案。'
       return
     }
-    if (binding && build.agent !== binding.agentId) {
+    if (build.agent !== binding.agentId) {
       optimizeError.value = `求解目标为「${binding.agentName}」，但当前槽位已更换为其他代理人，请重新求解后再应用。`
       return
     }
@@ -1333,6 +1299,7 @@ export function useWorkbench() {
     activeTab.value = 'whitebox'
     bumpRevision()
     await runEvaluateNow()
+    if (!hasCurrentResult.value) return
     showNotice(
       `已将优选 6 件盘应用到${targetSlot === 'first' ? ' 1 ' : targetSlot === 'second' ? ' 2 ' : ' 3 '}号位（${findAgentMeta(agentId)?.name ?? ''}）并更新背包装备归属`,
     )
@@ -1344,7 +1311,9 @@ export function useWorkbench() {
     format: ImportFormat,
     mergeMode: ImportMergeMode = 'merge',
   ): Promise<ImportResult> {
+    const bundle = bundleInfo.value
     const result = await engineClient.importJson(payload, format)
+    if (bundle !== bundleInfo.value) throw new Error('运行包已切换，请重新导入。')
     lastImportResult.value = result
 
     if (result.agents.length > 0) {
@@ -1360,18 +1329,10 @@ export function useWorkbench() {
     }
 
     if (result.inventory.length > 0) {
-      if (mergeMode === 'replace-inventory') {
-        inventoryDiscs.value = result.inventory
-      } else {
-        const byId = new Map<string, InventoryDisc>()
-        for (const existing of inventoryDiscs.value) {
-          byId.set(existing.id, existing)
-        }
-        for (const added of result.inventory) {
-          byId.set(added.id, added)
-        }
-        inventoryDiscs.value = Array.from(byId.values())
-      }
+      invalidateOptimization()
+      inventoryDiscs.value = mergeMode === 'replace-inventory'
+        ? result.inventory
+        : mergeInventory(inventoryDiscs.value, result.inventory, payload)
       saveSanitizedInventory(inventoryDiscs.value)
     }
 
@@ -1379,6 +1340,7 @@ export function useWorkbench() {
   }
 
   function clearImportedUserData() {
+    invalidateOptimization()
     importedAgents.value = []
     inventoryDiscs.value = []
     lastImportResult.value = null
@@ -1387,7 +1349,7 @@ export function useWorkbench() {
   }
 
   function exportSanitizedBuildJson() {
-    if (!calcInput.value) return
+    if (!calcInput.value || !hasCurrentResult.value) return
     const text = serializeSanitizedCalculationInput(calcInput.value)
     const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -1420,6 +1382,7 @@ export function useWorkbench() {
     activeTab,
     activeSlot,
     inputRevision,
+    hasCurrentResult,
     bundleStatus,
     bundleError,
     bundleInfo,

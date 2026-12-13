@@ -2,8 +2,14 @@
 
 use std::fmt::Display;
 
-use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
-use fairy_schema::{Element, EntityId, RuntimeBundle, RuntimeBundleError, Specialty};
+use fairy_formula::{
+    effects::CustomRuleRegistry,
+    pipeline::{Engine, TracePath},
+};
+use fairy_schema::{
+    BuffControlOverride, CalculationInput, Element, EnemySpec, EntityId, RuntimeBundle,
+    RuntimeBundleError, Specialty,
+};
 use fairy_solver::{analysis, import::import_external_json_with_engine, optimizer, preset};
 use serde::{Serialize, de::DeserializeOwned};
 use wasm_bindgen::prelude::*;
@@ -74,6 +80,13 @@ struct BossEncounterIndexItem<'a> {
     resistant: &'a [Element],
 }
 
+#[derive(Serialize)]
+struct WorkbenchEvaluation {
+    enemy: EnemySpec,
+    buffs: BuffControlOverride,
+    trace: TracePath,
+}
+
 #[wasm_bindgen]
 pub struct FairyEngine {
     bundle: RuntimeBundle,
@@ -100,6 +113,15 @@ impl FairyEngine {
 
     pub fn catalog_index_json(&self) -> Result<String, JsValue> {
         self.catalog_index_json_rust().map_err(to_js_error)
+    }
+
+    pub fn evaluate_workbench(
+        &self,
+        input_json: &str,
+        boss: Option<String>,
+    ) -> Result<String, JsValue> {
+        self.evaluate_workbench_rust(input_json, boss.as_deref())
+            .map_err(to_js_error)
     }
 
     pub fn evaluate_combo(&self, input_json: &str) -> Result<String, JsValue> {
@@ -264,6 +286,36 @@ impl FairyEngine {
                 .collect(),
         };
         serde_json::to_string(&index)
+    }
+
+    /// Reconcile editable controls after a source change without weakening strict JSON evaluation.
+    pub fn evaluate_workbench_rust(
+        &self,
+        input_json: &str,
+        boss: Option<&str>,
+    ) -> Result<String, String> {
+        let mut input: CalculationInput = serde_json::from_str(input_json)
+            .map_err(|error| format!("输入 JSON 解析失败：{error}"))?;
+        let catalog = &self.bundle.catalog;
+        if let Some(key) = boss {
+            input.enemy = preset::build_team_enemy(catalog, &input.team, key)
+                .map_err(|error| format!("{error:#}"))?
+                .0;
+        }
+        let engine = Engine {
+            catalog,
+            rules: &self.bundle.rules,
+            registry: &self.registry,
+        };
+        let trace = engine
+            .evaluate_after_source_change(&mut input)
+            .map_err(|error| format!("{error:#}"))?;
+        serde_json::to_string(&WorkbenchEvaluation {
+            enemy: input.enemy,
+            buffs: input.buffs,
+            trace,
+        })
+        .map_err(|error| format!("结果 JSON 序列化失败：{error}"))
     }
 
     pub fn evaluate_combo_rust(&self, input_json: &str) -> Result<String, String> {

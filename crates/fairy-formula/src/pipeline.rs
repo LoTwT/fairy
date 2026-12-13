@@ -288,6 +288,34 @@ impl Engine<'_> {
     }
 
     pub fn compile<'a>(&'a self, input: &'a CalculationInput) -> Result<CompiledInput<'a>> {
+        self.compile_with_source_policy(input, false)
+    }
+
+    /// Reconcile a previously valid set of controls after editing the team or equipment.
+    /// Direct evaluation still rejects unknown group and entry IDs.
+    pub fn evaluate_after_source_change(&self, input: &mut CalculationInput) -> Result<TracePath> {
+        let trace = self
+            .compile_with_source_policy(input, true)?
+            .evaluate_combo()?;
+        let groups = &trace.buff_groups;
+        input
+            .buffs
+            .groups
+            .retain(|id, _| groups.iter().any(|group| group.id == *id));
+        input.buffs.entries.retain(|id, _| {
+            groups
+                .iter()
+                .flat_map(|group| &group.entries)
+                .any(|entry| entry.id == *id)
+        });
+        Ok(trace)
+    }
+
+    fn compile_with_source_policy<'a>(
+        &'a self,
+        input: &'a CalculationInput,
+        allow_missing_sources: bool,
+    ) -> Result<CompiledInput<'a>> {
         direct::validate_policy(&input.policy)?;
         ensure!(
             self.catalog.version == self.rules.version,
@@ -336,7 +364,7 @@ impl Engine<'_> {
             disc_rules,
             groups: Vec::new(),
         };
-        compiled.groups = compiled.expand(&compiled.party, false)?;
+        compiled.groups = compiled.expand(&compiled.party, allow_missing_sources)?;
         Ok(compiled)
     }
 }
@@ -366,7 +394,7 @@ impl CompiledInput<'_> {
         }
     }
 
-    fn expand(&self, party: &Party<'_>, replacing_discs: bool) -> Result<Vec<BuffGroup>> {
+    fn expand(&self, party: &Party<'_>, allow_missing_sources: bool) -> Result<Vec<BuffGroup>> {
         let sets: BTreeSet<_> = party
             .agents
             .iter()
@@ -385,7 +413,7 @@ impl CompiledInput<'_> {
             self.fixed_rules.iter().copied().chain(disc_rules),
             &self.input.buffs,
             self.registry,
-            replacing_discs,
+            allow_missing_sources,
         )
     }
 

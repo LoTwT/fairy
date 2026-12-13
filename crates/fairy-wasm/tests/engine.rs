@@ -186,6 +186,31 @@ fn fixture() -> (FairyEngine, CalculationInput) {
 }
 
 #[test]
+fn workbench_reconciles_removed_sources_but_direct_calculation_remains_strict() {
+    let (engine, mut input) = fixture();
+    input.buffs.groups.insert("first/boosts".into(), false);
+    input.buffs.groups.insert("first/removed".into(), true);
+    input
+        .buffs
+        .entries
+        .insert("field/removed".into(), EntryControlOverride::default());
+    let json = serde_json::to_string(&input).unwrap();
+    assert!(engine.evaluate_combo_rust(&json).is_err());
+    let result: Value = serde_json::from_str(
+        &engine
+            .evaluate_workbench_rust(&json, Some("boss-70-weak"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(result["buffs"]["groups"], json!({"first/boosts": false}));
+    assert_eq!(result["buffs"]["entries"], json!({}));
+    assert_eq!(
+        result["enemy"]["input"]["damage_resistance"],
+        json!({"fire": -0.2})
+    );
+}
+
+#[test]
 fn evaluates_bundle_summary_and_both_toggle_endpoints() {
     let (engine, input) = fixture();
     assert_eq!(engine.version(), "3.3");

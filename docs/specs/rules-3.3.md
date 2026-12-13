@@ -16,9 +16,11 @@
 
 `fairy-schema` 的 `RuntimeBundle` 包含 `schema_version`、`game_version`、`snapshot_sha256`、规范化目录 `catalog` 和审计后的 `rules`。当前 `schema_version` 为 1。加载时检查包格式版本、游戏版本的一致性，以及 `snapshot_sha256` 的格式和它与目录 `snapshot_id` 的一致性。快照摘要标识构建该包所用的原始目录。
 
-`calc`、`analyze` 和 `optimize` 加上 `--bundle <path>` 后直接用包内数据构建引擎，跳过读取本地快照和审计规则。包的游戏版本须与 `--version` 一致，默认是 3.3。省略 `--bundle` 时，命令继续从 `--cache-root` 和 `--rules-root` 加载。
+`calc`、`analyze` 和 `optimize` 加上 `--bundle <path>` 后直接用包内数据构建引擎，跳过读取本地快照和审计规则。显式指定 `--version` 时，包的游戏版本须与之相同。省略 `--bundle` 时，命令从 `--cache-root` 和 `--rules-root` 加载，默认版本见 [README](../../README.md)。
 
 `fairy-wasm` 的 `FairyEngine.from_bundle_json` 与 `from_bundle_bytes` 分别接受运行包 JSON 字符串或 UTF-8 字节切片。引擎可重复使用，`version()` 返回游戏版本，`summary_json()` 返回版本、快照摘要和目录计数，`catalog_index_json()` 返回前端下拉目录轻量索引。计算与两种开关差值接口接收 `CalculationInput` JSON，`analyze` 和 `optimize` 分别接收 [`AnalysisRequest` 和 `OptimizeRequest`](analysis-and-optimizer.md) JSON；另提供 `import_json`、`build_preset_input`、`list_agent_presets` 与 `list_field_presets`。结果返回 JSON 字符串，失败会抛出包含错误消息的 JavaScript 字符串。原生 Rust 可调用对应的 `_rust` 方法。
+
+工作台在编辑配队、装备或场地后调用 `evaluate_workbench(input_json, boss?)`。传入首领预设键时，按当前队伍重新解析敌人。返回的 `enemy`、`buffs` 和 `trace` 属于同一次计算，工作台使用返回值更新输入和展示。已失去来源的增益组和条目覆盖项会被移除，仍有效的覆盖项保留。直接调用 `evaluate_combo` 仍会拒绝未知增益标识。
 
 ## 人工签收清单
 

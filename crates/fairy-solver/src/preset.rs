@@ -1002,15 +1002,6 @@ pub fn build_calculation_input(
         request.target_stunned,
     )?;
 
-    let teammate_res_element = first_non_lumen_teammate_element(engine.catalog, &team);
-    let effective_res_element = if agent.element == Element::Lumen {
-        teammate_res_element
-            .map(Element::damage_bonus_and_resistance_element)
-            .unwrap_or(Element::Lumen)
-    } else {
-        agent.element.damage_bonus_and_resistance_element()
-    };
-
     let mut buffs = BuffControlOverride::default();
     let mut enabled_buffs = Vec::new();
     apply_unlocked_groups(
@@ -1106,8 +1097,7 @@ pub fn build_calculation_input(
             )
         }
         Some("stage") => bail!("使用 --enemy stage 须同时指定包含敌人的 --field 场地阶段"),
-        Some(key) => build_enemy(key, effective_res_element)?,
-        None => build_enemy(DEFAULT_ENEMY, effective_res_element)?,
+        key => build_team_enemy(engine.catalog, &team, key.unwrap_or(DEFAULT_ENEMY))?,
     };
 
     let input = CalculationInput {
@@ -1948,6 +1938,24 @@ fn first_non_lumen_teammate_element(
     team: &TeamInput,
 ) -> Option<Element> {
     first_non_lumen_teammate_slot_and_element(catalog, team).map(|(_, element)| element)
+}
+
+pub fn build_team_enemy(
+    catalog: &NormalizedCatalog,
+    team: &TeamInput,
+    enemy_key: &str,
+) -> Result<(EnemySpec, String)> {
+    let agent = catalog
+        .agents
+        .iter()
+        .find(|agent| agent.id == team.first.agent)
+        .with_context(|| format!("目录缺少代理人 {}", team.first.agent.0))?;
+    let element = if agent.element == Element::Lumen {
+        first_non_lumen_teammate_element(catalog, team).unwrap_or(Element::Lumen)
+    } else {
+        agent.element
+    };
+    build_enemy(enemy_key, element.damage_bonus_and_resistance_element())
 }
 
 fn build_enemy(enemy_key: &str, res_element: Element) -> Result<(EnemySpec, String)> {

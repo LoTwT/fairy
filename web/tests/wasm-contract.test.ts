@@ -12,6 +12,7 @@ import {
 } from '../src/constants/labels'
 import { isGzipPayload, type BundleManifest } from '../src/services/bundleCache'
 import {
+  mergeInventory,
   sanitizeLegacyEnkaDiscId,
   sanitizeLegacyInventory,
   serializeSanitizedCalculationInput,
@@ -96,6 +97,11 @@ describe('sanitized storage & legacy Enka UID migration', () => {
     const { cleaned, migrated } = sanitizeLegacyInventory([sampleDisc])
     expect(migrated).toBe(true)
     expect(cleaned[0].id).toBe(cleaned1)
+
+    const canonical = { ...sampleDisc, id: 'enka:acct-2b607e1ed865:556677' }
+    const other = { ...sampleDisc, id: sanitizeLegacyEnkaDiscId('enka:1009876544:556677') }
+    const payload = JSON.stringify({ uid: 1009876543, PlayerInfo: {} })
+    expect(mergeInventory([...cleaned, other], [canonical], payload)).toEqual([canonical, other])
   })
 })
 
@@ -300,6 +306,30 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
     }
   })
 
+  it('keeps Remiel’s weakness and radiance samples consistent when switching bosses', () => {
+    ensureWasmInit()
+    const engine = FairyEngine.from_bundle_bytes(loadLocalBundleBytes())
+    try {
+      const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
+      const build = (id: number) => createDefaultPanelBuild(id, catalog.agents.find(a => a.id === id))
+      const request = { first: build(1581), second: build(1011), rotation: 'radiance-burst' }
+      const preset = (enemy: string) => JSON.parse(
+        engine.build_preset_input(JSON.stringify({ ...request, enemy })),
+      ) as PresetOutput
+      const normal = preset('boss-70').input
+      const weak = preset('boss-70-weak').input
+      const switched = JSON.parse(engine.evaluate_workbench(JSON.stringify(normal), 'boss-70-weak'))
+      expect(switched.enemy).toEqual(weak.enemy)
+      expect(switched.enemy.input.damage_resistance).toEqual({ electric: -0.2 })
+      expect(switched.trace.totals).toEqual(JSON.parse(engine.evaluate_combo(JSON.stringify(weak))).totals)
+      expect(switched.trace.totals.damage).toBeCloseTo(
+        JSON.parse(engine.evaluate_combo(JSON.stringify(normal))).totals.damage * 1.2, 5,
+      )
+    } finally {
+      engine.free()
+    }
+  })
+
   it('redacts Enka account UID through fairy-wasm import_json with deterministic hashed prefix', () => {
     ensureWasmInit()
     const engine = FairyEngine.from_bundle_bytes(loadLocalBundleBytes())
@@ -348,7 +378,7 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       const parsed = JSON.parse(rawOut) as ImportResult
       expect(parsed.agents).toHaveLength(1)
       expect(parsed.inventory).toHaveLength(1)
-      expect(parsed.inventory[0].id).toMatch(/^enka:acct-[0-9a-f]{12}:9988771$/)
+      expect(parsed.inventory[0].id).toBe('enka:acct-2b607e1ed865:9988771')
     } finally {
       engine.free()
     }
