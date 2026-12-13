@@ -354,7 +354,7 @@ export interface HitContext {
   remaining_seconds?: number | null
   buildup_threshold?: number | null
   contributions?: unknown[]
-  radiance_samples?: unknown[]
+  radiance_samples?: Array<{ provider: AgentSlot; element: Element; snapshot?: unknown }>
   turbulence_coefficients?: unknown | null
   distance_multiplier?: number | null
   target_hp_ratio?: number | null

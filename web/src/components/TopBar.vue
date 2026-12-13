@@ -221,7 +221,7 @@ function handleClearCache() {
         <button
           type="button"
           class="wb-btn h-8 px-2.5 text-xs"
-          :disabled="!store.calcInput.value"
+          :disabled="!store.hasCurrentResult.value"
           title="导出脱敏后的构筑配置文件（不含原始导入数据与 UID）"
           @click="store.exportSanitizedBuildJson()"
         >

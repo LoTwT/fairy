@@ -14,12 +14,11 @@ import type {
   PresetOutput,
   PresetRequest,
   ToggleDelta,
-  TracePath,
 } from '../types/fairy'
 
 export type WorkerRequest =
   | { id: number; type: 'loadBundleBytes'; bytes: ArrayBuffer }
-  | { id: number; type: 'evaluateCombo'; input: CalculationInput }
+  | { id: number; type: 'evaluateCombo'; input: CalculationInput; boss?: string }
   | { id: number; type: 'evaluateGroupToggleDiff'; input: CalculationInput; groupId: string }
   | { id: number; type: 'evaluateToggleDiff'; input: CalculationInput; entryId: string }
   | { id: number; type: 'analyze'; request: AnalysisRequest }
@@ -90,7 +89,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       }
       case 'evaluateCombo': {
         const active = requireEngine()
-        data = JSON.parse(active.evaluate_combo(JSON.stringify(req.input))) as TracePath
+        data = JSON.parse(active.evaluate_workbench(JSON.stringify(req.input), req.boss))
         break
       }
       case 'evaluateGroupToggleDiff': {

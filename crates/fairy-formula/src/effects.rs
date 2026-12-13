@@ -111,7 +111,7 @@ pub(crate) fn expand_rules<'a>(
     rules: impl IntoIterator<Item = &'a BoundEffect>,
     overrides: &BuffControlOverride,
     registry: &CustomRuleRegistry,
-    replacing_discs: bool,
+    allow_missing_sources: bool,
 ) -> Result<Vec<BuffGroup>> {
     let mut groups: BTreeMap<String, BuffGroup> = BTreeMap::new();
     let field_effects = match field {
@@ -189,7 +189,7 @@ pub(crate) fn expand_rules<'a>(
     }
     for key in overrides.groups.keys() {
         ensure!(
-            replacing_discs || groups.contains_key(key),
+            allow_missing_sources || groups.contains_key(key),
             "未知增益组 {key}"
         );
     }
@@ -226,7 +226,10 @@ pub(crate) fn expand_rules<'a>(
         }
     }
     for key in overrides.entries.keys() {
-        ensure!(replacing_discs || ids.contains(key), "未知增益条目 {key}");
+        ensure!(
+            allow_missing_sources || ids.contains(key),
+            "未知增益条目 {key}"
+        );
     }
     Ok(groups.into_values().collect())
 }
