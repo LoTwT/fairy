@@ -69,10 +69,22 @@ const FLAT_DISC_STATS: ReadonlySet<StatKey> = new Set<StatKey>([
 ])
 
 const STAT_VALUE_EPSILON = 1e-9
+const ENKA_ACCOUNT_PREFIX_RE = /^(enka:acct-[0-9a-f]{12}:)/
 
 export interface DiscIdPrefixMigration {
   fromPrefix: string
   toPrefix: string
+}
+
+export function extractEnkaAccountPrefix(discId: string): string | null {
+  return ENKA_ACCOUNT_PREFIX_RE.exec(discId)?.[1] ?? null
+}
+
+export function hasConflictingAccountScope(idA: string, idB: string): boolean {
+  const acctA = extractEnkaAccountPrefix(idA)
+  const acctB = extractEnkaAccountPrefix(idB)
+  if (acctA === null && acctB === null) return false
+  return acctA !== acctB
 }
 
 export type DiscCandidateStatus =
@@ -316,7 +328,12 @@ export function validateInventoryDiscForSlot(
   return null
 }
 
-export function findMatchedInventoryDisc(params: {
+export interface MatchedInventoryDiscResult {
+  disc: InventoryDisc | null
+  ambiguousIds: Set<string>
+}
+
+export function matchInventoryDiscForSlot(params: {
   inventory: readonly InventoryDisc[]
   agentId: number
   discSlot: number
@@ -324,7 +341,7 @@ export function findMatchedInventoryDisc(params: {
   trackedDiscId?: string | null
   duplicateIds?: ReadonlySet<string>
   excludeIds?: ReadonlySet<string>
-}): InventoryDisc | null {
+}): MatchedInventoryDiscResult {
   const {
     inventory,
     agentId,
@@ -334,7 +351,9 @@ export function findMatchedInventoryDisc(params: {
     duplicateIds,
     excludeIds,
   } = params
-  if (!currentPiece) return null
+  if (!currentPiece) {
+    return { disc: null, ambiguousIds: new Set() }
+  }
 
   const baseMatches = (item: InventoryDisc) =>
     isPlainObject(item) &&
@@ -351,12 +370,33 @@ export function findMatchedInventoryDisc(params: {
         item.id === trackedDiscId &&
         (item.equipped_by === agentId || item.equipped_by === null),
     )
-    if (tracked) return tracked
+    if (tracked) {
+      return { disc: tracked, ambiguousIds: new Set() }
+    }
   }
 
-  return (
-    inventory.find((item) => baseMatches(item) && item.equipped_by === agentId) ?? null
-  )
+  const matches = inventory.filter((item) => baseMatches(item) && item.equipped_by === agentId)
+  if (matches.length === 1) {
+    return { disc: matches[0], ambiguousIds: new Set() }
+  }
+  if (matches.length > 1) {
+    // Multiple inventory discs match the same (agentId, slot, piece) without a tracked ID;
+    // refuse to guess which physical disc / account owns the current slot.
+    return { disc: null, ambiguousIds: new Set(matches.map((item) => item.id)) }
+  }
+  return { disc: null, ambiguousIds: new Set() }
+}
+
+export function findMatchedInventoryDisc(params: {
+  inventory: readonly InventoryDisc[]
+  agentId: number
+  discSlot: number
+  currentPiece: DiscPiece | null
+  trackedDiscId?: string | null
+  duplicateIds?: ReadonlySet<string>
+  excludeIds?: ReadonlySet<string>
+}): InventoryDisc | null {
+  return matchInventoryDiscForSlot(params).disc
 }
 
 const ALL_TEAM_SLOTS: readonly AgentSlot[] = ['first', 'second', 'third']
@@ -402,7 +442,18 @@ export function collectOtherTeamSlotOccupants(params: {
   return occupied
 }
 
+function mapDiscIdWithMigration(
+  discId: string,
+  idMigration?: DiscIdPrefixMigration | null,
+): string {
+  if (idMigration && discId.startsWith(idMigration.fromPrefix)) {
+    return idMigration.toPrefix + discId.slice(idMigration.fromPrefix.length)
+  }
+  return discId
+}
+
 export function reconcileInventoryWithActiveTeam(params: {
+  previousInventory: readonly InventoryDisc[]
   nextInventory: readonly InventoryDisc[]
   activeTeamRefs: readonly ActiveTeamDiscRef[]
   idMigration?: DiscIdPrefixMigration | null
@@ -410,12 +461,18 @@ export function reconcileInventoryWithActiveTeam(params: {
   inventory: InventoryDisc[]
   survivingTrackedRefs: ActiveTeamDiscRef[]
 } {
-  const { nextInventory, activeTeamRefs, idMigration } = params
+  const { previousInventory, nextInventory, activeTeamRefs, idMigration } = params
   if (activeTeamRefs.length === 0) {
     return { inventory: [...nextInventory], survivingTrackedRefs: [] }
   }
 
   const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
+  const previouslyUnequippedIds = new Set<string>()
+  for (const prev of previousInventory) {
+    if (!isPlainObject(prev) || typeof prev.id !== 'string' || prev.equipped_by !== null) continue
+    previouslyUnequippedIds.add(mapDiscIdWithMigration(prev.id, idMigration))
+  }
+
   const reconciledOwnerById = new Map<string, number>()
   const claimedSlotsByAgent = new Map<string, Set<string>>()
   const survivingTrackedRefs: ActiveTeamDiscRef[] = []
@@ -423,10 +480,7 @@ export function reconcileInventoryWithActiveTeam(params: {
   for (const ref of activeTeamRefs) {
     const discSlot = ref.discIndex + 1
     // Only map a legacy disc ID when explicit same-account migration evidence is supplied.
-    const expectedDiscId =
-      idMigration && ref.discId.startsWith(idMigration.fromPrefix)
-        ? idMigration.toPrefix + ref.discId.slice(idMigration.fromPrefix.length)
-        : ref.discId
+    const expectedDiscId = mapDiscIdWithMigration(ref.discId, idMigration)
 
     const matched = nextInventory.find(
       (item) =>
@@ -461,10 +515,19 @@ export function reconcileInventoryWithActiveTeam(params: {
     if (reconciledAgent !== undefined) {
       return item.equipped_by === reconciledAgent ? item : { ...item, equipped_by: reconciledAgent }
     }
-    if (typeof item.equipped_by === 'number' && typeof item.slot === 'number') {
+    if (
+      typeof item.equipped_by === 'number' &&
+      typeof item.slot === 'number' &&
+      previouslyUnequippedIds.has(item.id)
+    ) {
       const slotIds = claimedSlotsByAgent.get(`${item.equipped_by}:${item.slot}`)
-      if (slotIds && !slotIds.has(item.id)) {
-        // Clear superseded same-slot ownership when the active team equips a different disc there.
+      if (
+        slotIds &&
+        !slotIds.has(item.id) &&
+        Array.from(slotIds).some((claimedId) => !hasConflictingAccountScope(claimedId, item.id))
+      ) {
+        // Only clear a disc that was already explicitly unequipped in previousInventory within
+        // a non-conflicting account scope; never clear another account's or newly imported ownership.
         return { ...item, equipped_by: null }
       }
     }
@@ -479,6 +542,7 @@ export function evaluateDiscReplacementCandidate(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
+  ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
@@ -489,6 +553,7 @@ export function evaluateDiscReplacementCandidate(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
+    ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
@@ -521,6 +586,16 @@ export function evaluateDiscReplacementCandidate(params: {
     }
   }
 
+  if (ambiguousCurrentDiscIds?.has(disc.id)) {
+    return {
+      disc,
+      status: 'equipped-current',
+      available: false,
+      unavailableReason: '当前已装备（存在多条匹配记录）',
+      occupiedByAgentName: null,
+    }
+  }
+
   if (disc.equipped_by !== null && disc.equipped_by !== targetAgentId) {
     const ownerName = resolveAgentName(disc.equipped_by)
     return {
@@ -530,6 +605,25 @@ export function evaluateDiscReplacementCandidate(params: {
       unavailableReason: ownerName
         ? `已被「${ownerName}」装备`
         : `已被角色 #${disc.equipped_by} 装备`,
+      occupiedByAgentName: ownerName,
+    }
+  }
+
+  if (disc.equipped_by === targetAgentId) {
+    const ownerName = resolveAgentName(targetAgentId)
+    const conflictingAccount =
+      currentEquippedDiscId !== null && hasConflictingAccountScope(currentEquippedDiscId, disc.id)
+    return {
+      disc,
+      status: 'occupied-other',
+      available: false,
+      unavailableReason: conflictingAccount
+        ? ownerName
+          ? `已被其他账号的「${ownerName}」装备`
+          : `已被其他账号的角色 #${targetAgentId} 装备`
+        : ownerName
+          ? `已被「${ownerName}」其他配装占用`
+          : `已被角色 #${targetAgentId} 其他配装占用`,
       occupiedByAgentName: ownerName,
     }
   }
@@ -574,6 +668,7 @@ export function listDiscSlotCandidates(params: {
   expectedSlot: number
   targetAgentId: number
   currentEquippedDiscId: string | null
+  ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
@@ -584,6 +679,7 @@ export function listDiscSlotCandidates(params: {
     expectedSlot,
     targetAgentId,
     currentEquippedDiscId,
+    ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
@@ -598,6 +694,7 @@ export function listDiscSlotCandidates(params: {
         expectedSlot,
         targetAgentId,
         currentEquippedDiscId,
+        ambiguousCurrentDiscIds,
         otherTeamSlotOccupants,
         knownSetIds,
         duplicateIds,

@@ -2527,3 +2527,248 @@ it('preserves cross-account Enka isolation on inventory replace while supporting
     locked: true,
   })
 })
+
+it('preserves independent account ownership across default merge, single-disc replacement, draft recovery, and ambiguous reload', async () => {
+  const bundle = makeTestBundle()
+  const { evalSpy } = setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  store.calcInput.value!.team.second = {
+    ...createDefaultPanelBuild(1011),
+    build: {
+      mode: 'disc',
+      input: { discs: teammateDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof teammateDiscs },
+    },
+  }
+
+  const acctASlot1: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:42',
+    slot: 1,
+    equipped_by: 1091,
+    locked: true,
+    piece: leadDiscs[0],
+  }
+  const acctAFreeSlot1: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:43',
+    slot: 1,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }],
+    },
+  }
+  store.inventoryDiscs.value = [acctASlot1, acctAFreeSlot1]
+  await store.runEvaluateNow()
+
+  // Default merge imports Account B's discs for the SAME agentId (1091) and slot (1):
+  // one different set (:99) and one with the same suffix and stats (:42)
+  const acctBDiffSlot1: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:99',
+    slot: 1,
+    equipped_by: 1091,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 2200 },
+      sub_stats: [{ stat: 'pre_combat_attack_percent', value: 0.06 }],
+    },
+  }
+  const acctBSameSuffixSlot1: InventoryDisc = {
+    id: 'enka:acct-bbbbbbbbbbbb:42',
+    slot: 1,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[0])) as DiscPiece,
+  }
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [acctBDiffSlot1, acctBSameSuffixSlot1],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'merge',
+  )
+
+  // Both accounts keep their explicit equipped_by: 1091 records intact
+  const afterMerge = new Map(store.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(afterMerge.get(acctASlot1.id)).toMatchObject({ equipped_by: 1091, locked: true })
+  expect(afterMerge.get(acctBDiffSlot1.id)).toMatchObject({ equipped_by: 1091, locked: true })
+  expect(afterMerge.get(acctBSameSuffixSlot1.id)).toMatchObject({ equipped_by: 1091, locked: false })
+
+  // Unrelated character (1011) cannot take any occupied disc from either account
+  const candidatesFor1011 = new Map(
+    store.getDiscSlotCandidates('second', 0).map((c) => [c.disc.id, c]),
+  )
+  for (const occupiedId of [acctASlot1.id, acctBDiffSlot1.id, acctBSameSuffixSlot1.id]) {
+    expect(candidatesFor1011.get(occupiedId)).toMatchObject({
+      status: 'occupied-other',
+      available: false,
+      unavailableReason: '已被「星见雅」装备',
+    })
+  }
+  const calcBeforeReject = JSON.stringify(store.calcInput.value)
+  const invBeforeReject = JSON.stringify(store.inventoryDiscs.value)
+  const evalsBeforeReject = evalSpy.mock.calls.length
+  expect((await store.replaceSlotDisc('second', 0, acctBDiffSlot1.id)).ok).toBe(false)
+  expect((await store.replaceSlotDisc('second', 0, acctBSameSuffixSlot1.id)).ok).toBe(false)
+  expect(JSON.stringify(store.calcInput.value)).toBe(calcBeforeReject)
+  expect(JSON.stringify(store.inventoryDiscs.value)).toBe(invBeforeReject)
+  expect(evalSpy.mock.calls.length).toBe(evalsBeforeReject)
+
+  // Panel-mode draft round-trip + default merge still preserves Account B's records
+  store.updateSlotBuildMode('first', 'panel')
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [acctBDiffSlot1, acctBSameSuffixSlot1],
+    warnings: [],
+  })
+  await store.runImportJson(
+    JSON.stringify({ uid: 200002, PlayerInfo: {} }),
+    'enka',
+    'merge',
+  )
+  expect(store.inventoryDiscs.value.find((d) => d.id === acctBDiffSlot1.id)?.equipped_by).toBe(1091)
+  expect(store.inventoryDiscs.value.find((d) => d.id === acctBSameSuffixSlot1.id)?.equipped_by).toBe(1091)
+  store.updateSlotBuildMode('first', 'disc')
+
+  // Live session keeps exact tracked identity (acctA:42) even after Account B merged same-suffix :42,
+  // so Account B's discs are explicitly blocked as other-account occupied
+  expect(store.getEquippedInventoryDisc('first', 0)).toMatchObject({
+    id: acctASlot1.id,
+    equipped_by: 1091,
+    locked: true,
+  })
+  const candidatesFor1091Live = new Map(
+    store.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(candidatesFor1091Live.get(acctASlot1.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+    unavailableReason: '当前已装备',
+  })
+  expect(candidatesFor1091Live.get(acctBDiffSlot1.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+  expect(candidatesFor1091Live.get(acctBSameSuffixSlot1.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+  expect((await store.replaceSlotDisc('first', 0, acctBDiffSlot1.id)).ok).toBe(false)
+
+  // Save current state and simulate a real page reload where trackedEquippedDiscIds is empty
+  // and BOTH acctA:42 and acctB:42 match leadDiscs[0] -> must refuse to guess identity!
+  await store.runEvaluateNow()
+  const reloadedAmbiguous = useWorkbench()
+  await reloadedAmbiguous.bootBundle()
+  expect(reloadedAmbiguous.getEquippedInventoryDisc('first', 0)).toBeNull()
+  const candidatesAfterAmbiguousReload = new Map(
+    reloadedAmbiguous.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(candidatesAfterAmbiguousReload.get(acctASlot1.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+  })
+  expect(candidatesAfterAmbiguousReload.get(acctBSameSuffixSlot1.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+  })
+  expect(candidatesAfterAmbiguousReload.get(acctBDiffSlot1.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+  })
+  expect((await reloadedAmbiguous.replaceSlotDisc('first', 0, acctBDiffSlot1.id)).ok).toBe(false)
+
+  // Replacing with free disc 43 under ambiguous reloaded identity must NOT guess/clear either 42 or 99
+  expect(await reloadedAmbiguous.replaceSlotDisc('first', 0, acctAFreeSlot1.id)).toEqual({ ok: true })
+  const afterAmbiguousReplace = new Map(reloadedAmbiguous.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(afterAmbiguousReplace.get(acctAFreeSlot1.id)?.equipped_by).toBe(1091)
+  expect(afterAmbiguousReplace.get(acctASlot1.id)?.equipped_by).toBe(1091)
+  expect(afterAmbiguousReplace.get(acctBDiffSlot1.id)?.equipped_by).toBe(1091)
+  expect(afterAmbiguousReplace.get(acctBSameSuffixSlot1.id)?.equipped_by).toBe(1091)
+
+  // Now with unambiguous tracked ID (acctA:43), replacing with another free Account A disc ONLY clears
+  // acctA:43 while keeping Account B's :99 and :42 untouched
+  const acctAFreeSlot1Alt: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:44',
+    slot: 1,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 32700,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_hp', value: 1800 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  reloadedAmbiguous.inventoryDiscs.value = [
+    ...reloadedAmbiguous.inventoryDiscs.value,
+    acctAFreeSlot1Alt,
+  ]
+  const candidatesFor1091Tracked = new Map(
+    reloadedAmbiguous.getDiscSlotCandidates('first', 0).map((c) => [c.disc.id, c]),
+  )
+  expect(candidatesFor1091Tracked.get(acctAFreeSlot1.id)).toMatchObject({
+    status: 'equipped-current',
+    available: false,
+  })
+  expect(candidatesFor1091Tracked.get(acctBDiffSlot1.id)).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+    unavailableReason: '已被其他账号的「星见雅」装备',
+  })
+  expect(await reloadedAmbiguous.replaceSlotDisc('first', 0, acctAFreeSlot1Alt.id)).toEqual({
+    ok: true,
+  })
+  const afterTrackedReplace = new Map(reloadedAmbiguous.inventoryDiscs.value.map((d) => [d.id, d]))
+  expect(afterTrackedReplace.get(acctAFreeSlot1Alt.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(afterTrackedReplace.get(acctAFreeSlot1.id)?.equipped_by).toBeNull()
+  expect(afterTrackedReplace.get(acctBDiffSlot1.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(afterTrackedReplace.get(acctBSameSuffixSlot1.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: false,
+  })
+
+  // Reloading again restores unambiguous slot 1 disc (acctA:44) + independent Account B inventory
+  const restored = useWorkbench()
+  await restored.bootBundle()
+  expect(restored.getEquippedInventoryDisc('first', 0)).toMatchObject({
+    id: acctAFreeSlot1Alt.id,
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(restored.inventoryDiscs.value.find((d) => d.id === acctBDiffSlot1.id)).toMatchObject({
+    equipped_by: 1091,
+    locked: true,
+  })
+  expect(
+    restored.getDiscSlotCandidates('second', 0).find((c) => c.disc.id === acctBDiffSlot1.id),
+  ).toMatchObject({
+    status: 'occupied-other',
+    available: false,
+  })
+})

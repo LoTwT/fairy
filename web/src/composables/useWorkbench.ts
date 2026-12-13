@@ -41,10 +41,12 @@ import {
   findDuplicateInventoryDiscIds,
   findMatchedInventoryDisc,
   listDiscSlotCandidates,
+  matchInventoryDiscForSlot,
   reconcileInventoryWithActiveTeam,
   type ActiveTeamDiscRef,
   type DiscReplacementCandidate,
   type DiscReplacementResult,
+  type MatchedInventoryDiscResult,
 } from '../services/discReplacement'
 import type {
   AgentBuildInput,
@@ -404,23 +406,21 @@ export function useWorkbench() {
     findDuplicateInventoryDiscIds(inventoryDiscs.value),
   )
 
-  function hasOtherTeamSlotWithAgent(slot: AgentSlot, agentId: number): boolean {
-    if (!calcInput.value) return false
-    const slots: AgentSlot[] = ['first', 'second', 'third']
-    return slots.some((otherSlot) => {
-      if (otherSlot === slot) return false
-      return getSlotBuild(otherSlot)?.agent === agentId
-    })
-  }
-
-  function getEquippedInventoryDisc(slot: AgentSlot, discIndex: number): InventoryDisc | null {
+  function matchEquippedInventoryDisc(
+    slot: AgentSlot,
+    discIndex: number,
+  ): MatchedInventoryDiscResult {
     if (!calcInput.value || !Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
-      return null
+      return { disc: null, ambiguousIds: new Set() }
     }
     const build = getSlotBuild(slot)
-    if (!build || build.build.mode !== 'disc') return null
+    if (!build || build.build.mode !== 'disc') {
+      return { disc: null, ambiguousIds: new Set() }
+    }
     const currentPiece = build.build.input.discs[discIndex] ?? null
-    if (!currentPiece) return null
+    if (!currentPiece) {
+      return { disc: null, ambiguousIds: new Set() }
+    }
     const otherTeamSlotOccupants = collectOtherTeamSlotOccupants({
       team: calcInput.value.team,
       targetSlot: slot,
@@ -429,7 +429,7 @@ export function useWorkbench() {
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
     })
-    return findMatchedInventoryDisc({
+    return matchInventoryDiscForSlot({
       inventory: inventoryDiscs.value,
       agentId: build.agent,
       discSlot: discIndex + 1,
@@ -438,6 +438,10 @@ export function useWorkbench() {
       duplicateIds: duplicateInventoryDiscIds.value,
       excludeIds: new Set(otherTeamSlotOccupants.keys()),
     })
+  }
+
+  function getEquippedInventoryDisc(slot: AgentSlot, discIndex: number): InventoryDisc | null {
+    return matchEquippedInventoryDisc(slot, discIndex).disc
   }
 
   function parseDraftKey(key: string): { slot: AgentSlot; agentId: number } | null {
@@ -478,12 +482,7 @@ export function useWorkbench() {
               duplicateIds: duplicateInventoryDiscIds.value,
               excludeIds: claimedIds,
             })
-        const discId =
-          matched && !claimedIds.has(matched.id)
-            ? matched.id
-            : trackedId && !claimedIds.has(trackedId)
-              ? trackedId
-              : null
+        const discId = matched && !claimedIds.has(matched.id) ? matched.id : null
         if (!discId) continue
         claimedIds.add(discId)
         refs.push({
@@ -530,12 +529,13 @@ export function useWorkbench() {
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
     })
-    const currentEquipped = getEquippedInventoryDisc(slot, discIndex)
+    const currentMatch = matchEquippedInventoryDisc(slot, discIndex)
     return listDiscSlotCandidates({
       inventory: inventoryDiscs.value,
       expectedSlot: discIndex + 1,
       targetAgentId: build.agent,
-      currentEquippedDiscId: currentEquipped?.id ?? null,
+      currentEquippedDiscId: currentMatch.disc?.id ?? null,
+      ambiguousCurrentDiscIds: currentMatch.ambiguousIds,
       otherTeamSlotOccupants,
       knownSetIds: knownDriveDiscSetIds.value,
       duplicateIds: duplicateInventoryDiscIds.value,
@@ -583,13 +583,15 @@ export function useWorkbench() {
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
     })
-    const previousEquipped = getEquippedInventoryDisc(slot, discIndex)
+    const previousMatch = matchEquippedInventoryDisc(slot, discIndex)
+    const previousEquipped = previousMatch.disc
 
     const evaluation = evaluateDiscReplacementCandidate({
       disc: candidate,
       expectedSlot: discSlot,
       targetAgentId: agentId,
       currentEquippedDiscId: previousEquipped?.id ?? null,
+      ambiguousCurrentDiscIds: previousMatch.ambiguousIds,
       otherTeamSlotOccupants,
       knownSetIds: knownDriveDiscSetIds.value,
       duplicateIds: duplicateInventoryDiscIds.value,
@@ -607,8 +609,8 @@ export function useWorkbench() {
     saveDraftForSlot(slot, build)
     setTrackedEquippedDiscId(slot, agentId, discIndex, candidate.id)
 
-    // Sync ownership in local inventory while preserving `locked` metadata and unrelated agents.
-    const otherSlotsHoldingAgent = hasOtherTeamSlotWithAgent(slot, agentId)
+    // Sync ownership strictly on the explicit target and unambiguously replaced disc;
+    // never bulk-clear other discs (including other accounts' discs) sharing agentId + slot.
     const previousId = previousEquipped?.id ?? null
     inventoryDiscs.value = inventoryDiscs.value.map((item) => {
       if (!item || typeof item !== 'object') return item
@@ -616,9 +618,6 @@ export function useWorkbench() {
         return { ...item, equipped_by: agentId }
       }
       if (previousId !== null && item.id === previousId) {
-        return { ...item, equipped_by: null }
-      }
-      if (!otherSlotsHoldingAgent && item.slot === discSlot && item.equipped_by === agentId) {
         return { ...item, equipped_by: null }
       }
       return item
@@ -2004,13 +2003,15 @@ export function useWorkbench() {
 
     if (result.inventory.length > 0) {
       invalidateOptimization()
+      const previousInventory = inventoryDiscs.value
       const activeTeamRefs = collectActiveTeamEquippedRefs()
       const idMigration = resolveSameAccountEnkaPrefixMigration(result.inventory, payload)
       const mergedInventory =
         mergeMode === 'replace-inventory'
           ? result.inventory
-          : mergeInventory(inventoryDiscs.value, result.inventory, payload)
+          : mergeInventory(previousInventory, result.inventory, payload)
       const reconciled = reconcileInventoryWithActiveTeam({
+        previousInventory,
         nextInventory: mergedInventory,
         activeTeamRefs,
         idMigration,
