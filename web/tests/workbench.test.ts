@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useBuildBaseline } from '../src/composables/useBuildBaseline'
 import { createDefaultCustomEnemy, createDefaultPanelBuild, useWorkbench } from '../src/composables/useWorkbench'
 import {
   looksLikeWorkbenchSnapshotJson,
@@ -1960,5 +1961,86 @@ it('rejects stale async evaluation results across back-to-back single-disc repla
     expect(saved.input.team.first.build.input.discs[3]?.main_stat.stat).toBe(
       'pre_combat_attack_percent',
     )
+  }
+})
+
+it('keeps locked A/B baseline immutable while recomputing current result and delta on single-disc replacement', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  const baseline = useBuildBaseline(store)
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  store.calcInput.value!.team.first.build = {
+    mode: 'disc',
+    input: { discs: leadDiscs.map((d) => JSON.parse(JSON.stringify(d))) as typeof leadDiscs },
+  }
+  const currentSlot4: InventoryDisc = {
+    id: 'ab-orig-4',
+    slot: 4,
+    equipped_by: 1091,
+    locked: true,
+    piece: leadDiscs[3],
+  }
+  const replacementSlot4: InventoryDisc = {
+    id: 'ab-new-4',
+    slot: 4,
+    equipped_by: null,
+    locked: true,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.384 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  const occupiedSlot4: InventoryDisc = {
+    id: 'ab-other-4',
+    slot: 4,
+    equipped_by: 1011,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 15,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [],
+    },
+  }
+  store.inventoryDiscs.value = [currentSlot4, replacementSlot4, occupiedSlot4]
+  await store.runEvaluateNow()
+
+  expect(baseline.lockCurrent()).toBe(true)
+  const lockedSnapshot = baseline.baseline.value!
+  const baselineDamage = lockedSnapshot.expectedDamage
+  const baselineRev = lockedSnapshot.capturedRevision
+  expect(baseline.comparison.value.status).toBe('ready')
+
+  // Rejected replacement leaves both baseline A and current B untouched
+  const rejected = await store.replaceSlotDisc('first', 3, occupiedSlot4.id)
+  expect(rejected.ok).toBe(false)
+  expect(baseline.baseline.value).toBe(lockedSnapshot)
+  expect(baseline.comparison.value.status).toBe('ready')
+  if (baseline.comparison.value.status === 'ready') {
+    expect(baseline.comparison.value.allComparedMetricsUnchanged).toBe(true)
+  }
+
+  // Valid single-disc replacement freezes baseline A and recomputes current B + delta
+  const replaced = await store.replaceSlotDisc('first', 3, replacementSlot4.id)
+  expect(replaced).toEqual({ ok: true })
+
+  expect(baseline.baseline.value).toBe(lockedSnapshot)
+  expect(baseline.baseline.value!.expectedDamage).toBe(baselineDamage)
+  expect(baseline.baseline.value!.capturedRevision).toBe(baselineRev)
+
+  const comp = baseline.comparison.value
+  expect(comp.status).toBe('ready')
+  if (comp.status === 'ready') {
+    expect(comp.baseline.expectedDamage).toBe(baselineDamage)
+    expect(comp.current.expectedDamage).toBe(baselineDamage - 300)
+    expect(comp.damage.absoluteDelta).toBe(-300)
+    expect(comp.allComparedMetricsUnchanged).toBe(false)
   }
 })
