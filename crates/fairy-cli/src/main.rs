@@ -80,7 +80,7 @@ enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
         output_format: OutputFormat,
     },
-    /// 按 3.3 排轴、配队、场地与首领预设生成 CalculationInput，或查看代理人/场地可用预设。
+    /// 按排轴、配队、场地与首领预设生成 CalculationInput，或查看代理人/场地可用预设。
     Preset {
         /// 导入结果（ImportResult）、代理人数组或单个 AgentBuildInput JSON 文件。
         #[arg(
@@ -92,7 +92,7 @@ enum Command {
         /// 列出指定代理人（名称或 ID）的可用排轴预设、推荐 3 人配队与已录入招式。
         #[arg(long, conflicts_with_all = ["agent", "list_fields"])]
         list: Option<String>,
-        /// 列出 3.3 危局强袭战 / 式舆防卫战场地预设、首领与三选一增益；可附筛选词（如 690501、deadly-assault、shiyu、库萨里库）。
+        /// 列出危局强袭战 / 式舆防卫战场地预设、首领与三选一增益；可附筛选词（如 690511、deadly-assault、shiyu、库萨里库）。
         #[arg(
             long,
             num_args = 0..=1,
@@ -152,17 +152,23 @@ enum Command {
     VerifyGolden {
         #[arg(long, default_value = "data/golden")]
         cases: PathBuf,
+        /// 仅校验指定游戏版本的黄金对照（不传则校验全部目录）。
+        #[arg(long)]
+        version: Option<String>,
     },
 }
 
 #[derive(Args)]
 struct RuntimeSource {
-    #[arg(long, default_value = "3.3")]
-    version: String,
+    /// 游戏数据版本（未指定 `--bundle` 时默认 3.4；指定 `--bundle` 且传入本参数时校验版本一致）。
+    #[arg(long)]
+    version: Option<String>,
     /// 加载已审计的静态运行包。
     #[arg(long)]
     bundle: Option<PathBuf>,
 }
+
+const DEFAULT_GAME_VERSION: &str = "3.4";
 
 #[derive(Args)]
 struct PresetTargetArgs {
@@ -597,7 +603,8 @@ fn main() -> Result<()> {
                     emit_result(result, engine.catalog)
                 })?;
             } else {
-                let catalog = normalizer::normalize(&cache_root, &source.version)?;
+                let version = source.version.as_deref().unwrap_or(DEFAULT_GAME_VERSION);
+                let catalog = normalizer::normalize(&cache_root, version)?;
                 let result = import_external_json(&catalog, &payload, resolved)?;
                 emit_result(result, &catalog)?;
             }
@@ -652,7 +659,9 @@ fn main() -> Result<()> {
                 Ok(())
             })?;
         }
-        Command::VerifyGolden { cases } => verify_golden(&cases, &cache_root, &rules_root)?,
+        Command::VerifyGolden { cases, version } => {
+            verify_golden(&cases, &cache_root, &rules_root, version.as_deref())?
+        }
     }
     Ok(())
 }
@@ -763,26 +772,28 @@ fn build_preset_from_agent_file(
 }
 
 fn load_imported_agents_from_file(path: &Path) -> Result<Vec<ImportedAgent>> {
-    let raw: serde_json::Value = read_json(path)?;
+    let data = fs::read(path).with_context(|| format!("读取 {}", path.display()))?;
+    let raw: serde_json::Value =
+        serde_json::from_slice(&data).with_context(|| format!("解析 {}", path.display()))?;
     if raw
         .get("agents")
         .and_then(serde_json::Value::as_array)
         .is_some()
     {
         let imported: ImportResult =
-            serde_json::from_value(raw).context("解析导入结果 ImportResult 失败")?;
+            serde_json::from_slice(&data).context("解析导入结果 ImportResult 失败")?;
         return Ok(imported.agents);
     }
     if raw.is_array() {
-        return serde_json::from_value(raw).context("解析代理人数组 Vec<ImportedAgent> 失败");
+        return serde_json::from_slice(&data).context("解析代理人数组 Vec<ImportedAgent> 失败");
     }
     if raw.get("build").is_some() && raw.get("name").is_some() {
         let imported: ImportedAgent =
-            serde_json::from_value(raw).context("解析 ImportedAgent 失败")?;
+            serde_json::from_slice(&data).context("解析 ImportedAgent 失败")?;
         return Ok(vec![imported]);
     }
     let build: AgentBuildInput =
-        serde_json::from_value(raw).context("解析 AgentBuildInput 失败")?;
+        serde_json::from_slice(&data).context("解析 AgentBuildInput 失败")?;
     Ok(vec![ImportedAgent {
         name: build.agent.0.to_string(),
         build,
@@ -880,15 +891,16 @@ fn with_engine<T>(
 ) -> Result<T> {
     let registry = CustomRuleRegistry::standard();
     if let Some(path) = &source.bundle {
-        let bundle = load_runtime_bundle(path, &source.version)?;
+        let bundle = load_runtime_bundle(path, source.version.as_deref())?;
         return run(&Engine {
             catalog: &bundle.catalog,
             rules: &bundle.rules,
             registry: &registry,
         });
     }
-    let audit = rules::load_and_audit(rules_root, cache_root, &source.version, &registry)?;
-    let catalog = normalizer::normalize(cache_root, &source.version)?;
+    let version = source.version.as_deref().unwrap_or(DEFAULT_GAME_VERSION);
+    let audit = rules::load_and_audit(rules_root, cache_root, version, &registry)?;
+    let catalog = normalizer::normalize(cache_root, version)?;
     run(&Engine {
         catalog: &catalog,
         rules: &audit.catalog,
@@ -896,17 +908,19 @@ fn with_engine<T>(
     })
 }
 
-fn load_runtime_bundle(path: &Path, version: &str) -> Result<RuntimeBundle> {
+fn load_runtime_bundle(path: &Path, expected_version: Option<&str>) -> Result<RuntimeBundle> {
     let json =
         fs::read_to_string(path).with_context(|| format!("读取静态运行包 {}", path.display()))?;
     let bundle = RuntimeBundle::from_json(&json)
         .with_context(|| format!("加载静态运行包 {}", path.display()))?;
-    ensure!(
-        bundle.game_version == version,
-        "静态运行包游戏版本不匹配（包 {}，请求 {}）",
-        bundle.game_version,
-        version
-    );
+    if let Some(version) = expected_version {
+        ensure!(
+            bundle.game_version == version,
+            "静态运行包游戏版本不匹配（包 {}，请求 {}）",
+            bundle.game_version,
+            version
+        );
+    }
     Ok(bundle)
 }
 
@@ -930,7 +944,12 @@ fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Result<T> {
     serde_json::from_slice(&data).with_context(|| format!("解析 {}", file.display()))
 }
 
-fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<()> {
+fn verify_golden(
+    cases: &Path,
+    cache_root: &Path,
+    rules_root: &Path,
+    version_filter: Option<&str>,
+) -> Result<()> {
     use std::collections::BTreeMap;
     let registry = CustomRuleRegistry::standard();
     let mut paths = fs::read_dir(cases)?
@@ -947,6 +966,9 @@ fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<(
     for path in paths {
         let cases: Vec<GoldenCase> = read_json(&path)?;
         for case in cases {
+            if version_filter.is_some_and(|wanted| case.version != wanted) {
+                continue;
+            }
             if !versions.contains_key(&case.version) {
                 let audit =
                     rules::load_and_audit(rules_root, cache_root, &case.version, &registry)?;
@@ -1002,6 +1024,13 @@ fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<(
                 );
                 println!("  未暴击跳字 {actual}（对照差值 0）");
             }
+            if let Some(observed) = case.expected.observed_displayed_damage {
+                let residual = actual.displayed_damage - observed;
+                println!(
+                    "  实测观测跳字 {observed}，模型回归 {}（观测残差 {residual:+.2}）",
+                    actual.displayed_damage
+                );
+            }
             println!(
                 "PASS {:?} {} (未确认项 {})",
                 case.evidence,
@@ -1014,4 +1043,56 @@ fn verify_golden(cases: &Path, cache_root: &Path, rules_root: &Path) -> Result<(
     ensure!(count > 0, "黄金对照文件没有用例");
     println!("{count} 个静态对照全部通过");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_imported_agents_accepts_single_panel_build_with_equipped_set_counts() -> Result<()> {
+        let mut temp = tempfile::NamedTempFile::new()?;
+        let json = serde_json::json!({
+            "agent": 1601,
+            "training": {
+                "level": 60,
+                "promotion": 5,
+                "core_level": 6,
+                "mindscape": 0,
+                "potential": 0,
+                "skill_levels": {
+                    "basic": 12,
+                    "dodge": 3,
+                    "assist": 12,
+                    "special": 12,
+                    "chain": 12
+                }
+            },
+            "engine": null,
+            "build": {
+                "mode": "panel",
+                "input": {
+                    "stats": {
+                        "pre_combat_defense": 2632.0
+                    },
+                    "equipped_set_counts": {
+                        "31100": 2,
+                        "34200": 4
+                    }
+                }
+            }
+        });
+        serde_json::to_writer(&mut temp, &json)?;
+        let agents = load_imported_agents_from_file(temp.path())?;
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].build.agent, EntityId(1601));
+        match &agents[0].build.build {
+            fairy_schema::AgentBuild::Panel(panel) => {
+                assert_eq!(panel.equipped_set_counts.get(&EntityId(31100)), Some(&2));
+                assert_eq!(panel.equipped_set_counts.get(&EntityId(34200)), Some(&4));
+            }
+            _ => panic!("expected panel build"),
+        }
+        Ok(())
+    }
 }

@@ -28,6 +28,33 @@ function skillsForSlot(slot: AgentSlot): SkillSummary[] {
   return props.store.agentPresetMap[build.agent]?.skills ?? []
 }
 
+function skillLockLabel(slot: AgentSlot, skill: SkillSummary): string | null {
+  const unlock = skill.unlock
+  if (!unlock) return null
+  const training = props.store.getSlotBuild(slot)?.training
+  if (!training) return null
+  const missing: string[] = []
+  if (unlock.core_min !== undefined && training.core_level < unlock.core_min) {
+    missing.push(`核心${unlock.core_min}+`)
+  }
+  if (unlock.core_max !== undefined && training.core_level > unlock.core_max) {
+    missing.push(`核心≤${unlock.core_max}`)
+  }
+  if (unlock.mindscape_min !== undefined && training.mindscape < unlock.mindscape_min) {
+    missing.push(`M${unlock.mindscape_min}+`)
+  }
+  if (unlock.mindscape_max !== undefined && training.mindscape > unlock.mindscape_max) {
+    missing.push(`M≤${unlock.mindscape_max}`)
+  }
+  if (unlock.potential_min !== undefined && training.potential < unlock.potential_min) {
+    missing.push(`潜能${unlock.potential_min}+`)
+  }
+  if (unlock.potential_max !== undefined && training.potential > unlock.potential_max) {
+    missing.push(`潜能≤${unlock.potential_max}`)
+  }
+  return missing.length > 0 ? missing.join('/') : null
+}
+
 function slotShortLabel(slot: AgentSlot): string {
   const build = props.store.getSlotBuild(slot)
   const name = build ? props.store.findAgentMeta(build.agent)?.name : undefined
@@ -228,8 +255,13 @@ const unavailableCount = computed(() => {
                   v-for="sk in skillsForSlot(hit.attribution.owner)"
                   :key="sk.id"
                   :value="sk.id"
+                  :disabled="skillLockLabel(hit.attribution.owner, sk) !== null && hit.skill !== sk.id"
                 >
-                  {{ sk.name }} ({{ (sk.total_multiplier * 100).toFixed(0) }}%)
+                  {{ sk.name }} ({{ (sk.total_multiplier * 100).toFixed(0) }}%){{
+                    skillLockLabel(hit.attribution.owner, sk)
+                      ? ` [未解锁: 需${skillLockLabel(hit.attribution.owner, sk)}]`
+                      : ''
+                  }}
                 </option>
               </select>
 
@@ -275,7 +307,7 @@ const unavailableCount = computed(() => {
               </button>
             </div>
 
-            <!-- Lightweight 3.3 anomaly context row -->
+            <!-- Lightweight anomaly context row -->
             <div
               v-if="expandedHitCtx[idx]"
               class="mt-1.5 grid grid-cols-3 gap-1.5 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]"

@@ -471,11 +471,26 @@ pub fn format_preset_list_markdown(catalog: &AgentPresetCatalog) -> String {
     let _ = writeln!(out, "| 技能 ID | 名称 | 类型 | 基础倍率合计(Lv1) |");
     let _ = writeln!(out, "| ---: | --- | --- | ---: |");
     for skill in &catalog.skills {
+        let mut unlock_notes = Vec::new();
+        if let Some(min) = skill.unlock.mindscape_min {
+            unlock_notes.push(format!("M{min}+"));
+        }
+        if let Some(min) = skill.unlock.potential_min {
+            unlock_notes.push(format!("潜能{min}+"));
+        }
+        if let Some(min) = skill.unlock.core_min {
+            unlock_notes.push(format!("核心{min}+"));
+        }
+        let name = if unlock_notes.is_empty() {
+            skill.name.clone()
+        } else {
+            format!("{}（需 {}）", skill.name, unlock_notes.join("/"))
+        };
         let _ = writeln!(
             out,
             "| {} | {} | {} | {:.1}% |",
             skill.id.0,
-            skill.name,
+            name,
             damage_type_label(skill.damage_type),
             skill.total_multiplier * 100.0
         );
@@ -485,7 +500,7 @@ pub fn format_preset_list_markdown(catalog: &AgentPresetCatalog) -> String {
 
 pub fn format_field_preset_list_markdown(catalog: &FieldPresetCatalog) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# 3.3 场地预设清单（{} 期）\n", catalog.presets.len());
+    let _ = writeln!(out, "# 场地预设清单（{} 期）\n", catalog.presets.len());
     if catalog.presets.is_empty() {
         let _ = writeln!(out, "未匹配到符合条件的场地预设。");
         return out;

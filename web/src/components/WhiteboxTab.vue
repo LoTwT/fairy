@@ -215,7 +215,7 @@ function toggleExpand(index: number) {
         class="mt-2.5 space-y-2 border-t border-[var(--warning-border)] pt-2.5"
       >
         <p class="text-[11px] text-[var(--text-secondary)]">
-          以下 3.3 规则或机制系数尚未完成全部游戏内实测，当前结果供参考对比，后续可能随实测修订：
+          以下规则或机制系数尚未完成全部游戏内实测，当前结果供参考对比，后续可能随实测修订：
         </p>
         <div class="flex flex-wrap gap-1.5">
           <code

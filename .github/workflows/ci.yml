@@ -47,7 +47,7 @@ jobs:
 
           rust=false
           web=false
-          if printf '%s\n' "$changed" | grep -Eq '^(crates/|data/rules/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -Eq '^(crates/|data/rules/|data/golden/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
           if printf '%s\n' "$changed" | grep -Eq '^(web/|crates/fairy-(schema|formula|solver|wasm)/|Cargo\.toml$|Cargo\.lock$|scripts/build-web-wasm\.sh$|\.github/workflows/ci\.yml$)'; then

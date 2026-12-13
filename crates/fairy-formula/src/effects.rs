@@ -485,6 +485,7 @@ fn static_condition(
         Condition::SourceSpecialtyIs(value) => {
             source_agent(party, source).is_some_and(|record| record.specialty == *value)
         }
+        Condition::TeamHasAgent(id) => team(false, &|record| record.id == *id),
         Condition::TeamHasSpecialty(value) => team(false, &|record| record.specialty == *value),
         Condition::TeamHasElement(value) => {
             team(false, &|record| element_matches(record.element, *value))
@@ -539,6 +540,12 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
                 ensure!(
                     effect.target_scope != TargetScope::Enemy,
                     "按受益代理人等级结算的效果须作用于代理人"
+                );
+            }
+            EffectAmount::BasePlusSourceLevel { base, per_level } => {
+                ensure!(
+                    base.is_finite() && per_level.is_finite(),
+                    "按来源代理人等级结算的数值须为有限值"
                 );
             }
             _ => {}
@@ -622,6 +629,12 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
                 "帷幕易伤上限须为有限非负值"
             );
         }
+        EffectPayload::PipelineRule(PipelineRule::DisorderStunMultiplierFloor(floor)) => {
+            ensure!(
+                floor.is_finite() && *floor >= 1.0,
+                "紊乱失衡易伤下限须为不小于 1.0 的有限值"
+            );
+        }
         EffectPayload::PipelineRule(
             PipelineRule::AnomalyTriggerDefenseIgnore(value)
             | PipelineRule::AnomalyTriggerResistancePenetration(value),
@@ -629,6 +642,9 @@ pub fn validate_effect(effect: &EffectSpec, registry: &CustomRuleRegistry) -> Re
             value.is_finite() && *value >= 0.0,
             "异常触发者的无视防御或伤害抗性须为有限非负值"
         ),
+        EffectPayload::PipelineRule(PipelineRule::SegmentDirectMultiplier { amount, .. }) => {
+            ensure!(amount.is_finite(), "分段直伤倍率加成须为有限值");
+        }
         _ => {}
     }
     Ok(())
@@ -847,6 +863,7 @@ impl Contexts<'_> {
             Condition::SourceElementIs(_)
             | Condition::SourceAgentIs(_)
             | Condition::SourceSpecialtyIs(_)
+            | Condition::TeamHasAgent(_)
             | Condition::TeamFactionAtLeast { .. }
             | Condition::OtherHasParryAssist => {
                 static_condition(self.party, &candidate.entry.source, condition) == Some(true)
@@ -871,6 +888,10 @@ impl Contexts<'_> {
             }
             Condition::OtherHasSpecialty(value) => {
                 matches_team(true, &|record| record.specialty == *value)
+            }
+            Condition::RecipientAgentIs(id) => {
+                matches!(candidate.target, EffectRecipient::Agent(slot)
+                    if self.party.agent(slot).is_ok_and(|agent| agent.record.id == *id))
             }
             Condition::RecipientSpecialtyIs(value) => {
                 matches!(candidate.target, EffectRecipient::Agent(slot)
@@ -1101,6 +1122,11 @@ fn amount(value: &EffectAmount, candidate: Candidate<'_>, ctx: &Contexts<'_>) ->
             };
             base + f64::from(ctx.party.agent(slot)?.input.training.level) * per_level
         }
+        EffectAmount::BasePlusSourceLevel { base, per_level } => {
+            let slot =
+                source_slot(&entry.source).context("按来源代理人等级结算的效果须使用代理人来源")?;
+            base + f64::from(ctx.party.agent(slot)?.input.training.level) * per_level
+        }
         EffectAmount::SourceStacks { id, per_stack } => {
             let stacks = ctx
                 .source_entry(entry, id)
@@ -1184,7 +1210,18 @@ fn compute<'a>(
                 }
                 let convert = |source: f64| {
                     let excess = (source - threshold).max(0.0);
-                    let points = step_size.map_or(excess, |step| (excess / step).floor() * step);
+                    let points = step_size.map_or(excess, |step| {
+                        let quotient = excess / step;
+                        let nearest = quotient.round();
+                        let steps = if nearest > 0.0
+                            && (nearest - quotient).abs() <= 64.0 * f64::EPSILON * nearest
+                        {
+                            nearest
+                        } else {
+                            quotient.floor()
+                        };
+                        steps * step
+                    });
                     let value = (points * ratio + offset) * stack_multiplier(entry);
                     cap.map_or(value, |cap| value.clamp(-cap, cap))
                 };
@@ -1535,7 +1572,12 @@ mod tests {
 
     #[test]
     fn element_conditions_match_base_buckets_in_one_direction() {
-        for (special, base) in [(Frost, Ice), (AuricInk, Ether), (HonedEdge, Physical)] {
+        for (special, base) in [
+            (Frost, Ice),
+            (AuricInk, Ether),
+            (HonedEdge, Physical),
+            (GenesisFlare, Fire),
+        ] {
             assert!(element_matches(special, base));
             assert!(element_matches(special, special));
             assert!(element_matches(base, base));

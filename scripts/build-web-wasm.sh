@@ -46,7 +46,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-local-bundle)
       if [[ $# -lt 2 ]]; then
-        echo "error: --with-local-bundle requires a version (e.g. 3.3)" >&2
+        echo "error: --with-local-bundle requires a version (e.g. 3.4)" >&2
         exit 2
       fi
       LOCAL_BUNDLE_VERSION="$2"

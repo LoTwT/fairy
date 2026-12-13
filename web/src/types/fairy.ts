@@ -9,6 +9,7 @@ export type Element =
   | 'wind'
   | 'lumen'
   | 'honed_edge'
+  | 'genesis_flare'
 
 export type Specialty =
   | 'attack'
@@ -715,6 +716,15 @@ export interface TeamPresetSummary {
   members: TeamPresetMemberRef[]
 }
 
+export interface SkillUnlock {
+  core_min?: number
+  core_max?: number
+  mindscape_min?: number
+  mindscape_max?: number
+  potential_min?: number
+  potential_max?: number
+}
+
 export interface SkillSummary {
   id: number
   name: string
@@ -722,6 +732,7 @@ export interface SkillSummary {
   element: Element
   tags: SkillTag[]
   total_multiplier: number
+  unlock?: SkillUnlock
 }
 
 export interface AgentPresetCatalog {

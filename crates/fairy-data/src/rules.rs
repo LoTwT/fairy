@@ -89,6 +89,11 @@ pub(crate) fn audit_catalog(
         let id = skill.skill.id.0;
         ensure!(ids.insert(id), "重复技能 ID {id}");
         pipeline::validate_skill(&skill.skill)?;
+        validate_unlock(&skill.source, &skill.unlock).with_context(|| format!("技能 {id}"))?;
+        for (index, segment) in skill.skill.segments.iter().enumerate() {
+            validate_unlock(&skill.source, &segment.unlock)
+                .with_context(|| format!("技能 {id} 第 {} 段", index + 1))?;
+        }
         let RuleSource::Agent { id: owner } = &skill.source else {
             anyhow::bail!("技能须绑定代理人来源");
         };
@@ -224,6 +229,11 @@ fn validate_effect_source(bound: &BoundEffect) -> Result<()> {
             && effect.target_scope == TargetScope::SelfOnly
             && matches!(amount, Some(EffectAmount::BasePlusRecipientLevel { .. }))),
         "按受益代理人等级结算的自身效果须使用代理人规则来源"
+    );
+    ensure!(
+        !matches!(amount, Some(EffectAmount::BasePlusSourceLevel { .. }))
+            || matches!(bound.source, RuleSource::Agent { .. }),
+        "按来源代理人等级结算的效果须使用代理人规则来源"
     );
     ensure!(
         !matches!(bound.source, RuleSource::Field { .. })
@@ -494,12 +504,25 @@ impl<'a> Sources<'a> {
     fn verify_skill_identity(&mut self, skill: &BoundSkill) -> Result<()> {
         let document = self.document(&skill.text.path)?;
         let id = skill.skill.id.0;
+        let param_segments: Vec<_> = skill
+            .skill
+            .segments
+            .iter()
+            .filter(|segment| segment.base_stat.is_none())
+            .collect();
         ensure!(
             skill.coefficient_pointers.is_empty()
-                || skill.coefficient_pointers.len() == skill.skill.segments.len(),
+                || skill.coefficient_pointers.len() == skill.skill.segments.len()
+                || skill.coefficient_pointers.len() == param_segments.len(),
             "技能 {id} 的倍率原文定位数量不匹配"
         );
-        for (path, segment) in skill.coefficient_pointers.iter().zip(&skill.skill.segments) {
+        let checked_segments: Vec<_> =
+            if skill.coefficient_pointers.len() == skill.skill.segments.len() {
+                skill.skill.segments.iter().collect()
+            } else {
+                param_segments
+            };
+        for (path, segment) in skill.coefficient_pointers.iter().zip(checked_segments) {
             let row = document
                 .pointer(path)
                 .with_context(|| format!("技能 {id} 的倍率记录不存在 {path}"))?;
@@ -946,6 +969,7 @@ mod tests {
                 text: text.clone(),
                 source_text_hash: digest.clone(),
                 evidence: EvidenceLevel::Consensus,
+                unlock: RuleUnlock::default(),
                 ignored_clauses: Vec::new(),
                 coefficient_pointers: vec!["/row".into()],
                 skill: SkillSpec {

@@ -92,6 +92,7 @@ fn run(
     let output = Command::new(env!("CARGO_BIN_EXE_fairy-cli"))
         .current_dir(root)
         .arg("optimize")
+        .args(["--version", "3.3"])
         .arg("--input")
         .arg(input_file.path())
         .arg("--inventory")

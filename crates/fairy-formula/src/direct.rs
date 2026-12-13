@@ -176,6 +176,7 @@ impl Zones {
 pub struct Rules {
     pub skip_defense: bool,
     pub veil_vulnerability_bonus_cap: Option<f64>,
+    pub disorder_stun_multiplier_floor: Option<f64>,
     pub anomaly_trigger_defense_ignore: f64,
     pub anomaly_trigger_resistance_penetration: f64,
     pub allow_anomaly_crit: bool,
@@ -187,6 +188,8 @@ pub struct Rules {
     pub sharpen: f64,
     pub skill_correction: f64,
     pub alteration: f64,
+    segment_direct_multipliers: [(u8, f64); 4],
+    segment_direct_multiplier_count: u8,
 }
 
 impl Default for Rules {
@@ -194,6 +197,7 @@ impl Default for Rules {
         Self {
             skip_defense: false,
             veil_vulnerability_bonus_cap: None,
+            disorder_stun_multiplier_floor: None,
             anomaly_trigger_defense_ignore: 0.0,
             anomaly_trigger_resistance_penetration: 0.0,
             allow_anomaly_crit: false,
@@ -205,7 +209,39 @@ impl Default for Rules {
             sharpen: 1.0,
             skill_correction: 1.0,
             alteration: 1.0,
+            segment_direct_multipliers: [(0, 0.0); 4],
+            segment_direct_multiplier_count: 0,
         }
+    }
+}
+
+impl Rules {
+    pub fn add_segment_direct_multiplier(&mut self, segment_index: u8, amount: f64) -> Result<()> {
+        let count = usize::from(self.segment_direct_multiplier_count);
+        for (index, total) in &mut self.segment_direct_multipliers[..count] {
+            if *index == segment_index {
+                *total += amount;
+                return Ok(());
+            }
+        }
+        ensure!(
+            count < self.segment_direct_multipliers.len(),
+            "单招式分段倍率加成条目超出上限"
+        );
+        self.segment_direct_multipliers[count] = (segment_index, amount);
+        self.segment_direct_multiplier_count += 1;
+        Ok(())
+    }
+
+    pub fn segment_direct_multiplier(&self, segment_index: usize) -> f64 {
+        let Ok(target) = u8::try_from(segment_index) else {
+            return 0.0;
+        };
+        let count = usize::from(self.segment_direct_multiplier_count);
+        self.segment_direct_multipliers[..count]
+            .iter()
+            .filter_map(|&(index, amount)| (index == target).then_some(amount))
+            .sum()
     }
 }
 
@@ -288,7 +324,7 @@ pub(crate) fn common_with_resistance_penetration(
             enemy.direct_damage_taken,
         )
     };
-    let stun = if let Some(cap) = hit.rules.veil_vulnerability_bonus_cap {
+    let base_stun = if let Some(cap) = hit.rules.veil_vulnerability_bonus_cap {
         let enemy_stun_bonus = enemy.stunned_multiplier - 1.0
             + target[PreCombatGlobalStunVulnerability]
             + target[PreCombatStunnedVulnerability];
@@ -308,6 +344,15 @@ pub(crate) fn common_with_resistance_penetration(
                 hit.policy.unstunned_bounds[1] - 1.0,
             ],
         ) + 1.0
+    };
+    let stun = if let Some(floor) = hit.rules.disorder_stun_multiplier_floor {
+        if hit.stunned {
+            bounded(base_stun.max(floor), hit.policy.stunned_bounds)
+        } else {
+            bounded(base_stun + (floor - 1.0), hit.policy.unstunned_bounds)
+        }
+    } else {
+        base_stun
     };
     let resistance = enemy
         .damage_resistance
@@ -367,6 +412,15 @@ pub fn multiplier(
 }
 
 pub fn evaluate(hit: Hit<'_>, segment: DamageSegment, training_level: u8) -> Result<Zones> {
+    evaluate_segment(hit, segment, training_level, 0)
+}
+
+pub fn evaluate_segment(
+    hit: Hit<'_>,
+    segment: DamageSegment,
+    training_level: u8,
+    segment_index: usize,
+) -> Result<Zones> {
     use StatKey::*;
     let stats = hit.stats;
     if hit.kind == DamageType::TrueDamage {
@@ -376,16 +430,20 @@ pub fn evaluate(hit: Hit<'_>, segment: DamageSegment, training_level: u8) -> Res
         });
     }
     let mut zones = common(hit, false)?;
-    zones.base = match hit.kind {
-        DamageType::Sheer => stats[PreCombatSheerForce],
-        DamageType::Sharpen => stats[PreCombatDefense],
-        _ => stats[PreCombatAttack],
+    zones.base = if let Some(stat) = segment.base_stat {
+        stats[stat]
+    } else {
+        match hit.kind {
+            DamageType::Sheer => stats[PreCombatSheerForce],
+            DamageType::Sharpen => stats[PreCombatDefense],
+            _ => stats[PreCombatAttack],
+        }
     }
     .max(0.0);
     let additive = if segment.finalization {
         stats[PreCombatFinalizationMultiplier]
     } else {
-        stats[PreCombatDirectMultiplier]
+        stats[PreCombatDirectMultiplier] + hit.rules.segment_direct_multiplier(segment_index)
     };
     let base = segment.multiplier + segment.growth * f64::from(training_level - 1);
     zones.multiplier = multiplier(

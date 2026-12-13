@@ -1,0 +1,870 @@
+[
+  {
+    "name": "挽昼 0+1 毁伤对 70 级杜拉罕（满增益，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。60 级核心技 F、0 影、12 级普攻/特殊技、60 级精 1 蜃炎梦火、4 荆棘玫瑰 + 2 河豚电音，面板防御 2632、暴率 124.0%（含 93.2%×0.35 初始暴伤转模）、局内暴率 200% 必双锐暴。VR 70 级杜拉罕（30000:11154）未失衡，实测单层毁伤跳字 24765（误差 0）。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20016010,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 24764.227262192806,
+      "displayed_damage": 24765.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 0+1 执旌·聚锋对 70 级杜拉罕（开极昼、断专武限时火伤，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。同 0+1 面板配置，长按普攻刷新极昼但专武 25 秒限时火伤/火锐化增益恰好超时，对 70 级杜拉罕未失衡实测合并跳字 232383（误差 0），同步实证专武火伤 20% 与火锐化 10% 独立乘区。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601004,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false,
+          "first/engine.14160.fire": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 232382.83680708805,
+      "displayed_damage": 232383.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 0+1 焚夜·长暗终焉对 70 级杜拉罕（满增益，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。同 0+1 面板配置，发动一段 E 刷新专武 25 秒增益，对 70 级杜拉罕未失衡实测合并跳字 294296（误差 0）。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601009,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 294295.0787675044,
+      "displayed_damage": 294296.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 0+1 燃灯·永昼之炬对 70 级杜拉罕（满增益，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。同 0+1 面板配置，在全新满血 70 级杜拉罕上单打二段 E，未失衡实测合并直伤跳字 257432（误差 0）。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601012,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 257431.71391149168,
+      "displayed_damage": 257432.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 0+1 燃灯·永昼之炬对 70 级杜拉罕（含 0 影烬痕 60% 等效折算）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。同 0+1 配置在全新满血 70 级杜拉罕单打二段 E：实测直伤 257432 + 烬灭 154460 = 411892（ceil(257432×0.60)=154460）；CLI 合并折算 ceil(257431.71×1.60)=411891（单笔与两笔分别 ceil 差 1 点）。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601012,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 411890.7422583867,
+      "displayed_damage": 411891.0,
+      "tolerance": 1e-06,
+      "observed_displayed_damage": 411892.0
+    }
+  },
+  {
+    "name": "挽昼 0+1 毁伤对 70 级杜拉罕（含 0 影烬痕 40% 等效折算）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。同 0+1 配置在全新满血 70 级杜拉罕先平 A 触发 1 次毁伤 24765 再接二段 E 257432，实测烬灭由 154460 升至 164366（增量 +9906 = 24765×40%，误差 0）；CLI 合并折算 ceil(24764.23×1.40)=34670。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20016010,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 34669.91816706993,
+      "displayed_damage": 34670.0,
+      "tolerance": 1e-06,
+      "observed_displayed_damage": 34671.0
+    }
+  },
+  {
+    "name": "挽昼 1+1 毁伤对 70 级杜拉罕（1 影 15% 火抗穿透，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。点开 1 影保持同装，对 70 级杜拉罕未失衡实测单层毁伤跳字 28479（误差 0），验证 1 影 15% 无视火抗对燎源与毁伤生效。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 1,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 20016010,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 28478.861351521726,
+      "displayed_damage": 28479.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 1+1 燃灯·永昼之炬对 70 级杜拉罕（1 影，关烬痕）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。点开 1 影保持同装，在全新满血 70 级杜拉罕单打二段 E，实测直伤 296047（误差 0）；同场实测烬灭 177634（比值 0.60002），排除二次乘 1.15 抗性区。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 1,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601012,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false
+        }
+      }
+    },
+    "expected": {
+      "damage": 296046.47099821543,
+      "displayed_damage": 296047.0,
+      "tolerance": 1e-06
+    }
+  },
+  {
+    "name": "挽昼 2+1 燃灯·永昼之炬对 70 级杜拉罕（含 2 影烬痕 81% 等效折算）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。点开 2 影保持同装，在全新满血 70 级杜拉罕单打二段 E：实测直伤 296047 + 烬灭 239806 = 535853（239806/177634=1.3500006，实锤乘算 60%×1.35=81%）；CLI 折算 ceil(296046.47×1.81)=535845。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 2,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": {
+            "engine": 14160,
+            "level": 60,
+            "promotion": 5,
+            "refinement": 1
+          },
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 2632.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 1601012,
+            "repetitions": 1,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      }
+    },
+    "expected": {
+      "damage": 535844.1125067698,
+      "displayed_damage": 535845.0,
+      "tolerance": 1e-06,
+      "observed_displayed_damage": 535853.0
+    }
+  },
+  {
+    "name": "挽昼空武 10 跳灼烧对 70 级杜拉罕（验证燎源等价 50% ATK 火属性灼烧）",
+    "evidence": "verified_in_game",
+    "reference": "3.4 玩家实测。卸下专武保留 4 荆棘+2 河豚（攻击 1036、防御 1197、精通 86、穿透率 32%、穿透值 27，无极昼），对 70 级杜拉罕触发燎源灼烧合并 10 跳实测 5839；模型单跳 583.8950×10 = 5838.95（合并 ceil=5839，逐跳 ceil=5840）。",
+    "version": "3.4",
+    "input": {
+      "team": {
+        "first": {
+          "agent": 1601,
+          "training": {
+            "level": 60,
+            "promotion": 5,
+            "core_level": 6,
+            "mindscape": 0,
+            "potential": 0,
+            "skill_levels": {
+              "basic": 12,
+              "dodge": 3,
+              "assist": 12,
+              "special": 12,
+              "chain": 12
+            }
+          },
+          "engine": null,
+          "build": {
+            "mode": "panel",
+            "input": {
+              "stats": {
+                "pre_combat_hp": 8445.0,
+                "pre_combat_attack": 1036.0,
+                "pre_combat_defense": 1197.0,
+                "pre_combat_crit_rate": 1.2402,
+                "pre_combat_crit_damage": 0.932,
+                "pre_combat_sharp_crit_damage": 1.5,
+                "pre_combat_penetration_rate": 0.32,
+                "pre_combat_penetration": 27.0,
+                "pre_combat_anomaly_proficiency": 86.0
+              },
+              "equipped_set_counts": {
+                "34200": 4,
+                "31100": 2
+              }
+            }
+          }
+        }
+      },
+      "enemy": {
+        "mode": "preset",
+        "input": {
+          "id": "30000:11154",
+          "overrides": {
+            "level": 70
+          }
+        }
+      },
+      "combo": {
+        "hits": [
+          {
+            "skill": 90016011,
+            "repetitions": 10,
+            "target_stunned": false,
+            "attribution": {
+              "owner": "first",
+              "anomaly_provider": "first",
+              "anomaly_trigger": "first"
+            },
+            "include_delayed_damage": false,
+            "include_secondary_damage": false
+          }
+        ]
+      },
+      "buffs": {
+        "groups": {
+          "first/sunbringer.ember_scar": false,
+          "first/sunbringer.polar_day": false
+        }
+      },
+      "custom_skills": [
+        {
+          "id": 90016011,
+          "owner": 1601,
+          "name": "挽昼·燎源灼烧（单跳）",
+          "damage_type": "anomaly",
+          "element": "genesis_flare",
+          "tags": [],
+          "training_group": null,
+          "segments": [
+            {
+              "multiplier": 0.0,
+              "growth": 0.0,
+              "daze": 0.0,
+              "daze_growth": 0.0,
+              "buildup": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "damage": 5838.8815905063875,
+      "displayed_damage": 5840.0,
+      "observed_displayed_damage": 5839.0,
+      "tolerance": 1e-06
+    }
+  }
+]

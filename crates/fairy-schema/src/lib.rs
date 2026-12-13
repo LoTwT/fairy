@@ -29,6 +29,7 @@ pub enum Element {
     Wind,
     Lumen,
     HonedEdge,
+    GenesisFlare,
 }
 
 impl Element {
@@ -38,6 +39,7 @@ impl Element {
             Self::Frost => Self::Ice,
             Self::AuricInk => Self::Ether,
             Self::HonedEdge => Self::Physical,
+            Self::GenesisFlare => Self::Fire,
             element => element,
         }
     }

@@ -50,7 +50,52 @@ pub enum AgentBuild {
 pub struct PanelInput {
     #[serde(deserialize_with = "crate::stats::deserialize_input_sheet")]
     pub stats: StatSheet,
+    #[serde(deserialize_with = "deserialize_entity_count_map")]
     pub equipped_set_counts: BTreeMap<EntityId, u8>,
+}
+
+fn deserialize_entity_count_map<'de, D>(deserializer: D) -> Result<BTreeMap<EntityId, u8>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Eq, Ord, PartialEq, PartialOrd)]
+    struct EntityKey(EntityId);
+
+    impl<'de> Deserialize<'de> for EntityKey {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct Visitor;
+
+            impl serde::de::Visitor<'_> for Visitor {
+                type Value = EntityKey;
+
+                fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    formatter.write_str("an entity ID integer or numeric string")
+                }
+
+                fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+                    Ok(EntityKey(EntityId(value)))
+                }
+
+                fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+                where
+                    E: serde::de::Error,
+                {
+                    value
+                        .parse::<u64>()
+                        .map(|id| EntityKey(EntityId(id)))
+                        .map_err(E::custom)
+                }
+            }
+
+            deserializer.deserialize_any(Visitor)
+        }
+    }
+
+    let raw = BTreeMap::<EntityKey, u8>::deserialize(deserializer)?;
+    Ok(raw.into_iter().map(|(key, count)| (key.0, count)).collect())
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

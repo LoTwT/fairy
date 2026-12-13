@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -33,9 +34,8 @@ import { FairyEngine, initSync } from '../src/wasm/fairy_wasm'
 const wasmPath = resolve(import.meta.dirname, '../src/wasm/fairy_wasm_bg.wasm')
 const localBundleDir = resolve(import.meta.dirname, '../.local-bundle')
 const localManifestPath = resolve(localBundleDir, 'bundle-manifest.json')
-const localBundleGzPath = resolve(localBundleDir, 'bundle-3.3.json.gz')
 
-const hasLocalBundle = existsSync(wasmPath) && existsSync(localBundleGzPath)
+const hasLocalBundle = existsSync(wasmPath) && existsSync(localManifestPath)
 
 let initialized = false
 function ensureWasmInit() {
@@ -46,10 +46,25 @@ function ensureWasmInit() {
   }
 }
 
-function loadLocal33BundleBytes(): Uint8Array {
-  const gz = readFileSync(localBundleGzPath)
+function loadManifestAndBundle(): { manifest: BundleManifest; bytes: Uint8Array } {
+  const manifest = JSON.parse(readFileSync(localManifestPath, 'utf8')) as BundleManifest
+  expect(manifest.schema_version).toBe(1)
+  expect(manifest.file).toMatch(/^bundle-3\.[34]\.[0-9a-f]{8}\.json\.gz$/)
+  expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/)
+  expect(['3.3', '3.4']).toContain(manifest.game_version)
+
+  const bundlePath = resolve(localBundleDir, manifest.file)
+  expect(existsSync(bundlePath)).toBe(true)
+  const gz = readFileSync(bundlePath)
   expect(isGzipPayload(gz)).toBe(true)
-  return new Uint8Array(gunzipSync(gz))
+  const bytes = new Uint8Array(gunzipSync(gz))
+  const actualSha = createHash('sha256').update(bytes).digest('hex')
+  expect(actualSha).toBe(manifest.sha256)
+  return { manifest, bytes }
+}
+
+function loadLocalBundleBytes(): Uint8Array {
+  return loadManifestAndBundle().bytes
 }
 
 describe('sanitized storage & legacy Enka UID migration', () => {
@@ -91,33 +106,29 @@ describe('fairy-wasm runtime smoke (bundle-free)', () => {
   })
 })
 
-describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', () => {
+describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () => {
   it('validates isolated local manifest, catalog index, dense stat map, and full calc/analyze/optimize pipeline', () => {
     ensureWasmInit()
-    expect(existsSync(localManifestPath)).toBe(true)
-    const manifest = JSON.parse(readFileSync(localManifestPath, 'utf8')) as BundleManifest
-    expect(manifest.schema_version).toBe(1)
-    expect(manifest.file).toMatch(/^bundle-3\.3\.[0-9a-f]{8}\.json\.gz$/)
-    expect(manifest.sha256).toMatch(/^[0-9a-f]{64}$/)
-
-    const bytes = loadLocal33BundleBytes()
+    const { manifest, bytes } = loadManifestAndBundle()
     const engine = FairyEngine.from_bundle_bytes(bytes)
     try {
       const summary = JSON.parse(engine.summary_json()) as BundleSummary
-      expect(summary.game_version).toBe('3.3')
+      expect(summary.game_version).toBe(manifest.game_version)
+      const is34 = summary.game_version === '3.4'
+      expect(['3.3', '3.4']).toContain(summary.game_version)
       expect(summary.schema_version).toBe(1)
-      expect(summary.agents).toBe(62)
-      expect(summary.w_engines).toBe(103)
-      expect(summary.drive_discs).toBe(30)
-      expect(summary.bangboos).toBe(42)
-      expect(summary.boss_presets).toBe(50)
+      expect(summary.agents).toBe(is34 ? 65 : 62)
+      expect(summary.w_engines).toBe(is34 ? 106 : 103)
+      expect(summary.drive_discs).toBe(is34 ? 32 : 30)
+      expect(summary.bangboos).toBe(is34 ? 44 : 42)
+      expect(summary.boss_presets).toBe(is34 ? 53 : 50)
 
       const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
-      expect(catalog.agents).toHaveLength(62)
-      expect(catalog.w_engines).toHaveLength(103)
-      expect(catalog.drive_discs).toHaveLength(30)
-      expect(catalog.bangboos).toHaveLength(42)
-      expect(catalog.boss_presets).toHaveLength(50)
+      expect(catalog.agents).toHaveLength(summary.agents)
+      expect(catalog.w_engines).toHaveLength(summary.w_engines)
+      expect(catalog.drive_discs).toHaveLength(summary.drive_discs)
+      expect(catalog.bangboos).toHaveLength(summary.bangboos)
+      expect(catalog.boss_presets).toHaveLength(summary.boss_presets)
       expect(catalog.boss_presets[0].encounters[0].enemy_preset_id).toContain('#')
 
       // Deadly Assault 3-choose-1 field presets
@@ -291,7 +302,7 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', 
 
   it('redacts Enka account UID through fairy-wasm import_json with deterministic hashed prefix', () => {
     ensureWasmInit()
-    const engine = FairyEngine.from_bundle_bytes(loadLocal33BundleBytes())
+    const engine = FairyEngine.from_bundle_bytes(loadLocalBundleBytes())
     try {
       const syntheticUid = '1009876543'
       const showcase = {
@@ -345,7 +356,7 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', 
 
   it('evaluates Rupture (仪玄) non-zero sheer damage and Vanguard (克拉蕾) double sharp crit in default panel mode', () => {
     ensureWasmInit()
-    const engine = FairyEngine.from_bundle_bytes(loadLocal33BundleBytes())
+    const engine = FairyEngine.from_bundle_bytes(loadLocalBundleBytes())
     try {
       const catalog = JSON.parse(engine.catalog_index_json()) as CatalogIndex
 
@@ -392,6 +403,54 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript 3.3 contract', 
       expect(seg.zones.crit[1].probability).toBeGreaterThan(0)
       expect(seg.zones.crit[2].probability).toBeGreaterThan(0)
       expect(seg.zones.crit[2].multiplier).toBeGreaterThan(seg.zones.crit[1].multiplier)
+
+      // 3. 3.4 GenesisFlare Vanguard (挽昼 1601), Electric Anomaly (卡芙卡 1651) & Ether Defense (知更鸟 1661)
+      const summary = JSON.parse(engine.summary_json()) as BundleSummary
+      if (summary.game_version === '3.4') {
+        const sunbringer = catalog.agents.find((a) => a.id === 1601)
+        expect(sunbringer).toBeDefined()
+        expect(sunbringer!.element).toBe('genesis_flare')
+        expect(sunbringer!.specialty).toBe('vanguard')
+        expect(elementDamageBonusStat(sunbringer!.element)).toBe('pre_combat_fire_damage_bonus')
+        const sbBuild = createDefaultPanelBuild(sunbringer!.id, sunbringer!)
+        const sbPreset = JSON.parse(
+          engine.build_preset_input(
+            JSON.stringify({ first: sbBuild, rotation: 'auto', enemy: 'boss-70' }),
+          ),
+        ) as PresetOutput
+        const sbTrace = JSON.parse(
+          engine.evaluate_combo(JSON.stringify(sbPreset.input)),
+        ) as TracePath
+        expect(sbTrace.totals.damage).toBeGreaterThan(10_000)
+        expect(
+          sbTrace.hits.some(
+            (h) => h.damage_type === 'sharpen' && h.element === 'genesis_flare' && h.totals.damage > 0,
+          ),
+        ).toBe(true)
+
+        const kafka = catalog.agents.find((a) => a.id === 1651)
+        expect(kafka).toBeDefined()
+        expect(kafka!.element).toBe('electric')
+        expect(kafka!.specialty).toBe('anomaly')
+        const kBuild = createDefaultPanelBuild(kafka!.id, kafka!)
+        const kPreset = JSON.parse(
+          engine.build_preset_input(
+            JSON.stringify({ first: kBuild, rotation: 'auto', enemy: 'boss-70' }),
+          ),
+        ) as PresetOutput
+        const kTrace = JSON.parse(
+          engine.evaluate_combo(JSON.stringify(kPreset.input)),
+        ) as TracePath
+        expect(kTrace.totals.damage).toBeGreaterThan(10_000)
+        expect(
+          kTrace.hits.some((h) => h.damage_type === 'polarity_disorder' && h.totals.damage > 0),
+        ).toBe(true)
+
+        const robin = catalog.agents.find((a) => a.id === 1661)
+        expect(robin).toBeDefined()
+        expect(robin!.element).toBe('ether')
+        expect(robin!.specialty).toBe('defense')
+      }
     } finally {
       engine.free()
     }

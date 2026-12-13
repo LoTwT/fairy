@@ -257,6 +257,7 @@ pub(super) fn agent(raw: RawAgent, cx: &mut DetailContext<'_>) -> Result<AgentRe
                 (202, "烈霜") => Element::Frost,
                 (205, "玄墨") => Element::AuricInk,
                 (200, "凛刃") => Element::HonedEdge,
+                (201, "燎源") => Element::GenesisFlare,
                 _ => bail!("未知特化属性 {id} {name}"),
             };
             ensure!(

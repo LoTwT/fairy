@@ -53,7 +53,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --with-bundle)
-      [[ $# -ge 2 ]] || { echo "error: --with-bundle requires a version (e.g. 3.3)" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { echo "error: --with-bundle requires a version (e.g. 3.4)" >&2; exit 2; }
       BUNDLE_VERSION="$2"
       shift 2
       ;;

@@ -10,8 +10,8 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "wasm:dev": "../scripts/build-web-wasm.sh --dev --with-local-bundle 3.3",
-    "wasm:release": "../scripts/build-web-wasm.sh --release --with-local-bundle 3.3"
+    "wasm:dev": "../scripts/build-web-wasm.sh --dev --with-local-bundle 3.4",
+    "wasm:release": "../scripts/build-web-wasm.sh --release --with-local-bundle 3.4"
   },
   "dependencies": {
     "lucide-vue-next": "^1.0.0",

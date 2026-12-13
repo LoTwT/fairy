@@ -25,6 +25,7 @@ export const ELEMENT_META: Record<
   wind: { label: '风', short: '风', colorVar: 'var(--el-wind)' },
   lumen: { label: '耀光', short: '光', colorVar: 'var(--el-lumen)' },
   honed_edge: { label: '锐锋', short: '锋', colorVar: 'var(--el-physical)' },
+  genesis_flare: { label: '燎源', short: '燎', colorVar: 'var(--el-fire)' },
 }
 
 export const SPECIALTY_LABELS: Record<Specialty, string> = {
@@ -130,6 +131,7 @@ export function elementDamageBonusStat(element: Element): StatKey {
     case 'honed_edge':
       return 'pre_combat_physical_damage_bonus'
     case 'fire':
+    case 'genesis_flare':
       return 'pre_combat_fire_damage_bonus'
     case 'ice':
     case 'frost':

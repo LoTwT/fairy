@@ -295,21 +295,23 @@ impl Engine<'_> {
         );
         ensure!(!input.combo.hits.is_empty(), "招式组合不能为空");
         let mut skills = BTreeMap::new();
-        for (skill, evidence) in self
+        for (skill, evidence, unlock) in self
             .rules
             .skills
             .iter()
-            .map(|bound| (&bound.skill, bound.evidence))
+            .map(|bound| (&bound.skill, bound.evidence, bound.unlock))
             .chain(
                 input
                     .custom_skills
                     .iter()
-                    .map(|skill| (skill, EvidenceLevel::Provisional)),
+                    .map(|skill| (skill, EvidenceLevel::Provisional, RuleUnlock::default())),
             )
         {
             validate_skill(skill)?;
             ensure!(
-                skills.insert(skill.id.clone(), (skill, evidence)).is_none(),
+                skills
+                    .insert(skill.id.clone(), (skill, evidence, unlock))
+                    .is_none(),
                 "重复技能 ID {}",
                 skill.id.0
             );
@@ -339,7 +341,7 @@ impl Engine<'_> {
     }
 }
 
-type SkillIndex<'a> = BTreeMap<EntityId, (&'a SkillSpec, EvidenceLevel)>;
+type SkillIndex<'a> = BTreeMap<EntityId, (&'a SkillSpec, EvidenceLevel, RuleUnlock)>;
 
 /// Reusable snapshot for a fixed team, target, field, combo and buff configuration.
 pub struct CompiledInput<'a> {
@@ -481,7 +483,7 @@ impl CompiledInput<'_> {
             && self.input.combo.hits.iter().all(|hit| {
                 self.skills
                     .get(&hit.skill)
-                    .is_some_and(|(skill, _)| skill.damage_type == DamageType::RegularDirect)
+                    .is_some_and(|(skill, _, _)| skill.damage_type == DamageType::RegularDirect)
             })
     }
 
@@ -700,6 +702,7 @@ struct Prepared<'a> {
 
 struct Attack<'a> {
     skill: &'a SkillSpec,
+    unlock: RuleUnlock,
     attribution: HitAttribution,
     repetitions: u64,
     combo: &'a ComboEntry,
@@ -709,7 +712,7 @@ struct Attack<'a> {
 }
 
 impl Prepared<'_> {
-    fn skill(&self, id: &EntityId) -> Result<(&SkillSpec, EvidenceLevel)> {
+    fn skill(&self, id: &EntityId) -> Result<(&SkillSpec, EvidenceLevel, RuleUnlock)> {
         self.skills
             .get(id)
             .copied()
@@ -727,9 +730,10 @@ impl Prepared<'_> {
     ) -> Result<FastPath> {
         let mut totals = FastPath::default();
         for (combo_index, combo) in self.input.combo.hits.iter().enumerate() {
-            let (skill, evidence) = self.skill(&combo.skill)?;
+            let (skill, evidence, unlock) = self.skill(&combo.skill)?;
             let attack = Attack {
                 skill,
+                unlock,
                 attribution: combo.attribution,
                 repetitions: u64::from(combo.repetitions.get()),
                 combo,
@@ -769,6 +773,12 @@ impl Prepared<'_> {
             "技能 {} 不属于指定招式持有者",
             attack.skill.id.0
         );
+        if let Some(label) = attack
+            .unlock
+            .unmatched_agent_training(&owner.input.training)
+        {
+            anyhow::bail!("技能 {} 未解锁（{label}档位不匹配）", attack.skill.id.0);
+        }
         for slot in [
             attack.attribution.anomaly_provider,
             attack.attribution.anomaly_trigger,
@@ -778,15 +788,15 @@ impl Prepared<'_> {
         {
             self.party.agent(slot)?;
         }
-        let level = if let Some(group) = &attack.skill.training_group {
-            *owner
+        let level = match attack.skill.training_group.as_deref() {
+            Some("core") => owner.input.training.core_level + 1,
+            Some(group) => *owner
                 .input
                 .training
                 .skill_levels
                 .get(group)
-                .with_context(|| format!("缺少技能组 {group} 等级"))?
-        } else {
-            1
+                .with_context(|| format!("缺少技能组 {group} 等级"))?,
+            None => 1,
         };
         ensure!((1..=16).contains(&level), "技能等级超出 1 至 16");
         let supplied_anomaly_element = (!direct::is_direct(attack.damage_type))
@@ -834,11 +844,44 @@ impl Prepared<'_> {
         }
         let active_effect =
             |entry: &&effects::Applied<'_>| applies_to_event(entry.target, attack.attribution);
-        let (kind, element, rules) = event_rules(
-            event,
-            &resolution.active,
-            !attack.combo.context.contributions.is_empty(),
-        )?;
+        let (kind, element) = event_overrides(event, &resolution.active)?;
+        let contributor_weights = if !direct::is_direct(kind)
+            && event.attribution.anomaly_provider.is_none()
+            && !attack.combo.context.contributions.is_empty()
+        {
+            for item in &attack.combo.context.contributions {
+                if let Some(slot) = item.slot {
+                    self.party.agent(slot)?;
+                } else {
+                    ensure!(
+                        self.party.bangboo_input.is_some(),
+                        "积蓄贡献含邦布，但队伍未编入邦布"
+                    );
+                }
+            }
+            let resistance_element = panel::matching_element(
+                self.party,
+                attack.attribution.owner,
+                element,
+                attack.combo.context.resistance_element,
+            )?;
+            let threshold = attack
+                .combo
+                .context
+                .buildup_threshold
+                .or_else(|| {
+                    self.party
+                        .enemy
+                        .anomaly_thresholds
+                        .get(&resistance_element)
+                        .copied()
+                })
+                .context("异常积蓄权重缺少阈值")?;
+            anomaly::contributor_weights(&attack.combo.context.contributions, threshold)?
+        } else {
+            Vec::new()
+        };
+        let rules = event_rules(event, kind, &resolution.active, &contributor_weights)?;
         let mut totals = FastPath::default();
         let mut segments = Vec::new();
         let mut sample_traces = Vec::new();
@@ -887,9 +930,9 @@ impl Prepared<'_> {
                 panels.record(sample)?;
             }
             let (sample_element, sample_rules) = if let Some(event) = sample_event {
-                let (sample_kind, sample_element, sample_rules) =
-                    event_rules(event, &active_panels.active, false)?;
+                let (sample_kind, sample_element) = event_overrides(event, &active_panels.active)?;
                 ensure!(sample_kind == kind, "虚曜样本不能改变整个耀变的伤害路径");
+                let sample_rules = event_rules(event, sample_kind, &active_panels.active, &[])?;
                 if let Some(trace) = trace.as_mut() {
                     add_notices(trace, kind, &attack, evidence, active_panels);
                 }
@@ -994,12 +1037,19 @@ impl Prepared<'_> {
                 policy: &self.input.policy,
             };
             let segment_start = segments.len();
-            for &segment in &attack.skill.segments {
+            for (segment_index, &segment) in attack.skill.segments.iter().enumerate() {
+                if segment
+                    .unlock
+                    .unmatched_agent_training(&owner.input.training)
+                    .is_some()
+                {
+                    continue;
+                }
                 if segment.finalization && !attack.combo.include_secondary_damage {
                     continue;
                 }
                 let mut zones = if direct::is_direct(kind) {
-                    direct::evaluate(hit, segment, level)?
+                    direct::evaluate_segment(hit, segment, level, segment_index)?
                 } else {
                     let mut segment = segment;
                     let levels = f64::from(level - 1);
@@ -1153,7 +1203,7 @@ impl Prepared<'_> {
                 "附带伤害事件循环：{}",
                 effect.entry.id
             );
-            let (skill, evidence) = self.skill(skill)?;
+            let (skill, evidence, unlock) = self.skill(skill)?;
             let owner =
                 effects::source_slot(&effect.entry.source).unwrap_or(attack.attribution.owner);
             let repetitions = attack
@@ -1162,6 +1212,7 @@ impl Prepared<'_> {
                 .context("附带伤害次数溢出")?;
             let child = Attack {
                 skill,
+                unlock,
                 damage_type: *damage_type,
                 attribution: HitAttribution {
                     owner,
@@ -1200,11 +1251,10 @@ fn applies_to_event(target: EffectRecipient, attribution: HitAttribution) -> boo
     target == EffectRecipient::Enemy || target == EffectRecipient::Agent(attribution.owner)
 }
 
-fn event_rules(
+fn event_overrides(
     event: Event<'_>,
     effects: &[effects::Applied<'_>],
-    has_contributions: bool,
-) -> Result<(DamageType, Element, Rules)> {
+) -> Result<(DamageType, Element)> {
     let mut kind = None;
     let mut element = None;
     for effect in effects
@@ -1231,7 +1281,18 @@ fn event_rules(
             }
         }
     }
-    let kind = kind.unwrap_or(event.damage_type);
+    Ok((
+        kind.unwrap_or(event.damage_type),
+        element.unwrap_or(event.element),
+    ))
+}
+
+fn event_rules(
+    event: Event<'_>,
+    kind: DamageType,
+    effects: &[effects::Applied<'_>],
+    contributor_weights: &[(AgentSlot, f64)],
+) -> Result<Rules> {
     let owner = Some(event.attribution.owner);
     let (provider, trigger) = if direct::is_direct(kind) {
         (owner, owner)
@@ -1242,9 +1303,20 @@ fn event_rules(
         )
     };
     let mut rules = Rules::default();
-    let virtual_provider = !direct::is_direct(kind) && provider.is_none() && has_contributions;
-    // Expansion applies each team entry to several recipients. A virtual provider reads it once.
-    let mut virtual_specials = BTreeSet::new();
+    let virtual_provider =
+        !direct::is_direct(kind) && provider.is_none() && !contributor_weights.is_empty();
+    let contributor_weight = |target: EffectRecipient| -> f64 {
+        match target {
+            EffectRecipient::Agent(slot) => contributor_weights
+                .iter()
+                .find_map(|&(candidate, weight)| (candidate == slot).then_some(weight))
+                .unwrap_or(0.0),
+            _ => 0.0,
+        }
+    };
+    // Weight team-scoped special multipliers by the actual contributing slots that receive them.
+    let mut virtual_specials: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut virtual_skip_defense_slots: BTreeSet<AgentSlot> = BTreeSet::new();
     for effect in effects {
         let applies = |slot: Option<AgentSlot>| {
             effect.target == EffectRecipient::Enemy
@@ -1268,11 +1340,29 @@ fn event_rules(
                 rules.anomaly_trigger_resistance_penetration += value;
             }
             EffectOutcome::Rule {
+                rule:
+                    PipelineRule::SegmentDirectMultiplier {
+                        segment_index,
+                        amount,
+                    },
+            } if direct::is_direct(kind) && applies(owner) => {
+                rules.add_segment_direct_multiplier(segment_index, amount)?;
+            }
+            EffectOutcome::Rule {
                 rule: PipelineRule::ForceCritical,
             } if applies(owner) => rules.force_critical = true,
             EffectOutcome::Rule {
                 rule: PipelineRule::SkipDefense,
-            } if applies(provider) || virtual_team => rules.skip_defense = true,
+            } => {
+                if applies(provider) {
+                    rules.skip_defense = true;
+                } else if virtual_team
+                    && let EffectRecipient::Agent(slot) = effect.target
+                    && contributor_weight(effect.target) > 0.0
+                {
+                    virtual_skip_defense_slots.insert(slot);
+                }
+            }
             EffectOutcome::Rule {
                 rule: PipelineRule::ReplaceStunWithVeilVulnerability { bonus_cap },
             } if direct::is_direct(kind) && applies(owner) => {
@@ -1280,6 +1370,19 @@ fn event_rules(
                     rules
                         .veil_vulnerability_bonus_cap
                         .map_or(bonus_cap, |cap| cap.max(bonus_cap)),
+                );
+            }
+            EffectOutcome::Rule {
+                rule: PipelineRule::DisorderStunMultiplierFloor(floor),
+            } if matches!(kind, DamageType::Disorder | DamageType::PolarityDisorder)
+                && (applies(trigger)
+                    || applies(owner)
+                    || (virtual_team && contributor_weight(effect.target) > 0.0)) =>
+            {
+                rules.disorder_stun_multiplier_floor = Some(
+                    rules
+                        .disorder_stun_multiplier_floor
+                        .map_or(floor, |current| current.max(floor)),
                 );
             }
             EffectOutcome::Rule {
@@ -1294,18 +1397,32 @@ fn event_rules(
                     MultiplierBucket::SkillCorrection => (&mut rules.skill_correction, owner),
                     MultiplierBucket::Alteration => (&mut rules.alteration, trigger),
                 };
-                if applies(slot)
-                    || (bucket == MultiplierBucket::Special
-                        && virtual_team
-                        && virtual_specials.insert(effect.entry.id.as_str()))
-                {
+                if applies(slot) {
                     *target *= (1.0 + value).max(0.0);
+                } else if bucket == MultiplierBucket::Special && virtual_team {
+                    let weight = contributor_weight(effect.target);
+                    if weight > 0.0 {
+                        *virtual_specials
+                            .entry(effect.entry.id.as_str())
+                            .or_insert(0.0) += value * weight;
+                    }
                 }
             }
             _ => {}
         }
     }
-    Ok((kind, element.unwrap_or(event.element), rules))
+    if virtual_provider
+        && !rules.skip_defense
+        && contributor_weights
+            .iter()
+            .all(|(slot, _)| virtual_skip_defense_slots.contains(slot))
+    {
+        rules.skip_defense = true;
+    }
+    for weighted_value in virtual_specials.into_values() {
+        rules.special *= (1.0 + weighted_value).max(0.0);
+    }
+    Ok(rules)
 }
 
 fn add_notices(
