@@ -1,16 +1,33 @@
-import type { CalculationInput, ImportedAgent, InventoryDisc } from '../types/fairy'
+import type { AgentSlot, CalculationInput, DiscPiece, ImportedAgent, InventoryDisc } from '../types/fairy'
 import {
   sanitizeCalculationInput,
   serializeWorkbenchSnapshot,
   type WorkbenchBuildSnapshot,
 } from './buildSnapshot'
+import { cloneSanitizedDiscPieceIfValid } from './discReplacement'
 
 const AGENTS_KEY = 'fairy.sanitized.agents.v1'
 const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
 const THEME_KEY = 'fairy.workbench.theme.v1'
 export const AUTOSAVE_SNAPSHOT_KEY = 'fairy.workbench.autosave.v1'
+export const EQUIPPED_DISC_BINDINGS_KEY = 'fairy.sanitized.equipped-disc-bindings.v1'
 
 export type ThemeMode = 'dark' | 'light'
+
+export interface PersistedEquippedDiscBinding {
+  slot: AgentSlot
+  agentId: number
+  discIndex: number
+  /** Sanitized full disc ID when known, or null when explicitly detached from local inventory. */
+  discId: string | null
+  detached?: boolean
+  piece: DiscPiece
+}
+
+interface PersistedEquippedDiscBindingsPayload {
+  version: 1
+  bindings: PersistedEquippedDiscBinding[]
+}
 
 const LEGACY_ENKA_UID_RE = /^enka:(\d+):(.+)$/
 
@@ -146,6 +163,125 @@ export function clearSanitizedUserData(): void {
   try {
     localStorage.removeItem(AGENTS_KEY)
     localStorage.removeItem(INVENTORY_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isValidAgentSlot(value: unknown): value is AgentSlot {
+  return value === 'first' || value === 'second' || value === 'third'
+}
+
+function sanitizePersistedBinding(
+  raw: unknown,
+): { binding: PersistedEquippedDiscBinding; migrated: boolean } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const entry = raw as Record<string, unknown>
+  if (!isValidAgentSlot(entry.slot)) return null
+  if (typeof entry.agentId !== 'number' || !Number.isInteger(entry.agentId) || entry.agentId <= 0) {
+    return null
+  }
+  if (
+    typeof entry.discIndex !== 'number' ||
+    !Number.isInteger(entry.discIndex) ||
+    entry.discIndex < 0 ||
+    entry.discIndex > 5
+  ) {
+    return null
+  }
+  const piece = cloneSanitizedDiscPieceIfValid(entry.piece)
+  if (!piece) return null
+
+  if (entry.detached === true && entry.discId === null) {
+    return {
+      binding: {
+        slot: entry.slot,
+        agentId: entry.agentId,
+        discIndex: entry.discIndex,
+        discId: null,
+        detached: true,
+        piece,
+      },
+      migrated: false,
+    }
+  }
+
+  if (typeof entry.discId === 'string' && entry.discId.trim().length > 0) {
+    const sanitizedId = sanitizeLegacyEnkaDiscId(entry.discId)
+    return {
+      binding: {
+        slot: entry.slot,
+        agentId: entry.agentId,
+        discIndex: entry.discIndex,
+        discId: sanitizedId,
+        piece,
+      },
+      migrated: sanitizedId !== entry.discId,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Load local-only sanitized equipped-disc identity bindings paired with their DiscPiece.
+ * Never exported in shareable snapshots; safely ignores corrupt or outdated records and
+ * migrates any legacy plaintext Enka UID prefixes on read.
+ */
+export function loadSanitizedEquippedDiscBindings(): PersistedEquippedDiscBinding[] {
+  try {
+    const raw = localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as Partial<PersistedEquippedDiscBindingsPayload> | null
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.bindings)) {
+      return []
+    }
+    let migrated = false
+    const cleaned: PersistedEquippedDiscBinding[] = []
+    for (const item of parsed.bindings) {
+      const result = sanitizePersistedBinding(item)
+      if (!result) {
+        migrated = true
+        continue
+      }
+      if (result.migrated) migrated = true
+      cleaned.push(result.binding)
+    }
+    if (migrated) {
+      saveSanitizedEquippedDiscBindings(cleaned)
+    }
+    return cleaned
+  } catch {
+    return []
+  }
+}
+
+export function saveSanitizedEquippedDiscBindings(
+  bindings: readonly PersistedEquippedDiscBinding[],
+): void {
+  try {
+    const sanitized: PersistedEquippedDiscBinding[] = []
+    for (const item of bindings) {
+      const result = sanitizePersistedBinding(item)
+      if (result) sanitized.push(result.binding)
+    }
+    if (sanitized.length === 0) {
+      localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
+      return
+    }
+    const payload: PersistedEquippedDiscBindingsPayload = {
+      version: 1,
+      bindings: sanitized,
+    }
+    localStorage.setItem(EQUIPPED_DISC_BINDINGS_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
+export function clearSanitizedEquippedDiscBindings(): void {
+  try {
+    localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
   } catch {
     // Ignore storage errors
   }

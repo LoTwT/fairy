@@ -168,6 +168,51 @@ export function cloneSanitizedDiscPiece(piece: DiscPiece): DiscPiece {
   }
 }
 
+export function cloneSanitizedDiscPieceIfValid(piece: unknown): DiscPiece | null {
+  if (!isPlainObject(piece)) return null
+  if (
+    typeof piece.set !== 'number' ||
+    !Number.isInteger(piece.set) ||
+    piece.set <= 0 ||
+    typeof piece.level !== 'number' ||
+    !Number.isInteger(piece.level) ||
+    piece.level < 0 ||
+    typeof piece.rank !== 'number' ||
+    !Number.isInteger(piece.rank)
+  ) {
+    return null
+  }
+  const main = piece.main_stat
+  if (
+    !isPlainObject(main) ||
+    typeof main.stat !== 'string' ||
+    typeof main.value !== 'number' ||
+    !Number.isFinite(main.value)
+  ) {
+    return null
+  }
+  if (!Array.isArray(piece.sub_stats)) return null
+  const sanitizedSubs: DiscPiece['sub_stats'] = []
+  for (const sub of piece.sub_stats) {
+    if (
+      !isPlainObject(sub) ||
+      typeof sub.stat !== 'string' ||
+      typeof sub.value !== 'number' ||
+      !Number.isFinite(sub.value)
+    ) {
+      return null
+    }
+    sanitizedSubs.push({ stat: sub.stat as StatKey, value: sub.value })
+  }
+  return {
+    set: piece.set,
+    level: piece.level,
+    rank: piece.rank,
+    main_stat: { stat: main.stat as StatKey, value: main.value },
+    sub_stats: sanitizedSubs,
+  }
+}
+
 function sortStatsForComparison(
   stats: readonly unknown[],
 ): Array<{ stat: string; value: number }> | null {
@@ -349,6 +394,7 @@ export function matchInventoryDiscForSlot(params: {
   discSlot: number
   currentPiece: DiscPiece | null
   trackedDiscId?: string | null
+  disallowStatFallback?: boolean
   duplicateIds?: ReadonlySet<string>
   excludeIds?: ReadonlySet<string>
 }): MatchedInventoryDiscResult {
@@ -358,6 +404,7 @@ export function matchInventoryDiscForSlot(params: {
     discSlot,
     currentPiece,
     trackedDiscId,
+    disallowStatFallback = false,
     duplicateIds,
     excludeIds,
   } = params
@@ -385,6 +432,12 @@ export function matchInventoryDiscForSlot(params: {
     return { disc: tracked ?? null, ambiguousIds: new Set() }
   }
 
+  if (disallowStatFallback) {
+    // Explicitly detached (e.g. cleared local imported data or external shareable snapshot):
+    // refuse to guess physical disc identity from matching stats alone.
+    return { disc: null, ambiguousIds: new Set() }
+  }
+
   const matches = inventory.filter((item) => baseMatches(item) && item.equipped_by === agentId)
   if (matches.length === 1) {
     return { disc: matches[0], ambiguousIds: new Set() }
@@ -403,6 +456,7 @@ export function findMatchedInventoryDisc(params: {
   discSlot: number
   currentPiece: DiscPiece | null
   trackedDiscId?: string | null
+  disallowStatFallback?: boolean
   duplicateIds?: ReadonlySet<string>
   excludeIds?: ReadonlySet<string>
 }): InventoryDisc | null {
@@ -424,8 +478,17 @@ export function collectOtherTeamSlotOccupants(params: {
   inventory: readonly InventoryDisc[]
   duplicateIds: ReadonlySet<string>
   getTrackedDiscId: (slot: AgentSlot, agentId: number, discIndex: number) => string | null
+  isSlotDetached?: (slot: AgentSlot, agentId: number, discIndex: number) => boolean
 }): Map<string, number> {
-  const { team, targetSlot, discIndex, inventory, duplicateIds, getTrackedDiscId } = params
+  const {
+    team,
+    targetSlot,
+    discIndex,
+    inventory,
+    duplicateIds,
+    getTrackedDiscId,
+    isSlotDetached,
+  } = params
   const discSlot = discIndex + 1
   const occupied = new Map<string, number>()
   const claimedIds = new Set<string>()
@@ -441,6 +504,7 @@ export function collectOtherTeamSlotOccupants(params: {
       discSlot,
       currentPiece: otherBuild.build.input.discs[discIndex] ?? null,
       trackedDiscId: getTrackedDiscId(otherSlot, otherBuild.agent, discIndex),
+      disallowStatFallback: isSlotDetached?.(otherSlot, otherBuild.agent, discIndex) ?? false,
       duplicateIds,
       excludeIds: claimedIds,
     })
