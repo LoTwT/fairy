@@ -54,6 +54,12 @@ import {
   type ExplicitDiscReplacementRecord,
   type RecoverableDiscDraft,
 } from '../services/discReplacement'
+import {
+  buildLoadoutDiff,
+  canonicalLoadoutJson,
+  validateOptimizedLoadoutCandidates,
+  type LoadoutDiffReport,
+} from '../services/optimizerLoadout'
 import type {
   AgentBuildInput,
   AgentPresetCatalog,
@@ -191,6 +197,81 @@ export interface OptimizeBinding {
   inputRevision: number
 }
 
+export interface TryOnLoadoutRestorePoint {
+  slot: AgentSlot
+  agentId: number
+  agentName: string
+  originalSlotBuild: AgentBuildInput
+  originalSamplePanelSlot: boolean
+  originalDraft: { panel?: PanelInput; disc?: DiscBuildInput } | null
+  originalTrackedDiscIds:
+    | [string | null, string | null, string | null, string | null, string | null, string | null]
+    | null
+  originalCalcInputFingerprint: string
+  originalEnemyUiMode: EnemyUiMode
+  originalSelectedBossKey: string
+  originalEnemy: CalculationInput['enemy']
+  originalBuffs: CalculationInput['buffs']
+  originalHasCurrentResult: boolean
+  originalTrace: TracePath | null
+  capturedInputRevision: number
+}
+
+export interface TryOnLoadoutState {
+  rank: number | null
+  slot: AgentSlot
+  agentId: number
+  agentName: string
+  discIds: [string, string, string, string, string, string]
+  discs: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece]
+  activatedSets: Record<string, number>
+  commitRevision: number
+  evaluatedBuffsFingerprint: string
+  evaluatedEnemyFingerprint: string
+  restorePoint: TryOnLoadoutRestorePoint
+}
+
+export interface LoadoutApplyUndoState {
+  slot: AgentSlot
+  agentId: number
+  agentName: string
+  appliedRank: number | null
+  appliedAtRevision: number
+  appliedInventoryDataEpoch: number
+  appliedBundleEpoch: number
+  appliedSnapshotEpoch: number
+  appliedDiscIds: [string, string, string, string, string, string]
+  appliedPieces: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece]
+  previousSlotBuild: AgentBuildInput
+  previousSamplePanelSlot: boolean
+  previousDraft: { panel?: PanelInput; disc?: DiscBuildInput } | null
+  previousTrackedDiscIds:
+    | [string | null, string | null, string | null, string | null, string | null, string | null]
+    | null
+  previousEnemy: CalculationInput['enemy']
+  previousBuffs: CalculationInput['buffs']
+  changedDiscOwnerships: Array<{
+    discId: string
+    previousEquippedBy: number | null
+    appliedEquippedBy: number | null
+  }>
+  clearedOtherTrackedEntries: Array<{
+    slot: AgentSlot
+    agentId: number
+    discIndex: number
+    discId: string
+  }>
+  previousExplicitlyReplacedRecords: Array<{
+    discId: string
+    previousRecord: ExplicitDiscReplacementRecord | null
+  }>
+}
+
+export interface LoadoutOperationResult {
+  ok: boolean
+  reason?: string
+}
+
 export function useWorkbench() {
   const theme = ref<ThemeMode>(loadThemePreference())
   const activeTab = ref<ResultTab>('whitebox')
@@ -275,6 +356,12 @@ export function useWorkbench() {
   const optimizeError = ref<string | null>(null)
   const optimizeReport = ref<OptimizeReport | null>(null)
   const optimizeBinding = ref<OptimizeBinding | null>(null)
+  const tryOnState = ref<TryOnLoadoutState | null>(null)
+  const tryOnPending = ref(false)
+  const applyingLoadout = ref(false)
+  const undoingLoadout = ref(false)
+  const lastLoadoutUndo = ref<LoadoutApplyUndoState | null>(null)
+  const loadoutActionError = ref<string | null>(null)
 
   // Modals / toast feedback
   const importModalOpen = ref(false)
@@ -291,6 +378,8 @@ export function useWorkbench() {
   let snapshotEpoch = 0
   let snapshotImportSeq = 0
   let discReplaceSeq = 0
+  let tryOnSeq = 0
+  let loadoutApplySeq = 0
   let importSeq = 0
   let inventoryDataEpoch = 0
   let inventoryRevision = 0
@@ -302,6 +391,7 @@ export function useWorkbench() {
     inputRevision.value += 1
     analysisReport.value = null
     analysisError.value = null
+    lastLoadoutUndo.value = null
     clearToggleDiffs()
     return inputRevision.value
   }
@@ -522,14 +612,210 @@ export function useWorkbench() {
     }
   }
 
+  function parseDraftKey(key: string): { slot: AgentSlot; agentId: number } | null {
+    const colon = key.indexOf(':')
+    if (colon <= 0) return null
+    const slot = key.slice(0, colon)
+    if (slot !== 'first' && slot !== 'second' && slot !== 'third') return null
+    const agentId = Number(key.slice(colon + 1))
+    if (!Number.isInteger(agentId) || agentId <= 0) return null
+    return { slot, agentId }
+  }
+
+  function restoreSlotMetadataFromSnapshot(
+    slot: AgentSlot,
+    agentId: number,
+    originalDraft: { panel?: PanelInput; disc?: DiscBuildInput } | null,
+    originalTrackedDiscIds:
+      | [string | null, string | null, string | null, string | null, string | null, string | null]
+      | null,
+  ) {
+    const key = draftKey(slot, agentId)
+    if (originalDraft) {
+      slotBuildDrafts.set(key, cloneJson(originalDraft))
+    } else {
+      slotBuildDrafts.delete(key)
+    }
+    if (originalTrackedDiscIds) {
+      trackedEquippedDiscIds.set(key, [...originalTrackedDiscIds])
+    } else {
+      trackedEquippedDiscIds.delete(key)
+    }
+  }
+
+  function discardTryOnPreservingOriginalMetadata(options?: {
+    restoreMetadataToMap?: boolean
+    restoreUnmodifiedEnv?: boolean
+  }) {
+    const active = tryOnState.value
+    if (!active) return
+    ++tryOnSeq
+    tryOnState.value = null
+    loadoutActionError.value = null
+    if (options?.restoreMetadataToMap) {
+      restoreSlotMetadataFromSnapshot(
+        active.slot,
+        active.agentId,
+        active.restorePoint.originalDraft,
+        active.restorePoint.originalTrackedDiscIds,
+      )
+    }
+    if (options?.restoreUnmodifiedEnv && calcInput.value) {
+      if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
+        calcInput.value.buffs = cloneJson(active.restorePoint.originalBuffs)
+      }
+      if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
+        calcInput.value.enemy = cloneJson(active.restorePoint.originalEnemy)
+      }
+    }
+  }
+
+  /**
+   * Synchronously restore the active try-on slot back to its pre-try-on committed build.
+   * Returns `true` when inputs match the pre-try-on snapshot exactly and the original trace
+   * was reused; returns `false` when inputs diverged or had no valid trace (caller must
+   * re-evaluate; `hasCurrentResult` is immediately set false so stale trace is never trusted).
+   */
+  function restoreTryOnToCommittedSync(): boolean {
+    const active = tryOnState.value
+    if (!active) return true
+    const { restorePoint } = active
+    ++tryOnSeq
+    tryOnState.value = null
+    loadoutActionError.value = null
+
+    if (calcInput.value) {
+      const liveBuild = getSlotBuild(restorePoint.slot)
+      if (liveBuild && liveBuild.agent === restorePoint.agentId) {
+        liveBuild.build = cloneJson(restorePoint.originalSlotBuild.build)
+        samplePanelSlots[restorePoint.slot] = restorePoint.originalSamplePanelSlot
+      }
+      restoreSlotMetadataFromSnapshot(
+        restorePoint.slot,
+        restorePoint.agentId,
+        restorePoint.originalDraft,
+        restorePoint.originalTrackedDiscIds,
+      )
+      if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
+        calcInput.value.buffs = cloneJson(restorePoint.originalBuffs)
+      }
+      if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
+        calcInput.value.enemy = cloneJson(restorePoint.originalEnemy)
+      }
+    }
+
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
+
+    const matchesOriginalInput =
+      Boolean(calcInput.value) &&
+      restorePoint.originalHasCurrentResult &&
+      restorePoint.originalTrace !== null &&
+      enemyUiMode.value === restorePoint.originalEnemyUiMode &&
+      (enemyUiMode.value !== 'boss' ||
+        selectedBossKey.value === restorePoint.originalSelectedBossKey) &&
+      canonicalLoadoutJson(calcInput.value) === restorePoint.originalCalcInputFingerprint
+
+    if (matchesOriginalInput && restorePoint.originalTrace) {
+      const restoredRev = bumpRevision()
+      trace.value = restorePoint.originalTrace
+      evalError.value = null
+      evaluating.value = false
+      evaluatedRevision.value = restoredRev
+      if (
+        optimizeBinding.value &&
+        optimizeBinding.value.inputRevision === restorePoint.capturedInputRevision
+      ) {
+        optimizeBinding.value = {
+          ...optimizeBinding.value,
+          inputRevision: restoredRev,
+        }
+      }
+      if (activeTab.value === 'analysis') {
+        void runAnalysis()
+      }
+      return true
+    }
+
+    bumpRevision()
+    trace.value = null
+    evaluatedRevision.value = -1
+    return false
+  }
+
+  function getCommittedSlotBuild(slot: AgentSlot): AgentBuildInput | null {
+    if (tryOnState.value && tryOnState.value.slot === slot) {
+      return tryOnState.value.restorePoint.originalSlotBuild
+    }
+    return getSlotBuild(slot)
+  }
+
+  function getCommittedTeam(): CalculationInput['team'] | null {
+    if (!calcInput.value) return null
+    if (!tryOnState.value) return calcInput.value.team
+    const { slot, restorePoint } = tryOnState.value
+    return {
+      first: slot === 'first' ? restorePoint.originalSlotBuild : calcInput.value.team.first,
+      second: slot === 'second' ? restorePoint.originalSlotBuild : calcInput.value.team.second,
+      third: slot === 'third' ? restorePoint.originalSlotBuild : calcInput.value.team.third,
+      bangboo: calcInput.value.team.bangboo,
+    }
+  }
+
+  function getCommittedTrackedEquippedDiscId(
+    slot: AgentSlot,
+    agentId: number,
+    discIndex: number,
+  ): string | null {
+    if (
+      tryOnState.value &&
+      tryOnState.value.slot === slot &&
+      tryOnState.value.agentId === agentId
+    ) {
+      return tryOnState.value.restorePoint.originalTrackedDiscIds?.[discIndex] ?? null
+    }
+    return getTrackedEquippedDiscId(slot, agentId, discIndex)
+  }
+
+  function collectCommittedRecoverableDiscDrafts(): RecoverableDiscDraft[] {
+    if (!calcInput.value) return []
+    const drafts: RecoverableDiscDraft[] = []
+    for (const slot of ['first', 'second', 'third'] as const) {
+      const active = getCommittedSlotBuild(slot)
+      if (!active || active.build.mode !== 'panel') continue
+      const entry =
+        tryOnState.value && tryOnState.value.slot === slot && tryOnState.value.agentId === active.agent
+          ? tryOnState.value.restorePoint.originalDraft
+          : slotBuildDrafts.get(draftKey(slot, active.agent))
+      if (!entry?.disc) continue
+      drafts.push({
+        slot,
+        agentId: active.agent,
+        discs: entry.disc.discs,
+      })
+    }
+    return drafts
+  }
+
   function collectPersistedEquippedDiscBindingsForTeam(
     team: CalculationInput['team'],
     override?: { slot: AgentSlot; agentId: number; discIndex: number; discId: string | null },
+    resolveTrackedId?: (slot: AgentSlot, agentId: number, discIndex: number) => string | null,
+    priorityClaimedIds?: ReadonlySet<string>,
   ): PersistedEquippedDiscBinding[] {
     const bindings: PersistedEquippedDiscBinding[] = []
     const claimedDiscIds = new Set<string>()
+    const emittedDiscIds = new Set<string>()
     if (override?.discId) {
       claimedDiscIds.add(override.discId)
+    }
+    if (priorityClaimedIds) {
+      for (const id of priorityClaimedIds) {
+        claimedDiscIds.add(id)
+      }
     }
     const slots: Array<[AgentSlot, AgentBuildInput | null]> = [
       ['first', team.first],
@@ -549,10 +835,16 @@ export function useWorkbench() {
         )
         const discId = isOverride
           ? (override?.discId ?? null)
-          : getTrackedEquippedDiscId(slot, build.agent, discIndex)
+          : resolveTrackedId
+            ? resolveTrackedId(slot, build.agent, discIndex)
+            : getTrackedEquippedDiscId(slot, build.agent, discIndex)
         if (!discId) continue
-        if (!isOverride && claimedDiscIds.has(discId)) continue
+        const isPriorityOwner =
+          isOverride || Boolean(priorityClaimedIds?.has(discId) && resolveTrackedId)
+        if (!isPriorityOwner && claimedDiscIds.has(discId)) continue
+        if (emittedDiscIds.has(discId)) continue
         claimedDiscIds.add(discId)
+        emittedDiscIds.add(discId)
         bindings.push({
           slot,
           agentId: build.agent,
@@ -722,25 +1014,35 @@ export function useWorkbench() {
     if (!calcInput.value || bundleStatus.value !== 'ready' || autosaveSuspended) {
       return { ok: false, reason: '离线运行包尚未就绪，无法更换驱动盘。' }
     }
+    let tryOnReusedTrace = true
+    if (tryOnState.value !== null) {
+      tryOnReusedTrace = restoreTryOnToCommittedSync()
+    }
+    const failReplace = (reason: string): DiscReplacementResult => {
+      if (!tryOnReusedTrace && calcInput.value && bundleStatus.value === 'ready') {
+        void runEvaluateNow()
+      }
+      return { ok: false, reason }
+    }
     if (!Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
-      return { ok: false, reason: '驱动盘槽位索引无效（须为 1–6 号位）。' }
+      return failReplace('驱动盘槽位索引无效（须为 1–6 号位）。')
     }
     const build = getSlotBuild(slot)
     if (!build) {
-      return { ok: false, reason: '目标队伍槽位为空，无法更换驱动盘。' }
+      return failReplace('目标队伍槽位为空，无法更换驱动盘。')
     }
     if (build.build.mode !== 'disc') {
-      return { ok: false, reason: '仅在「装备 / 导入」模式下支持单件驱动盘替换。' }
+      return failReplace('仅在「装备 / 导入」模式下支持单件驱动盘替换。')
     }
 
     const matchingCandidates = inventoryDiscs.value.filter(
       (item) => item && typeof item === 'object' && item.id === candidateDiscId,
     )
     if (matchingCandidates.length === 0) {
-      return { ok: false, reason: '本地背包中未找到该候选驱动盘。' }
+      return failReplace('本地背包中未找到该候选驱动盘。')
     }
     if (matchingCandidates.length > 1) {
-      return { ok: false, reason: '背包中存在重复驱动盘 ID，无法安全替换。' }
+      return failReplace('背包中存在重复驱动盘 ID，无法安全替换。')
     }
     const candidate = matchingCandidates[0]
     const discSlot = discIndex + 1
@@ -769,7 +1071,7 @@ export function useWorkbench() {
       resolveAgentName: (id) => findAgentMeta(id)?.name ?? null,
     })
     if (!evaluation.available) {
-      return { ok: false, reason: evaluation.unavailableReason ?? '该驱动盘当前不可替换。' }
+      return failReplace(evaluation.unavailableReason ?? '该驱动盘当前不可替换。')
     }
 
     // Off-state evaluation (A1-strict): clone candidate CalculationInput and evaluate on
@@ -790,7 +1092,7 @@ export function useWorkbench() {
           ? candidateInput.team.second
           : candidateInput.team.third
     if (!candidateSlotBuild || candidateSlotBuild.build.mode !== 'disc') {
-      return { ok: false, reason: '仅在「装备 / 导入」模式下支持单件驱动盘替换。' }
+      return failReplace('仅在「装备 / 导入」模式下支持单件驱动盘替换。')
     }
     const candidateDiscs = [...candidateSlotBuild.build.input.discs] as DiscBuildInput['discs']
     candidateDiscs[discIndex] = cloneSanitizedDiscPiece(candidate.piece)
@@ -804,10 +1106,10 @@ export function useWorkbench() {
       })
     } catch (err) {
       if (err instanceof StaleRequestError || myReplaceSeq !== discReplaceSeq) {
-        return { ok: false, reason: '已有更新的换盘请求，已忽略较早请求。' }
+        return failReplace('已有更新的换盘请求，已忽略较早请求。')
       }
       const msg = err instanceof Error ? err.message : String(err)
-      return { ok: false, reason: `更换驱动盘后重算失败，已保持原装备：${msg}` }
+      return failReplace(`更换驱动盘后重算失败，已保持原装备：${msg}`)
     }
 
     // Strict commit-point staleness guards: never commit if any edit, preset rebuild,
@@ -826,7 +1128,7 @@ export function useWorkbench() {
       !startBundleInfo ||
       bundleInfo.value !== startBundleInfo
     ) {
-      return { ok: false, reason: '已有更新的操作，已忽略较早的换盘请求。' }
+      return failReplace('已有更新的操作，已忽略较早的换盘请求。')
     }
 
     const nextCommittedInput = cloneJson(candidateInput)
@@ -840,10 +1142,7 @@ export function useWorkbench() {
     }
     const nextSnapshot = buildWorkbenchSnapshotForInput(nextCommittedInput, nextSamplePanelSlots)
     if (!nextSnapshot) {
-      return {
-        ok: false,
-        reason: '当前构筑无法生成可持久化快照，已取消驱动盘替换以保持状态一致。',
-      }
+      return failReplace('当前构筑无法生成可持久化快照，已取消驱动盘替换以保持状态一致。')
     }
 
     // Sync ownership strictly on the explicit target and unambiguously replaced disc;
@@ -878,10 +1177,7 @@ export function useWorkbench() {
       commitResult.inventorySaved &&
       commitResult.failureStage !== 'inventory'
     if (!diskCommitted && !isPureMemoryPrivateMode) {
-      return {
-        ok: false,
-        reason: '本地存储写入失败，未能保存驱动盘与背包归属，已保持原装备。',
-      }
+      return failReplace('本地存储写入失败，未能保存驱动盘与背包归属，已保持原装备。')
     }
 
     // Commit point: cancel any pending debounce & older evaluate lane, invalidate optimizer,
@@ -891,6 +1187,9 @@ export function useWorkbench() {
       evaluateDebounceTimer = null
     }
     ++evalSeq
+    ++loadoutApplySeq
+    ++tryOnSeq
+    ++inventoryDataEpoch
     invalidateOptimization()
 
     const liveBuild = getSlotBuild(slot)
@@ -1157,6 +1456,8 @@ export function useWorkbench() {
       }
 
       ++discReplaceSeq
+      ++tryOnSeq
+      ++loadoutApplySeq
       calcInput.value = output.input
       if (options?.replaceTeammates) {
         samplePanelSlots.second = Boolean(output.input.team.second?.build.mode === 'panel')
@@ -1217,7 +1518,14 @@ export function useWorkbench() {
   }
 
   function persistAutosaveIfReady() {
-    if (autosaveSuspended || bundleStatus.value !== 'ready' || !hasCurrentResult.value) return
+    if (
+      autosaveSuspended ||
+      tryOnState.value !== null ||
+      bundleStatus.value !== 'ready' ||
+      !hasCurrentResult.value
+    ) {
+      return
+    }
     try {
       const snapshot = buildCurrentWorkbenchSnapshot()
       if (!snapshot) return
@@ -1337,7 +1645,11 @@ export function useWorkbench() {
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
     explicitlyReplacedRecords.clear()
+    discardTryOnPreservingOriginalMetadata({ restoreMetadataToMap: false })
+    lastLoadoutUndo.value = null
     ++discReplaceSeq
+    ++tryOnSeq
+    ++loadoutApplySeq
     ++inventoryDataEpoch
     saveDraftForSlot('first', committedInput.team.first)
     if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
@@ -1398,8 +1710,12 @@ export function useWorkbench() {
     ++snapshotEpoch
     ++snapshotImportSeq
     ++discReplaceSeq
+    ++tryOnSeq
+    ++loadoutApplySeq
     ++importSeq
     ++inventoryDataEpoch
+    discardTryOnPreservingOriginalMetadata({ restoreMetadataToMap: false })
+    lastLoadoutUndo.value = null
     const initRev = bumpRevision()
     trace.value = null
     evalError.value = null
@@ -1610,9 +1926,16 @@ export function useWorkbench() {
     if (!calcInput.value) return
     const startBundleEpoch = bundleEpoch
     const startSnapshotEpoch = snapshotEpoch
+    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
+    if (wasTryOnOnThisSlot) {
+      discardTryOnPreservingOriginalMetadata({
+        restoreMetadataToMap: true,
+        restoreUnmodifiedEnv: true,
+      })
+    }
     bumpRevision()
     const existing = getSlotBuild(slot)
-    if (existing) saveDraftForSlot(slot, existing)
+    if (existing && !wasTryOnOnThisSlot) saveDraftForSlot(slot, existing)
     const changedAgent = existing?.agent !== build.agent
     if (build.build.mode === 'disc') {
       trackedEquippedDiscIds.delete(draftKey(slot, build.agent))
@@ -1664,6 +1987,15 @@ export function useWorkbench() {
 
   async function applyTeamPreset(teamPresetId: string) {
     if (!calcInput.value || teamPresetId === 'none') return
+    if (
+      tryOnState.value &&
+      (tryOnState.value.slot === 'second' || tryOnState.value.slot === 'third')
+    ) {
+      discardTryOnPreservingOriginalMetadata({
+        restoreMetadataToMap: true,
+        restoreUnmodifiedEnv: true,
+      })
+    }
     comboMode.value = 'preset'
     selectedTeamPresetId.value = teamPresetId
     await assembleFromPreset({
@@ -1677,8 +2009,15 @@ export function useWorkbench() {
 
   async function removeTeammate(slot: 'second' | 'third') {
     if (!calcInput.value) return
+    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
+    if (wasTryOnOnThisSlot) {
+      discardTryOnPreservingOriginalMetadata({
+        restoreMetadataToMap: true,
+        restoreUnmodifiedEnv: true,
+      })
+    }
     const existing = getSlotBuild(slot)
-    if (existing) {
+    if (existing && !wasTryOnOnThisSlot) {
       saveDraftForSlot(slot, existing)
     }
     calcInput.value.team[slot] = null
@@ -1694,7 +2033,15 @@ export function useWorkbench() {
     const build = getSlotBuild(slot)
     if (!build || build.build.mode === mode) return
 
-    saveDraftForSlot(slot, build)
+    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
+    if (wasTryOnOnThisSlot) {
+      discardTryOnPreservingOriginalMetadata({
+        restoreMetadataToMap: true,
+        restoreUnmodifiedEnv: true,
+      })
+    } else {
+      saveDraftForSlot(slot, build)
+    }
     const draft = slotBuildDrafts.get(draftKey(slot, build.agent))
 
     if (mode === 'panel') {
@@ -2163,6 +2510,9 @@ export function useWorkbench() {
 
   async function runOptimize() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (tryOnState.value !== null) {
+      await cancelTryOnLoadout()
+    }
     if (!hasCurrentResult.value) {
       optimizeError.value = '请等待当前配置计算成功后再求解。'
       return
@@ -2247,70 +2597,947 @@ export function useWorkbench() {
     showNotice('已中止背包搜索（白盒引擎未受影响）')
   }
 
+  function getLoadoutDiff(
+    candidate: Pick<LoadoutResult, 'disc_ids' | 'discs' | 'activated_sets'>,
+  ): LoadoutDiffReport | null {
+    const binding = optimizeBinding.value
+    const committedTeam = getCommittedTeam()
+    if (!binding || !committedTeam) return null
+    const committedSlotBuild = getCommittedSlotBuild(binding.slot)
+    return buildLoadoutDiff({
+      committedTeam,
+      committedSlotBuild,
+      targetSlot: binding.slot,
+      targetAgentId: binding.agentId,
+      candidate,
+      inventory: inventoryDiscs.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getCommittedTrackedDiscId: getCommittedTrackedEquippedDiscId,
+      recoverableDrafts: collectCommittedRecoverableDiscDrafts(),
+      resolveSetName: (setId) =>
+        catalog.value?.drive_discs.find((d) => d.id === setId)?.name ?? `套装 ${setId}`,
+      resolveAgentName: (agentId) => findAgentMeta(agentId)?.name ?? null,
+    })
+  }
+
+  function matchesCurrentOptimizeReport(
+    discs: LoadoutResult['discs'],
+    discIds: LoadoutResult['disc_ids'],
+  ): LoadoutResult | null {
+    const results = optimizeReport.value?.results
+    if (!results) return null
+    return (
+      results.find(
+        (row) =>
+          (row.discs === discs && row.disc_ids === discIds) ||
+          (row.disc_ids.length === 6 &&
+            discIds.length === 6 &&
+            row.disc_ids.every((id, idx) => id === discIds[idx]) &&
+            row.discs.every((piece, idx) => areDiscPiecesEqual(piece, discs[idx]))),
+      ) ?? null
+    )
+  }
+
+  async function tryOnLoadout(
+    discs: LoadoutResult['discs'],
+    discIds: LoadoutResult['disc_ids'],
+    options?: { rank?: number | null; activatedSets?: Record<string, number> },
+  ): Promise<LoadoutOperationResult> {
+    loadoutActionError.value = null
+    if (!calcInput.value || bundleStatus.value !== 'ready' || autosaveSuspended) {
+      const reason = '离线运行包尚未就绪，无法试穿优选方案。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    const binding = optimizeBinding.value
+    const matchedRow = matchesCurrentOptimizeReport(discs, discIds)
+    if (!binding || !matchedRow) {
+      const reason = '背包或求解结果已变更，请重新求解后再试穿。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    const targetSlot = binding.slot
+    const liveBuild = getSlotBuild(targetSlot)
+    if (!liveBuild) {
+      const reason = '目标槽位当前为空，无法试穿优选方案。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    if (liveBuild.agent !== binding.agentId) {
+      const reason = `求解目标为「${binding.agentName}」，但当前槽位已更换为其他代理人，请重新求解后再试穿。`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    const committedSlotBuild = getCommittedSlotBuild(targetSlot)
+    const validation = validateOptimizedLoadoutCandidates({
+      discIds,
+      discs,
+      targetSlot,
+      targetAgentId: binding.agentId,
+      committedSlotBuild,
+      inventory: inventoryDiscs.value,
+      knownSetIds: knownDriveDiscSetIds.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getCommittedTrackedDiscId: getCommittedTrackedEquippedDiscId,
+      rejectCrossAccount: false,
+    })
+    if (!validation.ok) {
+      optimizeError.value = validation.reason
+      loadoutActionError.value = validation.reason
+      return { ok: false, reason: validation.reason }
+    }
+
+    const existingTryOn = tryOnState.value
+    const reusingRestorePoint = Boolean(
+      existingTryOn &&
+        existingTryOn.slot === targetSlot &&
+        existingTryOn.agentId === binding.agentId,
+    )
+    const key = draftKey(targetSlot, binding.agentId)
+    const existingDraft = slotBuildDrafts.get(key)
+    const existingTracked = trackedEquippedDiscIds.get(key)
+    const restorePoint: TryOnLoadoutRestorePoint = reusingRestorePoint
+      ? existingTryOn!.restorePoint
+      : {
+          slot: targetSlot,
+          agentId: binding.agentId,
+          agentName: binding.agentName,
+          originalSlotBuild: cloneJson(liveBuild),
+          originalSamplePanelSlot: samplePanelSlots[targetSlot],
+          originalDraft: existingDraft ? cloneJson(existingDraft) : null,
+          originalTrackedDiscIds: existingTracked ? [...existingTracked] : null,
+          originalCalcInputFingerprint: canonicalLoadoutJson(calcInput.value),
+          originalEnemyUiMode: enemyUiMode.value,
+          originalSelectedBossKey: selectedBossKey.value,
+          originalEnemy: cloneJson(calcInput.value.enemy),
+          originalBuffs: cloneJson(calcInput.value.buffs),
+          originalHasCurrentResult: hasCurrentResult.value,
+          originalTrace: hasCurrentResult.value ? trace.value : null,
+          capturedInputRevision: inputRevision.value,
+        }
+
+    const myTryOnSeq = ++tryOnSeq
+    const startRev = inputRevision.value
+    const startCalcInput = calcInput.value
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
+    const startInventoryDataEpoch = inventoryDataEpoch
+    const startInventoryRev = inventoryRevision
+    const startBundleInfo = bundleInfo.value
+
+    const sanitizedDiscs = validation.resolvedDiscs.map((item) =>
+      cloneSanitizedDiscPiece(item.piece),
+    ) as LoadoutResult['discs']
+    const candidateInput = cloneJson(startCalcInput)
+    if (reusingRestorePoint && existingTryOn) {
+      if (canonicalLoadoutJson(startCalcInput.buffs) === existingTryOn.evaluatedBuffsFingerprint) {
+        candidateInput.buffs = cloneJson(restorePoint.originalBuffs)
+      }
+      if (canonicalLoadoutJson(startCalcInput.enemy) === existingTryOn.evaluatedEnemyFingerprint) {
+        candidateInput.enemy = cloneJson(restorePoint.originalEnemy)
+      }
+    }
+    const candidateSlotBuild =
+      targetSlot === 'first'
+        ? candidateInput.team.first
+        : targetSlot === 'second'
+          ? candidateInput.team.second
+          : candidateInput.team.third
+    if (!candidateSlotBuild || candidateSlotBuild.agent !== binding.agentId) {
+      return { ok: false, reason: '目标槽位已变更，无法试穿。' }
+    }
+    candidateSlotBuild.build = {
+      mode: 'disc',
+      input: {
+        discs: sanitizedDiscs,
+      },
+    }
+
+    tryOnPending.value = true
+    optimizeError.value = null
+    const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
+    let evalResult: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
+    try {
+      evalResult = await engineClient.evaluateCombo(candidateInput, boss, {
+        lane: 'loadout-tryon',
+      })
+    } catch (err) {
+      if (myTryOnSeq === tryOnSeq) {
+        tryOnPending.value = false
+      }
+      if (err instanceof StaleRequestError || myTryOnSeq !== tryOnSeq) {
+        return { ok: false, reason: '已有更新的试穿请求，已忽略较早请求。' }
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      const reason = `试穿优选方案重算失败，已保持当前状态：${msg}`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    if (myTryOnSeq === tryOnSeq) {
+      tryOnPending.value = false
+    }
+
+    if (
+      myTryOnSeq !== tryOnSeq ||
+      startRev !== inputRevision.value ||
+      calcInput.value !== startCalcInput ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch ||
+      startInventoryDataEpoch !== inventoryDataEpoch ||
+      startInventoryRev !== inventoryRevision ||
+      !calcInput.value ||
+      bundleStatus.value !== 'ready' ||
+      autosaveSuspended ||
+      !startBundleInfo ||
+      bundleInfo.value !== startBundleInfo
+    ) {
+      return { ok: false, reason: '已有更新的操作，已忽略较早的试穿请求。' }
+    }
+
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
+
+    const nextDiscIds = [...discIds] as LoadoutResult['disc_ids']
+    const nextActivatedSets = cloneJson(options?.activatedSets ?? matchedRow.activated_sets ?? {})
+    const commitRev = bumpRevision()
+
+    // Set tryOnState BEFORE mutating reactive inputs so autosave stays strictly suppressed.
+    tryOnState.value = {
+      rank: options?.rank ?? matchedRow.rank ?? null,
+      slot: targetSlot,
+      agentId: binding.agentId,
+      agentName: binding.agentName,
+      discIds: nextDiscIds,
+      discs: cloneJson(sanitizedDiscs),
+      activatedSets: nextActivatedSets,
+      commitRevision: commitRev,
+      evaluatedBuffsFingerprint: canonicalLoadoutJson(evalResult.buffs),
+      evaluatedEnemyFingerprint: canonicalLoadoutJson(evalResult.enemy),
+      restorePoint,
+    }
+
+    const commitBuild = getSlotBuild(targetSlot)
+    if (commitBuild && commitBuild.agent === binding.agentId) {
+      commitBuild.build = {
+        mode: 'disc',
+        input: {
+          discs: sanitizedDiscs,
+        },
+      }
+      samplePanelSlots[targetSlot] = false
+    }
+    calcInput.value.enemy = cloneJson(evalResult.enemy)
+    calcInput.value.buffs = cloneJson(evalResult.buffs)
+    trace.value = evalResult.trace
+    evalError.value = null
+    evaluating.value = false
+    evaluatedRevision.value = commitRev
+
+    if (activeTab.value === 'analysis') {
+      void runAnalysis()
+    }
+
+    const rankText = tryOnState.value.rank !== null ? `Top-#${tryOnState.value.rank} ` : ''
+    showNotice(`正在试穿 ${rankText}方案（仅内存预览，尚未保存）`)
+    return { ok: true }
+  }
+
+  async function cancelTryOnLoadout(): Promise<LoadoutOperationResult> {
+    if (!tryOnState.value) {
+      return { ok: false, reason: '当前未处于试穿状态。' }
+    }
+    const reused = restoreTryOnToCommittedSync()
+    if (!reused && calcInput.value && bundleStatus.value === 'ready') {
+      await runEvaluateNow()
+    }
+    showNotice('已撤销试穿并恢复原构筑')
+    return { ok: true }
+  }
+
+  async function confirmTryOnLoadout(): Promise<LoadoutOperationResult> {
+    const active = tryOnState.value
+    if (!active) {
+      return { ok: false, reason: '当前未处于试穿状态。' }
+    }
+    return applyOptimizedLoadout(active.discs, active.discIds, { rank: active.rank })
+  }
+
   async function applyOptimizedLoadout(
     discs: LoadoutResult['discs'],
     discIds: LoadoutResult['disc_ids'],
-  ) {
+    options?: { rank?: number | null },
+  ): Promise<LoadoutOperationResult> {
+    loadoutActionError.value = null
+    if (!calcInput.value || bundleStatus.value !== 'ready' || autosaveSuspended) {
+      const reason = '离线运行包尚未就绪，无法应用优选方案。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
     const binding = optimizeBinding.value
-    const currentResult = optimizeReport.value?.results.some(
-      (row) => row.discs === discs && row.disc_ids === discIds,
-    )
-    const matchesInventory = discIds.every((id, index) => {
-      const disc = inventoryDiscs.value.find((item) => item.id === id)
-      return disc?.slot === index + 1 && JSON.stringify(disc.piece) === JSON.stringify(discs[index])
-    })
-    if (!binding || !currentResult || !matchesInventory) {
-      optimizeError.value = '背包或求解结果已变更，请重新求解后再应用。'
-      return
+    const matchedRow = matchesCurrentOptimizeReport(discs, discIds)
+    if (!binding || !matchedRow) {
+      const reason = '背包或求解结果已变更，请重新求解后再应用。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
     }
     const targetSlot = binding.slot
     const build = getSlotBuild(targetSlot)
     if (!build) {
-      optimizeError.value = '目标槽位当前为空，无法应用优选方案。'
-      return
+      const reason = '目标槽位当前为空，无法应用优选方案。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
     }
     if (build.agent !== binding.agentId) {
-      optimizeError.value = `求解目标为「${binding.agentName}」，但当前槽位已更换为其他代理人，请重新求解后再应用。`
-      return
+      const reason = `求解目标为「${binding.agentName}」，但当前槽位已更换为其他代理人，请重新求解后再应用。`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
     }
 
-    build.build = {
+    const startTryOn = tryOnState.value
+    const applyingFromTryOn = Boolean(
+      startTryOn && startTryOn.slot === targetSlot && startTryOn.agentId === binding.agentId,
+    )
+    const key = draftKey(targetSlot, binding.agentId)
+    const committedSlotBuild: AgentBuildInput = applyingFromTryOn
+      ? cloneJson(startTryOn!.restorePoint.originalSlotBuild)
+      : cloneJson(build)
+    const committedSamplePanelSlot = applyingFromTryOn
+      ? startTryOn!.restorePoint.originalSamplePanelSlot
+      : samplePanelSlots[targetSlot]
+    const committedDraft = applyingFromTryOn
+      ? startTryOn!.restorePoint.originalDraft
+        ? cloneJson(startTryOn!.restorePoint.originalDraft)
+        : null
+      : slotBuildDrafts.get(key)
+        ? cloneJson(slotBuildDrafts.get(key)!)
+        : null
+    const committedTrackedIds:
+      | [string | null, string | null, string | null, string | null, string | null, string | null]
+      | null = applyingFromTryOn
+      ? startTryOn!.restorePoint.originalTrackedDiscIds
+        ? [...startTryOn!.restorePoint.originalTrackedDiscIds]
+        : null
+      : trackedEquippedDiscIds.get(key)
+        ? [...trackedEquippedDiscIds.get(key)!]
+        : null
+
+    const validation = validateOptimizedLoadoutCandidates({
+      discIds,
+      discs,
+      targetSlot,
+      targetAgentId: binding.agentId,
+      committedSlotBuild,
+      inventory: inventoryDiscs.value,
+      knownSetIds: knownDriveDiscSetIds.value,
+      duplicateIds: duplicateInventoryDiscIds.value,
+      getCommittedTrackedDiscId: getCommittedTrackedEquippedDiscId,
+      rejectCrossAccount: true,
+    })
+    if (!validation.ok) {
+      optimizeError.value = validation.reason
+      loadoutActionError.value = validation.reason
+      return { ok: false, reason: validation.reason }
+    }
+
+    // Off-state evaluation (A1-strict) on isolated lane 'loadout-apply'
+    const myApplySeq = ++loadoutApplySeq
+    const startRev = inputRevision.value
+    const startCalcInput = calcInput.value
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
+    const startInventoryDataEpoch = inventoryDataEpoch
+    const startInventoryRev = inventoryRevision
+    const startBundleInfo = bundleInfo.value
+
+    const sanitizedCandidateDiscs = validation.resolvedDiscs.map((item) =>
+      cloneSanitizedDiscPiece(item.piece),
+    ) as LoadoutResult['discs']
+    const candidateDiscIds = [...discIds] as LoadoutResult['disc_ids']
+
+    const candidateInput = cloneJson(startCalcInput)
+    const buffsUnmodifiedSinceTryOn = Boolean(
+      applyingFromTryOn &&
+        startTryOn &&
+        canonicalLoadoutJson(startCalcInput.buffs) === startTryOn.evaluatedBuffsFingerprint,
+    )
+    const enemyUnmodifiedSinceTryOn = Boolean(
+      applyingFromTryOn &&
+        startTryOn &&
+        canonicalLoadoutJson(startCalcInput.enemy) === startTryOn.evaluatedEnemyFingerprint,
+    )
+    if (buffsUnmodifiedSinceTryOn && startTryOn) {
+      candidateInput.buffs = cloneJson(startTryOn.restorePoint.originalBuffs)
+    }
+    if (enemyUnmodifiedSinceTryOn && startTryOn) {
+      candidateInput.enemy = cloneJson(startTryOn.restorePoint.originalEnemy)
+    }
+    const candidateSlotBuild =
+      targetSlot === 'first'
+        ? candidateInput.team.first
+        : targetSlot === 'second'
+          ? candidateInput.team.second
+          : candidateInput.team.third
+    if (!candidateSlotBuild || candidateSlotBuild.agent !== binding.agentId) {
+      return { ok: false, reason: '目标槽位已变更，无法应用优选方案。' }
+    }
+    candidateSlotBuild.build = {
       mode: 'disc',
       input: {
-        discs: cloneJson(discs),
+        discs: sanitizedCandidateDiscs,
       },
     }
-    samplePanelSlots[targetSlot] = false
-    saveDraftForSlot(targetSlot, build)
 
-    // Sync equipped_by on local inventory so teammate exclusion stays accurate
-    const chosenIds = new Set(discIds)
-    const agentId = build.agent
-    setTrackedEquippedDiscIdsForLoadout(targetSlot, agentId, discIds)
-    for (const id of discIds) {
-      explicitlyReplacedRecords.delete(id)
-    }
-    inventoryDiscs.value = inventoryDiscs.value.map((item) => {
-      if (chosenIds.has(item.id)) {
-        return { ...item, equipped_by: agentId }
+    applyingLoadout.value = true
+    optimizeError.value = null
+    const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
+    let evalResult: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
+    try {
+      evalResult = await engineClient.evaluateCombo(candidateInput, boss, {
+        lane: 'loadout-apply',
+      })
+    } catch (err) {
+      if (myApplySeq === loadoutApplySeq) {
+        applyingLoadout.value = false
       }
-      if (item.equipped_by === agentId) {
-        return { ...item, equipped_by: null }
+      if (err instanceof StaleRequestError || myApplySeq !== loadoutApplySeq) {
+        return { ok: false, reason: '已有更新的应用请求，已忽略较早请求。' }
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      const reason = `应用优选方案后重算失败，已保持原构筑：${msg}`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    if (myApplySeq === loadoutApplySeq) {
+      applyingLoadout.value = false
+    }
+
+    if (
+      myApplySeq !== loadoutApplySeq ||
+      startRev !== inputRevision.value ||
+      calcInput.value !== startCalcInput ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch ||
+      startInventoryDataEpoch !== inventoryDataEpoch ||
+      startInventoryRev !== inventoryRevision ||
+      tryOnState.value !== startTryOn ||
+      !calcInput.value ||
+      bundleStatus.value !== 'ready' ||
+      autosaveSuspended ||
+      !startBundleInfo ||
+      bundleInfo.value !== startBundleInfo
+    ) {
+      return { ok: false, reason: '已有更新的操作，已忽略较早的应用请求。' }
+    }
+
+    const nextCommittedInput = cloneJson(candidateInput)
+    nextCommittedInput.enemy = cloneJson(evalResult.enemy)
+    nextCommittedInput.buffs = cloneJson(evalResult.buffs)
+    const nextSamplePanelSlots: Record<AgentSlot, boolean> = {
+      first: samplePanelSlots.first,
+      second: samplePanelSlots.second,
+      third: samplePanelSlots.third,
+      [targetSlot]: false,
+    }
+    const nextSnapshot = buildWorkbenchSnapshotForInput(nextCommittedInput, nextSamplePanelSlots)
+    if (!nextSnapshot) {
+      const reason = '当前构筑无法生成可持久化快照，已取消应用以保持状态一致。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    // Strictly resolve ONLY explicitly known old physical discs on the committed target slot.
+    // Never bulk-clear other discs sharing agentId (protects cross-account & unidentified discs).
+    const agentId = binding.agentId
+    const chosenIdSet = new Set<string>(candidateDiscIds)
+    const committedTeam = getCommittedTeam() ?? startCalcInput.team
+    const committedRecoverableDrafts = collectCommittedRecoverableDiscDrafts()
+    const unequippedEntries: Array<{
+      discIndex: number
+      unequippedDiscId: string
+      replacedByDiscId: string
+    }> = []
+    const unequippedIdSet = new Set<string>()
+
+    if (committedSlotBuild.build.mode === 'disc') {
+      for (let discIndex = 0; discIndex < 6; discIndex += 1) {
+        const currentPiece = committedSlotBuild.build.input.discs[discIndex] ?? null
+        const trackedId = committedTrackedIds?.[discIndex] ?? null
+        if (!currentPiece || !trackedId) continue
+        const otherOccupants = collectOtherTeamSlotOccupants({
+          team: committedTeam,
+          targetSlot,
+          discIndex,
+          inventory: inventoryDiscs.value,
+          duplicateIds: duplicateInventoryDiscIds.value,
+          getTrackedDiscId: getCommittedTrackedEquippedDiscId,
+          recoverableDrafts: committedRecoverableDrafts,
+        })
+        const prevEquipped = findMatchedInventoryDisc({
+          inventory: inventoryDiscs.value,
+          agentId,
+          discSlot: discIndex + 1,
+          currentPiece,
+          trackedDiscId: trackedId,
+          duplicateIds: duplicateInventoryDiscIds.value,
+          excludeIds: new Set(otherOccupants.keys()),
+        })
+        if (prevEquipped && !chosenIdSet.has(prevEquipped.id) && !unequippedIdSet.has(prevEquipped.id)) {
+          unequippedIdSet.add(prevEquipped.id)
+          unequippedEntries.push({
+            discIndex,
+            unequippedDiscId: prevEquipped.id,
+            replacedByDiscId: candidateDiscIds[discIndex],
+          })
+        }
+      }
+    }
+
+    const previousInventory = inventoryDiscs.value
+    const nextInventory = previousInventory.map((item) => {
+      if (!item || typeof item !== 'object') return item
+      if (chosenIdSet.has(item.id)) {
+        return item.equipped_by === agentId ? item : { ...item, equipped_by: agentId }
+      }
+      if (unequippedIdSet.has(item.id)) {
+        return item.equipped_by === null ? item : { ...item, equipped_by: null }
       }
       return item
     })
-    saveSanitizedInventory(inventoryDiscs.value)
+
+    const changedDiscOwnerships: LoadoutApplyUndoState['changedDiscOwnerships'] = []
+    for (let i = 0; i < previousInventory.length; i += 1) {
+      const before = previousInventory[i]
+      const after = nextInventory[i]
+      if (before && after && before.equipped_by !== after.equipped_by) {
+        changedDiscOwnerships.push({
+          discId: after.id,
+          previousEquippedBy: before.equipped_by,
+          appliedEquippedBy: after.equipped_by,
+        })
+      }
+    }
+
+    const targetKey = draftKey(targetSlot, agentId)
+    const clearedOtherTrackedEntries: LoadoutApplyUndoState['clearedOtherTrackedEntries'] = []
+    for (const [entryKey, entry] of trackedEquippedDiscIds.entries()) {
+      if (entryKey === targetKey) continue
+      const parsed = parseDraftKey(entryKey)
+      if (!parsed) continue
+      for (let idx = 0; idx < entry.length; idx += 1) {
+        const tracked = entry[idx]
+        if (tracked && chosenIdSet.has(tracked)) {
+          clearedOtherTrackedEntries.push({
+            slot: parsed.slot,
+            agentId: parsed.agentId,
+            discIndex: idx,
+            discId: tracked,
+          })
+        }
+      }
+    }
+
+    const nextBindings = collectPersistedEquippedDiscBindingsForTeam(
+      nextCommittedInput.team,
+      undefined,
+      (slotArg, agentArg, discIdx) => {
+        if (slotArg === targetSlot && agentArg === agentId) {
+          return candidateDiscIds[discIdx] ?? null
+        }
+        const existingId = getCommittedTrackedEquippedDiscId(slotArg, agentArg, discIdx)
+        if (existingId && chosenIdSet.has(existingId)) {
+          return null
+        }
+        return existingId
+      },
+      chosenIdSet,
+    )
+
+    const commitResult = commitAutosaveSnapshotAndBindings({
+      snapshot: nextSnapshot,
+      bindings: nextBindings,
+      inventoryToCommit: nextInventory,
+    })
+    const isPureMemoryPrivateMode =
+      commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
+    const diskCommitted =
+      commitResult.autosaveSaved &&
+      commitResult.inventorySaved &&
+      commitResult.failureStage !== 'inventory'
+    if (!diskCommitted && !isPureMemoryPrivateMode) {
+      const reason = '本地存储写入失败，未能保存优选配装与背包归属，已保持原构筑。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    // Record prior explicitlyReplacedRecords entries for touched IDs so Undo restores them cleanly
+    const touchedRecordIds = new Set<string>([
+      ...candidateDiscIds,
+      ...unequippedEntries.map((e) => e.unequippedDiscId),
+    ])
+    const previousExplicitlyReplacedRecords: LoadoutApplyUndoState['previousExplicitlyReplacedRecords'] =
+      Array.from(touchedRecordIds).map((discId) => ({
+        discId,
+        previousRecord: explicitlyReplacedRecords.has(discId)
+          ? { ...explicitlyReplacedRecords.get(discId)! }
+          : null,
+      }))
+
+    // Atomic memory commit
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
     ++discReplaceSeq
+    ++tryOnSeq
     ++inventoryDataEpoch
+    tryOnState.value = null
+    invalidateOptimization()
+
+    const liveBuild = getSlotBuild(targetSlot)
+    if (liveBuild && liveBuild.agent === agentId) {
+      if (committedDraft) {
+        slotBuildDrafts.set(targetKey, cloneJson(committedDraft))
+      } else {
+        slotBuildDrafts.delete(targetKey)
+      }
+      if (committedSlotBuild.build.mode === 'panel') {
+        saveDraftForSlot(targetSlot, committedSlotBuild)
+      }
+      liveBuild.build = {
+        mode: 'disc',
+        input: {
+          discs: sanitizedCandidateDiscs,
+        },
+      }
+      samplePanelSlots[targetSlot] = false
+      saveDraftForSlot(targetSlot, liveBuild)
+    }
+
+    calcInput.value.enemy = cloneJson(evalResult.enemy)
+    calcInput.value.buffs = cloneJson(evalResult.buffs)
+
+    for (let idx = 0; idx < 6; idx += 1) {
+      clearTrackedEquippedDiscIdElsewhere(targetSlot, agentId, idx, candidateDiscIds[idx])
+    }
+    setTrackedEquippedDiscIdsForLoadout(targetSlot, agentId, candidateDiscIds)
+
+    for (const id of candidateDiscIds) {
+      explicitlyReplacedRecords.delete(id)
+    }
+    for (const entry of unequippedEntries) {
+      explicitlyReplacedRecords.set(entry.unequippedDiscId, {
+        unequippedDiscId: entry.unequippedDiscId,
+        replacedByDiscId: entry.replacedByDiscId,
+        agentId,
+        discSlot: entry.discIndex + 1,
+      })
+    }
+
+    inventoryDiscs.value = nextInventory
+
+    const commitRev = bumpRevision()
+    trace.value = evalResult.trace
+    evalError.value = null
+    evaluating.value = false
+    evaluatedRevision.value = commitRev
+
+    lastLoadoutUndo.value = {
+      slot: targetSlot,
+      agentId,
+      agentName: findAgentMeta(agentId)?.name ?? binding.agentName,
+      appliedRank: options?.rank ?? matchedRow.rank ?? null,
+      appliedAtRevision: commitRev,
+      appliedInventoryDataEpoch: inventoryDataEpoch,
+      appliedBundleEpoch: bundleEpoch,
+      appliedSnapshotEpoch: snapshotEpoch,
+      appliedDiscIds: candidateDiscIds,
+      appliedPieces: cloneJson(sanitizedCandidateDiscs),
+      previousSlotBuild: committedSlotBuild,
+      previousSamplePanelSlot: committedSamplePanelSlot,
+      previousDraft: committedDraft,
+      previousTrackedDiscIds: committedTrackedIds,
+      previousEnemy: enemyUnmodifiedSinceTryOn && startTryOn
+        ? cloneJson(startTryOn.restorePoint.originalEnemy)
+        : cloneJson(startCalcInput.enemy),
+      previousBuffs: buffsUnmodifiedSinceTryOn && startTryOn
+        ? cloneJson(startTryOn.restorePoint.originalBuffs)
+        : cloneJson(startCalcInput.buffs),
+      changedDiscOwnerships,
+      clearedOtherTrackedEntries,
+      previousExplicitlyReplacedRecords,
+    }
 
     activeSlot.value = targetSlot
-    activeTab.value = 'whitebox'
-    bumpRevision()
-    await runEvaluateNow()
-    if (!hasCurrentResult.value) return
+    if (activeTab.value === 'optimizer') {
+      activeTab.value = 'whitebox'
+    }
+    if (activeTab.value === 'analysis') {
+      void runAnalysis()
+    }
+
+    const slotLabel = targetSlot === 'first' ? '1 号位' : targetSlot === 'second' ? '2 号位' : '3 号位'
     showNotice(
-      `已将优选 6 件盘应用到${targetSlot === 'first' ? ' 1 ' : targetSlot === 'second' ? ' 2 ' : ' 3 '}号位（${findAgentMeta(agentId)?.name ?? ''}）并更新背包装备归属`,
+      `已将优选 6 件盘应用到 ${slotLabel}（${findAgentMeta(agentId)?.name ?? binding.agentName}）并同步背包归属`,
     )
+    return { ok: true }
+  }
+
+  async function undoLastLoadoutApply(): Promise<LoadoutOperationResult> {
+    loadoutActionError.value = null
+    const undo = lastLoadoutUndo.value
+    if (!undo) {
+      return { ok: false, reason: '当前没有可撤销的应用记录。' }
+    }
+    if (!calcInput.value || bundleStatus.value !== 'ready' || autosaveSuspended) {
+      const reason = '离线运行包尚未就绪，无法撤销上次应用。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    if (tryOnState.value !== null) {
+      const reason = '请先退出试穿态后再撤销应用。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    const liveBuild = getSlotBuild(undo.slot)
+    const stateStillAligned =
+      undo.appliedAtRevision === inputRevision.value &&
+      undo.appliedInventoryDataEpoch === inventoryDataEpoch &&
+      undo.appliedBundleEpoch === bundleEpoch &&
+      undo.appliedSnapshotEpoch === snapshotEpoch &&
+      liveBuild !== null &&
+      liveBuild.agent === undo.agentId &&
+      liveBuild.build.mode === 'disc' &&
+      undo.appliedPieces.every((piece, idx) =>
+        areDiscPiecesEqual(liveBuild.build.mode === 'disc' ? liveBuild.build.input.discs[idx] : null, piece),
+      )
+
+    const duplicateIds = duplicateInventoryDiscIds.value
+    const inventoryStillAligned = undo.changedDiscOwnerships.every((change) => {
+      if (duplicateIds.has(change.discId)) return false
+      const matches = inventoryDiscs.value.filter(
+        (item) => item && typeof item === 'object' && item.id === change.discId,
+      )
+      return matches.length === 1 && matches[0].equipped_by === change.appliedEquippedBy
+    })
+
+    if (!stateStillAligned || !inventoryStillAligned) {
+      lastLoadoutUndo.value = null
+      const reason = '构筑或背包已发生新变更，已失效上次应用撤销以避免覆盖最新状态。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    const myApplySeq = ++loadoutApplySeq
+    const startRev = inputRevision.value
+    const startCalcInput = calcInput.value
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
+    const startInventoryDataEpoch = inventoryDataEpoch
+    const startBundleInfo = bundleInfo.value
+
+    const candidateInput = cloneJson(startCalcInput)
+    const candidateSlotBuild =
+      undo.slot === 'first'
+        ? candidateInput.team.first
+        : undo.slot === 'second'
+          ? candidateInput.team.second
+          : candidateInput.team.third
+    if (!candidateSlotBuild || candidateSlotBuild.agent !== undo.agentId) {
+      lastLoadoutUndo.value = null
+      const reason = '目标槽位已变更，无法撤销上次应用。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    candidateSlotBuild.build = cloneJson(undo.previousSlotBuild.build)
+    candidateInput.enemy = cloneJson(undo.previousEnemy)
+    candidateInput.buffs = cloneJson(undo.previousBuffs)
+
+    undoingLoadout.value = true
+    const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
+    let evalResult: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
+    try {
+      evalResult = await engineClient.evaluateCombo(candidateInput, boss, {
+        lane: 'loadout-undo',
+      })
+    } catch (err) {
+      if (myApplySeq === loadoutApplySeq) {
+        undoingLoadout.value = false
+      }
+      if (err instanceof StaleRequestError || myApplySeq !== loadoutApplySeq) {
+        return { ok: false, reason: '已有更新的操作，已忽略较早的撤销请求。' }
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      const reason = `撤销上次应用后重算失败，已保持当前构筑：${msg}`
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    if (myApplySeq === loadoutApplySeq) {
+      undoingLoadout.value = false
+    }
+
+    if (
+      myApplySeq !== loadoutApplySeq ||
+      lastLoadoutUndo.value !== undo ||
+      startRev !== inputRevision.value ||
+      calcInput.value !== startCalcInput ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch ||
+      startInventoryDataEpoch !== inventoryDataEpoch ||
+      tryOnState.value !== null ||
+      !calcInput.value ||
+      bundleStatus.value !== 'ready' ||
+      autosaveSuspended ||
+      !startBundleInfo ||
+      bundleInfo.value !== startBundleInfo
+    ) {
+      return { ok: false, reason: '已有更新的操作，已忽略较早的撤销请求。' }
+    }
+
+    const nextCommittedInput = cloneJson(candidateInput)
+    nextCommittedInput.enemy = cloneJson(evalResult.enemy)
+    nextCommittedInput.buffs = cloneJson(evalResult.buffs)
+    const nextSamplePanelSlots: Record<AgentSlot, boolean> = {
+      first: samplePanelSlots.first,
+      second: samplePanelSlots.second,
+      third: samplePanelSlots.third,
+      [undo.slot]: undo.previousSamplePanelSlot,
+    }
+    const nextSnapshot = buildWorkbenchSnapshotForInput(nextCommittedInput, nextSamplePanelSlots)
+    if (!nextSnapshot) {
+      const reason = '无法生成恢复后的构筑快照，已取消撤销以保持状态一致。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    const ownershipRestoreMap = new Map<string, number | null>()
+    for (const change of undo.changedDiscOwnerships) {
+      ownershipRestoreMap.set(change.discId, change.previousEquippedBy)
+    }
+    const nextInventory = inventoryDiscs.value.map((item) => {
+      if (!item || typeof item !== 'object') return item
+      if (!ownershipRestoreMap.has(item.id)) return item
+      const targetOwner = ownershipRestoreMap.get(item.id) ?? null
+      return item.equipped_by === targetOwner ? item : { ...item, equipped_by: targetOwner }
+    })
+
+    const restoredOtherTrackedLookup = new Map<string, string>()
+    for (const entry of undo.clearedOtherTrackedEntries) {
+      restoredOtherTrackedLookup.set(
+        `${entry.slot}:${entry.agentId}:${entry.discIndex}`,
+        entry.discId,
+      )
+    }
+    const nextBindings = collectPersistedEquippedDiscBindingsForTeam(
+      nextCommittedInput.team,
+      undefined,
+      (slotArg, agentArg, discIdx) => {
+        if (slotArg === undo.slot && agentArg === undo.agentId) {
+          return undo.previousTrackedDiscIds?.[discIdx] ?? null
+        }
+        const restoredOther = restoredOtherTrackedLookup.get(`${slotArg}:${agentArg}:${discIdx}`)
+        if (restoredOther !== undefined) {
+          return restoredOther
+        }
+        return getTrackedEquippedDiscId(slotArg, agentArg, discIdx)
+      },
+    )
+
+    const commitResult = commitAutosaveSnapshotAndBindings({
+      snapshot: nextSnapshot,
+      bindings: nextBindings,
+      inventoryToCommit: nextInventory,
+    })
+    const isPureMemoryPrivateMode =
+      commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
+    const diskCommitted =
+      commitResult.autosaveSaved &&
+      commitResult.inventorySaved &&
+      commitResult.failureStage !== 'inventory'
+    if (!diskCommitted && !isPureMemoryPrivateMode) {
+      const reason = '本地存储写入失败，未能撤销上次应用，已保持当前构筑。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    // Atomic memory commit
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
+    ++discReplaceSeq
+    ++tryOnSeq
+    ++inventoryDataEpoch
+    invalidateOptimization()
+
+    const commitBuild = getSlotBuild(undo.slot)
+    if (commitBuild && commitBuild.agent === undo.agentId) {
+      commitBuild.build = cloneJson(undo.previousSlotBuild.build)
+      samplePanelSlots[undo.slot] = undo.previousSamplePanelSlot
+    }
+    restoreSlotMetadataFromSnapshot(
+      undo.slot,
+      undo.agentId,
+      undo.previousDraft,
+      undo.previousTrackedDiscIds,
+    )
+    for (const entry of undo.clearedOtherTrackedEntries) {
+      setTrackedEquippedDiscId(entry.slot, entry.agentId, entry.discIndex, entry.discId)
+    }
+    for (const record of undo.previousExplicitlyReplacedRecords) {
+      if (record.previousRecord) {
+        explicitlyReplacedRecords.set(record.discId, { ...record.previousRecord })
+      } else {
+        explicitlyReplacedRecords.delete(record.discId)
+      }
+    }
+
+    calcInput.value.enemy = cloneJson(evalResult.enemy)
+    calcInput.value.buffs = cloneJson(evalResult.buffs)
+    inventoryDiscs.value = nextInventory
+
+    const commitRev = bumpRevision()
+    trace.value = evalResult.trace
+    evalError.value = null
+    evaluating.value = false
+    evaluatedRevision.value = commitRev
+
+    if (activeTab.value === 'analysis') {
+      void runAnalysis()
+    }
+
+    const slotLabel = undo.slot === 'first' ? '1 号位' : undo.slot === 'second' ? '2 号位' : '3 号位'
+    showNotice(`已撤销上次应用，恢复 ${slotLabel}（${undo.agentName}）原构筑与背包归属`)
+    return { ok: true }
+  }
+
+  function dismissLoadoutUndo() {
+    lastLoadoutUndo.value = null
+  }
+
+  function dismissLoadoutActionError() {
+    loadoutActionError.value = null
   }
 
   // Import external JSON (supports merge or replace-inventory; persists strictly sanitized data)
@@ -2328,7 +3555,9 @@ export function useWorkbench() {
     }
     lastImportResult.value = result
     ++discReplaceSeq
+    ++loadoutApplySeq
     ++inventoryDataEpoch
+    lastLoadoutUndo.value = null
 
     const idMigration =
       result.inventory.length > 0
@@ -2377,6 +3606,7 @@ export function useWorkbench() {
     }
 
     if (result.inventory.length > 0) {
+      const tryOnNeedsReeval = tryOnState.value !== null ? !restoreTryOnToCommittedSync() : false
       invalidateOptimization()
       const previousInventory = inventoryDiscs.value
       const activeTeamRefs = collectActiveTeamEquippedRefs()
@@ -2406,15 +3636,22 @@ export function useWorkbench() {
           idMigration,
         )
       }
+      if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
+        void runEvaluateNow()
+      }
     }
 
     return result
   }
 
   function clearImportedUserData() {
+    const tryOnNeedsReeval = tryOnState.value !== null ? !restoreTryOnToCommittedSync() : false
     ++discReplaceSeq
+    ++tryOnSeq
+    ++loadoutApplySeq
     ++importSeq
     ++inventoryDataEpoch
+    lastLoadoutUndo.value = null
     invalidateOptimization()
     explicitlyReplacedRecords.clear()
     trackedEquippedDiscIds.clear()
@@ -2423,6 +3660,9 @@ export function useWorkbench() {
     inventoryDiscs.value = []
     lastImportResult.value = null
     clearSanitizedUserData()
+    if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
+      void runEvaluateNow()
+    }
     showNotice('已清空本地存储的脱敏角色与驱动盘背包')
   }
 
@@ -2642,6 +3882,12 @@ export function useWorkbench() {
     optimizeError,
     optimizeReport,
     optimizeBinding,
+    tryOnState,
+    tryOnPending,
+    applyingLoadout,
+    undoingLoadout,
+    lastLoadoutUndo,
+    loadoutActionError,
     importModalOpen,
     statusNotice,
     snapshotError,
@@ -2680,7 +3926,14 @@ export function useWorkbench() {
     runAnalysis,
     runOptimize,
     abortOptimize,
+    getLoadoutDiff,
+    tryOnLoadout,
+    cancelTryOnLoadout,
+    confirmTryOnLoadout,
     applyOptimizedLoadout,
+    undoLastLoadoutApply,
+    dismissLoadoutUndo,
+    dismissLoadoutActionError,
     getEquippedInventoryDisc,
     getDiscSlotCandidates,
     replaceSlotDisc,
