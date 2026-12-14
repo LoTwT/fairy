@@ -9,9 +9,9 @@ import {
   type ImportedAgentDiscProvenanceEntry,
 } from './discReplacement'
 
-const AGENTS_KEY = 'fairy.sanitized.agents.v1'
+export const AGENTS_KEY = 'fairy.sanitized.agents.v1'
 export const AGENT_DISC_IDS_KEY = 'fairy.sanitized.agent-disc-ids.v1'
-const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
+export const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
 const THEME_KEY = 'fairy.workbench.theme.v1'
 export const AUTOSAVE_SNAPSHOT_KEY = 'fairy.workbench.autosave.v1'
 export const EQUIPPED_DISC_BINDINGS_KEY = 'fairy.sanitized.equipped-disc-bindings.v1'
@@ -34,14 +34,21 @@ interface PersistedEquippedDiscBindingsPayload {
 }
 
 interface PersistedAgentDiscProvenancePayload {
-  version: 1
+  version: 2
+  agentsDigest: string
   byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]>
 }
 
 export interface AutosaveCommitResult {
+  hadAnyDiskState: boolean
   autosaveSaved: boolean
   inventorySaved: boolean
   bindingsSaved: boolean
+}
+
+export interface AgentsCommitResult {
+  agentsSaved: boolean
+  provenanceSaved: boolean
 }
 
 const LEGACY_ENKA_UID_RE = /^enka:(\d+):(.+)$/
@@ -142,11 +149,12 @@ export function loadSanitizedAgents(): ImportedAgent[] {
   }
 }
 
-export function saveSanitizedAgents(agents: ImportedAgent[]): void {
+export function saveSanitizedAgents(agents: ImportedAgent[]): boolean {
   try {
     localStorage.setItem(AGENTS_KEY, JSON.stringify(agents))
+    return true
   } catch {
-    // Ignore storage quota errors
+    return false
   }
 }
 
@@ -203,16 +211,16 @@ function safeRemoveItem(key: string): void {
 }
 
 /**
- * Deterministic digest over the exact serialized AUTOSAVE_SNAPSHOT_KEY string so local-only
- * equipped-disc bindings are cryptographically/content-bound to a single committed autosave
- * without adding any metadata or IDs to WorkbenchBuildSnapshot.
+ * Deterministic digest over an exact serialized localStorage string so local-only metadata
+ * keys (equipped-disc bindings, imported-agent provenance) are content-bound to a single
+ * committed primary payload without adding any metadata or IDs to sanitized schemas.
  */
-export function computeAutosaveStorageDigest(serializedAutosave: string): string {
+export function computeStorageDigest(serialized: string): string {
   let h1 = 0x811c9dc5
   let h2 = 0x9e3779b9
   let h3 = 0x243f6a88
-  for (let i = 0; i < serializedAutosave.length; i += 1) {
-    const c = serializedAutosave.charCodeAt(i)
+  for (let i = 0; i < serialized.length; i += 1) {
+    const c = serialized.charCodeAt(i)
     h1 ^= c
     h1 = Math.imul(h1, 0x01000193)
     h2 ^= c + ((i * 31) & 0xff)
@@ -221,8 +229,10 @@ export function computeAutosaveStorageDigest(serializedAutosave: string): string
     h3 = Math.imul(h3, 0xc2b2ae35)
   }
   const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h3 >>> 0).toString(16).padStart(8, '0')}`
-  return `${serializedAutosave.length}:${hex}`
+  return `${serialized.length}:${hex}`
 }
+
+export const computeAutosaveStorageDigest = computeStorageDigest
 
 function isValidAgentSlot(value: unknown): value is AgentSlot {
   return value === 'first' || value === 'second' || value === 'third'
@@ -377,11 +387,21 @@ export function commitAutosaveSnapshotAndBindings(params: {
   const { snapshot, bindings, inventoryToCommit = null } = params
   const nextAutosaveRaw = serializeWorkbenchSnapshot(snapshot)
   const prevAutosaveRaw = safeGetItem(AUTOSAVE_SNAPSHOT_KEY)
+  const hadAnyDiskState =
+    prevAutosaveRaw !== null ||
+    safeGetItem(INVENTORY_KEY) !== null ||
+    safeGetItem(EQUIPPED_DISC_BINDINGS_KEY) !== null ||
+    safeGetItem(AGENTS_KEY) !== null
 
   try {
     localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, nextAutosaveRaw)
   } catch {
-    return { autosaveSaved: false, inventorySaved: false, bindingsSaved: false }
+    return {
+      hadAnyDiskState,
+      autosaveSaved: false,
+      inventorySaved: false,
+      bindingsSaved: false,
+    }
   }
 
   let inventorySaved = true
@@ -401,15 +421,23 @@ export function commitAutosaveSnapshotAndBindings(params: {
         rolledBack = false
       }
       if (!rolledBack) {
+        // Double failure: removing keys never consumes quota and prevents new AUTOSAVE
+        // from coexisting with old INVENTORY or stale BINDINGS.
+        safeRemoveItem(AUTOSAVE_SNAPSHOT_KEY)
         safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
       }
-      return { autosaveSaved: false, inventorySaved: false, bindingsSaved: false }
+      return {
+        hadAnyDiskState,
+        autosaveSaved: false,
+        inventorySaved: false,
+        bindingsSaved: false,
+      }
     }
   }
 
-  const nextDigest = computeAutosaveStorageDigest(nextAutosaveRaw)
+  const nextDigest = computeStorageDigest(nextAutosaveRaw)
   const bindingsSaved = writeEquippedDiscBindingsForDigest(nextDigest, bindings)
-  return { autosaveSaved: true, inventorySaved, bindingsSaved }
+  return { hadAnyDiskState, autosaveSaved: true, inventorySaved, bindingsSaved }
 }
 
 function sanitizeAgentProvenanceEntry(
@@ -439,18 +467,55 @@ function sanitizeAgentProvenanceEntry(
   }
 }
 
-export function loadSanitizedAgentDiscProvenance(): Map<
-  number,
-  ImportedAgentDiscProvenanceEntry[]
-> {
+function writeAgentDiscProvenanceForDigest(
+  agentsDigest: string,
+  provenance: ReadonlyMap<number, ImportedAgentDiscProvenanceEntry[]>,
+): boolean {
+  const byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]> = {}
+  for (const [agentId, entries] of provenance.entries()) {
+    if (!Number.isInteger(agentId) || agentId <= 0) continue
+    const cleaned: ImportedAgentDiscProvenanceEntry[] = []
+    for (const item of entries) {
+      const sanitized = sanitizeAgentProvenanceEntry(item)
+      if (sanitized) cleaned.push(sanitized.entry)
+    }
+    if (cleaned.length > 0) {
+      byAgent[String(agentId)] = cleaned
+    }
+  }
+  if (Object.keys(byAgent).length === 0) {
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return true
+  }
+  const payload: PersistedAgentDiscProvenancePayload = {
+    version: 2,
+    agentsDigest,
+    byAgent,
+  }
+  try {
+    localStorage.setItem(AGENT_DISC_IDS_KEY, JSON.stringify(payload))
+    return true
+  } catch {
+    // Conservative degrade: never keep stale previous-account provenance paired with new agents.
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return false
+  }
+}
+
+function loadAgentDiscProvenanceForAgentsRaw(
+  rawAgents: string,
+): Map<number, ImportedAgentDiscProvenanceEntry[]> {
   const result = new Map<number, ImportedAgentDiscProvenanceEntry[]>()
   const raw = safeGetItem(AGENT_DISC_IDS_KEY)
   if (!raw) return result
+  const expectedDigest = computeStorageDigest(rawAgents)
   try {
     const parsed = JSON.parse(raw) as Partial<PersistedAgentDiscProvenancePayload> | null
     if (
       !parsed ||
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
+      typeof parsed.agentsDigest !== 'string' ||
+      parsed.agentsDigest !== expectedDigest ||
       !parsed.byAgent ||
       typeof parsed.byAgent !== 'object' ||
       Array.isArray(parsed.byAgent)
@@ -480,7 +545,7 @@ export function loadSanitizedAgentDiscProvenance(): Map<
       }
     }
     if (migrated) {
-      saveSanitizedAgentDiscProvenance(result)
+      writeAgentDiscProvenanceForDigest(expectedDigest, result)
     }
     return result
   } catch {
@@ -489,36 +554,86 @@ export function loadSanitizedAgentDiscProvenance(): Map<
   }
 }
 
-export function saveSanitizedAgentDiscProvenance(
-  provenance: ReadonlyMap<number, ImportedAgentDiscProvenanceEntry[]>,
-): boolean {
-  const byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]> = {}
-  for (const [agentId, entries] of provenance.entries()) {
-    if (!Number.isInteger(agentId) || agentId <= 0) continue
-    const cleaned: ImportedAgentDiscProvenanceEntry[] = []
-    for (const item of entries) {
-      const sanitized = sanitizeAgentProvenanceEntry(item)
-      if (sanitized) cleaned.push(sanitized.entry)
-    }
-    if (cleaned.length > 0) {
-      byAgent[String(agentId)] = cleaned
-    }
-  }
-  if (Object.keys(byAgent).length === 0) {
+/**
+ * Load sanitized imported agents paired with their digest-verified same-import disc provenance.
+ * Any v1, corrupt, or digest-mismatched provenance record is discarded and scrubbed.
+ */
+export function loadSanitizedAgentsAndProvenance(): {
+  agents: ImportedAgent[]
+  provenance: Map<number, ImportedAgentDiscProvenanceEntry[]>
+} {
+  const rawAgents = safeGetItem(AGENTS_KEY)
+  if (!rawAgents) {
     safeRemoveItem(AGENT_DISC_IDS_KEY)
-    return true
-  }
-  const payload: PersistedAgentDiscProvenancePayload = {
-    version: 1,
-    byAgent,
+    return { agents: [], provenance: new Map() }
   }
   try {
-    localStorage.setItem(AGENT_DISC_IDS_KEY, JSON.stringify(payload))
-    return true
+    const parsed = JSON.parse(rawAgents)
+    if (!Array.isArray(parsed)) {
+      safeRemoveItem(AGENT_DISC_IDS_KEY)
+      return { agents: [], provenance: new Map() }
+    }
+    return {
+      agents: parsed as ImportedAgent[],
+      provenance: loadAgentDiscProvenanceForAgentsRaw(rawAgents),
+    }
   } catch {
-    // Conservative degrade: never keep stale previous-account provenance on disk.
     safeRemoveItem(AGENT_DISC_IDS_KEY)
-    return false
+    return { agents: [], provenance: new Map() }
+  }
+}
+
+/**
+ * Commit AGENTS_KEY and digest-bound AGENT_DISC_IDS_KEY together.
+ * - If AGENTS_KEY fails: AGENT_DISC_IDS_KEY is NOT touched (previous committed pair stays aligned).
+ * - If AGENT_DISC_IDS_KEY fails: AGENT_DISC_IDS_KEY is removed (conservative degrade).
+ */
+export function commitSanitizedAgentsAndProvenance(
+  agents: ImportedAgent[],
+  provenance: ReadonlyMap<number, ImportedAgentDiscProvenanceEntry[]>,
+): AgentsCommitResult {
+  const nextAgentsRaw = JSON.stringify(agents)
+  try {
+    localStorage.setItem(AGENTS_KEY, nextAgentsRaw)
+  } catch {
+    return { agentsSaved: false, provenanceSaved: false }
+  }
+  const provenanceSaved = writeAgentDiscProvenanceForDigest(
+    computeStorageDigest(nextAgentsRaw),
+    provenance,
+  )
+  return { agentsSaved: true, provenanceSaved }
+}
+
+/**
+ * Migrate legacy Enka prefixes in-place strictly on the already-committed AGENT_DISC_IDS_KEY
+ * matching disk AGENTS_KEY, without ever overwriting disk with uncommitted in-memory agents.
+ */
+export function migratePersistedAgentDiscProvenancePrefix(
+  migration: EnkaPrefixMigration | null,
+): void {
+  if (!migration) return
+  const rawAgents = safeGetItem(AGENTS_KEY)
+  if (!rawAgents) return
+  const existing = loadAgentDiscProvenanceForAgentsRaw(rawAgents)
+  if (existing.size === 0) return
+  let changed = false
+  const updated = new Map<number, ImportedAgentDiscProvenanceEntry[]>()
+  for (const [agentId, entries] of existing.entries()) {
+    const mapped = entries.map((entry) => {
+      if (entry.discId.startsWith(migration.fromPrefix)) {
+        changed = true
+        return {
+          ...entry,
+          discId: migration.toPrefix + entry.discId.slice(migration.fromPrefix.length),
+        }
+      }
+      return entry
+    })
+    updated.set(agentId, mapped)
+  }
+  if (changed) {
+    writeAgentDiscProvenanceForDigest(computeStorageDigest(rawAgents), updated)
   }
 }
 

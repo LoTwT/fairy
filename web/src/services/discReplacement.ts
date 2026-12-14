@@ -471,6 +471,12 @@ function getTeamSlotBuild(team: TeamInput, slot: AgentSlot) {
   return team.third
 }
 
+export interface RecoverableDiscDraft {
+  slot: AgentSlot
+  agentId: number
+  discs: readonly (DiscPiece | null)[]
+}
+
 export function collectOtherTeamSlotOccupants(params: {
   team: TeamInput
   targetSlot: AgentSlot
@@ -478,17 +484,28 @@ export function collectOtherTeamSlotOccupants(params: {
   inventory: readonly InventoryDisc[]
   duplicateIds: ReadonlySet<string>
   getTrackedDiscId: (slot: AgentSlot, agentId: number, discIndex: number) => string | null
+  recoverableDrafts?: readonly RecoverableDiscDraft[]
 }): Map<string, number> {
-  const { team, targetSlot, discIndex, inventory, duplicateIds, getTrackedDiscId } = params
+  const {
+    team,
+    targetSlot,
+    discIndex,
+    inventory,
+    duplicateIds,
+    getTrackedDiscId,
+    recoverableDrafts = [],
+  } = params
   const discSlot = discIndex + 1
   const occupied = new Map<string, number>()
   const claimedIds = new Set<string>()
+  const coveredKeys = new Set<string>()
   for (const otherSlot of ALL_TEAM_SLOTS) {
     if (otherSlot === targetSlot) continue
     const otherBuild = getTeamSlotBuild(team, otherSlot)
     if (!otherBuild || otherBuild.build.mode !== 'disc') {
       continue
     }
+    coveredKeys.add(`${otherSlot}:${otherBuild.agent}`)
     const matched = findMatchedInventoryDisc({
       inventory,
       agentId: otherBuild.agent,
@@ -501,6 +518,25 @@ export function collectOtherTeamSlotOccupants(params: {
     if (matched) {
       claimedIds.add(matched.id)
       occupied.set(matched.id, otherBuild.agent)
+    }
+  }
+  for (const draft of recoverableDrafts) {
+    if (draft.slot === targetSlot) continue
+    const key = `${draft.slot}:${draft.agentId}`
+    if (coveredKeys.has(key)) continue
+    coveredKeys.add(key)
+    const matched = findMatchedInventoryDisc({
+      inventory,
+      agentId: draft.agentId,
+      discSlot,
+      currentPiece: draft.discs[discIndex] ?? null,
+      trackedDiscId: getTrackedDiscId(draft.slot, draft.agentId, discIndex),
+      duplicateIds,
+      excludeIds: claimedIds,
+    })
+    if (matched) {
+      claimedIds.add(matched.id)
+      occupied.set(matched.id, draft.agentId)
     }
   }
   return occupied
@@ -568,35 +604,48 @@ export function reconcileInventoryWithActiveTeam(params: {
   const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
   const reconciledOwnerById = new Map<string, number>()
   const preservedTrackedRefs: ActiveTeamDiscRef[] = []
+  const preservedIds = new Set<string>()
 
   for (const ref of activeTeamRefs) {
     const discSlot = ref.discIndex + 1
     // Only map a legacy disc ID when explicit same-account migration evidence is supplied.
     const expectedDiscId = mapDiscIdWithMigration(ref.discId, idMigration)
-    // Rule 1: Always retain the known disc identity for this slot even when absent from
-    // nextInventory, so subsequent lookups never lose identity and guess another disc by stats.
-    preservedTrackedRefs.push({ ...ref, discId: expectedDiscId })
 
-    const matched = nextInventory.find(
-      (item) =>
-        isPlainObject(item) &&
-        typeof item.id === 'string' &&
-        !duplicateIds.has(item.id) &&
-        item.id === expectedDiscId &&
-        item.slot === discSlot &&
-        areDiscPiecesEqual(item.piece, ref.piece),
+    // Inspect by exact ID first so a disc present in nextInventory with conflicting ownership
+    // (even if its stats changed) is never mistaken for "absent from nextInventory".
+    const matchingById = nextInventory.filter(
+      (item) => isPlainObject(item) && typeof item.id === 'string' && item.id === expectedDiscId,
     )
 
-    if (!matched) continue
-    if (matched.equipped_by !== null && matched.equipped_by !== ref.agentId) {
-      // Respect explicit other-agent ownership from the incoming import.
-      continue
-    }
-    if (reconciledOwnerById.has(matched.id)) {
+    if (matchingById.length === 0) {
+      // Rule 1: Disc is absent from nextInventory (e.g. switched to another account's backpack);
+      // retain the known mismatched ID (once per physical ID) for cross-account isolation.
+      if (!preservedIds.has(expectedDiscId)) {
+        preservedIds.add(expectedDiscId)
+        preservedTrackedRefs.push({ ...ref, discId: expectedDiscId })
+      }
       continue
     }
 
-    reconciledOwnerById.set(matched.id, ref.agentId)
+    if (duplicateIds.has(expectedDiscId)) {
+      continue
+    }
+
+    const existingItem = matchingById[0]
+    if (existingItem.equipped_by !== null && existingItem.equipped_by !== ref.agentId) {
+      // Explicit other-agent ownership in incoming inventory: drop conflicting tracked ref.
+      continue
+    }
+    if (reconciledOwnerById.has(existingItem.id) || preservedIds.has(existingItem.id)) {
+      // Already claimed by another team slot: enforce single-owner invariant.
+      continue
+    }
+
+    preservedIds.add(existingItem.id)
+    preservedTrackedRefs.push({ ...ref, discId: existingItem.id })
+    if (existingItem.slot === discSlot && areDiscPiecesEqual(existingItem.piece, ref.piece)) {
+      reconciledOwnerById.set(existingItem.id, ref.agentId)
+    }
   }
 
   const explicitlyReplacedById = new Map<string, ExplicitDiscReplacementRecord>()

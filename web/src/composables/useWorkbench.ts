@@ -23,17 +23,16 @@ import {
 import {
   clearSanitizedUserData,
   commitAutosaveSnapshotAndBindings,
+  commitSanitizedAgentsAndProvenance,
   loadAutosavedWorkbenchSnapshotRaw,
-  loadSanitizedAgentDiscProvenance,
-  loadSanitizedAgents,
+  loadSanitizedAgentsAndProvenance,
   loadSanitizedEquippedDiscBindingsForAutosave,
   loadSanitizedInventory,
   loadThemePreference,
   mergeInventory,
+  migratePersistedAgentDiscProvenancePrefix,
   migratePersistedEquippedDiscBindingsPrefix,
   resolveSameAccountEnkaPrefixMigration,
-  saveSanitizedAgentDiscProvenance,
-  saveSanitizedAgents,
   saveSanitizedInventory,
   saveThemePreference,
   type PersistedEquippedDiscBinding,
@@ -53,6 +52,7 @@ import {
   type DiscReplacementCandidate,
   type DiscReplacementResult,
   type ExplicitDiscReplacementRecord,
+  type RecoverableDiscDraft,
 } from '../services/discReplacement'
 import type {
   AgentBuildInput,
@@ -205,8 +205,9 @@ export function useWorkbench() {
   const bundleInfo = ref<ActiveBundleInfo | null>(null)
 
   // Sanitized imported data persisted in localStorage
-  const importedAgents = ref<ImportedAgent[]>(loadSanitizedAgents())
-  const agentDiscProvenance = loadSanitizedAgentDiscProvenance()
+  const initialAgentsAndProvenance = loadSanitizedAgentsAndProvenance()
+  const importedAgents = ref<ImportedAgent[]>(initialAgentsAndProvenance.agents)
+  const agentDiscProvenance = initialAgentsAndProvenance.provenance
   const inventoryDiscs = ref<InventoryDisc[]>(loadSanitizedInventory())
   const lastImportResult = ref<ImportResult | null>(null)
 
@@ -223,25 +224,6 @@ export function useWorkbench() {
   >()
   // Explicit session-scoped replacement history: only discs actually unequipped by replaceSlotDisc
   const explicitlyReplacedRecords = new Map<string, ExplicitDiscReplacementRecord>()
-  interface PendingDiscReplacementTransaction {
-    inventoryDataEpoch: number
-    latestRev: number
-    baselineTeamDiscs: Partial<Record<AgentSlot, { agentId: number; discs: DiscBuildInput['discs'] }>>
-    baselineSamplePanelSlots: Record<AgentSlot, boolean>
-    baselineSlotBuildDrafts: Map<string, { panel?: PanelInput; disc?: DiscBuildInput }>
-    baselineTrackedEquippedDiscIds: Map<
-      string,
-      [string | null, string | null, string | null, string | null, string | null, string | null]
-    >
-    baselineInventory: InventoryDisc[]
-    baselineExplicitlyReplacedRecords: Map<string, ExplicitDiscReplacementRecord>
-    baselineTrace: TracePath | null
-    baselineEnemy: CalculationInput['enemy']
-    baselineBuffs: CalculationInput['buffs']
-    baselineEvalError: string | null
-    baselineHadCurrentResult: boolean
-  }
-  let pendingDiscReplaceTx: PendingDiscReplacementTransaction | null = null
   const samplePanelSlots = reactive<Record<AgentSlot, boolean>>({
     first: false,
     second: false,
@@ -308,6 +290,7 @@ export function useWorkbench() {
   let bundleEpoch = 0
   let snapshotEpoch = 0
   let snapshotImportSeq = 0
+  let discReplaceSeq = 0
   let importSeq = 0
   let inventoryDataEpoch = 0
   let inventoryRevision = 0
@@ -426,6 +409,73 @@ export function useWorkbench() {
     ])
   }
 
+  /**
+   * Only drafts belonging to an agent currently seated in that slot (temporarily toggled to
+   * panel mode) are live/recoverable via panel <-> disc toggle. Swapped-out agents' drafts are dead.
+   */
+  function collectRecoverableDiscDrafts(): RecoverableDiscDraft[] {
+    if (!calcInput.value) return []
+    const drafts: RecoverableDiscDraft[] = []
+    for (const slot of ['first', 'second', 'third'] as const) {
+      const active = getSlotBuild(slot)
+      if (!active || active.build.mode !== 'panel') continue
+      const entry = slotBuildDrafts.get(draftKey(slot, active.agent))
+      if (!entry?.disc) continue
+      drafts.push({
+        slot,
+        agentId: active.agent,
+        discs: entry.disc.discs,
+      })
+    }
+    return drafts
+  }
+
+  /**
+   * Single-ownership guard for claiming/restoring a discId onto (targetSlot, targetAgentId):
+   * - Rejects if any OTHER active disc-mode slot or live recoverable panel draft already tracks discId.
+   * - If discId exists in current inventoryDiscs, requires unambiguous ownership by targetAgentId
+   *   (rejects both free `null` discs and discs owned by another agent).
+   * - If discId is absent from current inventoryDiscs (e.g. switched to another account's backpack),
+   *   allows keeping discId to preserve cross-account isolation and copy (Rule 1 & Rule 4).
+   */
+  function canClaimDiscIdForSlot(
+    targetSlot: AgentSlot,
+    targetAgentId: number,
+    discId: string,
+  ): boolean {
+    if (!discId || discId.trim().length === 0) return false
+    const targetKey = draftKey(targetSlot, targetAgentId)
+
+    if (calcInput.value) {
+      for (const otherSlot of ['first', 'second', 'third'] as const) {
+        const otherBuild = getSlotBuild(otherSlot)
+        if (!otherBuild) continue
+        const otherKey = draftKey(otherSlot, otherBuild.agent)
+        if (otherKey === targetKey) continue
+        const otherDiscs =
+          otherBuild.build.mode === 'disc'
+            ? otherBuild.build.input.discs
+            : (slotBuildDrafts.get(otherKey)?.disc?.discs ?? null)
+        if (!otherDiscs) continue
+        for (let idx = 0; idx < 6; idx += 1) {
+          if (!otherDiscs[idx]) continue
+          if (getTrackedEquippedDiscId(otherSlot, otherBuild.agent, idx) === discId) {
+            return false
+          }
+        }
+      }
+    }
+
+    const matches = inventoryDiscs.value.filter(
+      (item) => item && typeof item === 'object' && item.id === discId,
+    )
+    if (matches.length > 1) return false
+    if (matches.length === 1) {
+      return matches[0].equipped_by === targetAgentId
+    }
+    return true
+  }
+
   function applyAgentDiscProvenanceToSlot(slot: AgentSlot, build: AgentBuildInput) {
     if (build.build.mode !== 'disc') return
     const provenance = agentDiscProvenance.get(build.agent)
@@ -437,14 +487,27 @@ export function useWorkbench() {
       const matched = provenance.find(
         (entry) => entry.discIndex === discIndex && areDiscPiecesEqual(entry.piece, piece),
       )
-      if (matched) {
+      if (matched && canClaimDiscIdForSlot(slot, build.agent, matched.discId)) {
         setTrackedEquippedDiscId(slot, build.agent, discIndex, matched.discId)
+      }
+    }
+  }
+
+  function revalidateTrackedDiscIdsForSlot(slot: AgentSlot, build: AgentBuildInput) {
+    if (build.build.mode !== 'disc') return
+    for (let discIndex = 0; discIndex < 6; discIndex += 1) {
+      const piece = build.build.input.discs[discIndex] ?? null
+      const trackedId = getTrackedEquippedDiscId(slot, build.agent, discIndex)
+      if (!trackedId) continue
+      if (!piece || !canClaimDiscIdForSlot(slot, build.agent, trackedId)) {
+        setTrackedEquippedDiscId(slot, build.agent, discIndex, null)
       }
     }
   }
 
   function collectPersistedEquippedDiscBindingsForTeam(
     team: CalculationInput['team'],
+    override?: { slot: AgentSlot; agentId: number; discIndex: number; discId: string | null },
   ): PersistedEquippedDiscBinding[] {
     const bindings: PersistedEquippedDiscBinding[] = []
     const slots: Array<[AgentSlot, AgentBuildInput | null]> = [
@@ -457,7 +520,13 @@ export function useWorkbench() {
       for (let discIndex = 0; discIndex < 6; discIndex += 1) {
         const piece = build.build.input.discs[discIndex] ?? null
         if (!piece) continue
-        const discId = getTrackedEquippedDiscId(slot, build.agent, discIndex)
+        const discId =
+          override &&
+          override.slot === slot &&
+          override.agentId === build.agent &&
+          override.discIndex === discIndex
+            ? override.discId
+            : getTrackedEquippedDiscId(slot, build.agent, discIndex)
         if (!discId) continue
         bindings.push({
           slot,
@@ -494,101 +563,11 @@ export function useWorkbench() {
             entry.discIndex === discIndex &&
             areDiscPiecesEqual(entry.piece, piece),
         )
-        if (matched) {
+        if (matched && canClaimDiscIdForSlot(slot, build.agent, matched.discId)) {
           setTrackedEquippedDiscId(slot, build.agent, discIndex, matched.discId)
         }
       }
     }
-  }
-
-  function cloneTrackedEquippedDiscIdsMap() {
-    const copy = new Map<
-      string,
-      [string | null, string | null, string | null, string | null, string | null, string | null]
-    >()
-    for (const [key, value] of trackedEquippedDiscIds.entries()) {
-      copy.set(key, [...value])
-    }
-    return copy
-  }
-
-  function cloneSlotBuildDraftsMap() {
-    const copy = new Map<string, { panel?: PanelInput; disc?: DiscBuildInput }>()
-    for (const [key, value] of slotBuildDrafts.entries()) {
-      copy.set(key, cloneJson(value))
-    }
-    return copy
-  }
-
-  function capturePendingDiscReplacementBaseline(): PendingDiscReplacementTransaction {
-    const input = calcInput.value!
-    const baselineTeamDiscs: PendingDiscReplacementTransaction['baselineTeamDiscs'] = {}
-    for (const slot of ['first', 'second', 'third'] as const) {
-      const build = getSlotBuild(slot)
-      if (build && build.build.mode === 'disc') {
-        baselineTeamDiscs[slot] = {
-          agentId: build.agent,
-          discs: cloneJson(build.build.input.discs),
-        }
-      }
-    }
-    return {
-      inventoryDataEpoch,
-      latestRev: inputRevision.value,
-      baselineTeamDiscs,
-      baselineSamplePanelSlots: {
-        first: samplePanelSlots.first,
-        second: samplePanelSlots.second,
-        third: samplePanelSlots.third,
-      },
-      baselineSlotBuildDrafts: cloneSlotBuildDraftsMap(),
-      baselineTrackedEquippedDiscIds: cloneTrackedEquippedDiscIdsMap(),
-      baselineInventory: cloneJson(inventoryDiscs.value),
-      baselineExplicitlyReplacedRecords: new Map(
-        Array.from(explicitlyReplacedRecords.entries()).map(([k, v]) => [k, { ...v }]),
-      ),
-      baselineTrace: trace.value ? cloneJson(trace.value) : null,
-      baselineEnemy: cloneJson(input.enemy),
-      baselineBuffs: cloneJson(input.buffs),
-      baselineEvalError: evalError.value,
-      baselineHadCurrentResult: hasCurrentResult.value,
-    }
-  }
-
-  function rollbackPendingDiscReplacement() {
-    const tx = pendingDiscReplaceTx
-    pendingDiscReplaceTx = null
-    if (!tx || !calcInput.value || tx.inventoryDataEpoch !== inventoryDataEpoch) return
-
-    for (const slot of ['first', 'second', 'third'] as const) {
-      const saved = tx.baselineTeamDiscs[slot]
-      const currentBuild = getSlotBuild(slot)
-      if (saved && currentBuild && currentBuild.agent === saved.agentId && currentBuild.build.mode === 'disc') {
-        currentBuild.build.input.discs = cloneJson(saved.discs)
-      }
-    }
-    samplePanelSlots.first = tx.baselineSamplePanelSlots.first
-    samplePanelSlots.second = tx.baselineSamplePanelSlots.second
-    samplePanelSlots.third = tx.baselineSamplePanelSlots.third
-
-    slotBuildDrafts.clear()
-    for (const [k, v] of tx.baselineSlotBuildDrafts.entries()) {
-      slotBuildDrafts.set(k, cloneJson(v))
-    }
-    trackedEquippedDiscIds.clear()
-    for (const [k, v] of tx.baselineTrackedEquippedDiscIds.entries()) {
-      trackedEquippedDiscIds.set(k, [...v])
-    }
-    explicitlyReplacedRecords.clear()
-    for (const [k, v] of tx.baselineExplicitlyReplacedRecords.entries()) {
-      explicitlyReplacedRecords.set(k, { ...v })
-    }
-    inventoryDiscs.value = cloneJson(tx.baselineInventory)
-    calcInput.value.enemy = cloneJson(tx.baselineEnemy)
-    calcInput.value.buffs = cloneJson(tx.baselineBuffs)
-    trace.value = tx.baselineTrace ? cloneJson(tx.baselineTrace) : null
-    evalError.value = tx.baselineEvalError
-    evaluatedRevision.value = tx.baselineHadCurrentResult ? inputRevision.value : -1
   }
 
   const knownDriveDiscSetIds = computed<ReadonlySet<number> | null>(() => {
@@ -620,6 +599,7 @@ export function useWorkbench() {
       inventory: inventoryDiscs.value,
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
+      recoverableDrafts: collectRecoverableDiscDrafts(),
     })
     return findMatchedInventoryDisc({
       inventory: inventoryDiscs.value,
@@ -632,16 +612,6 @@ export function useWorkbench() {
     })
   }
 
-  function parseDraftKey(key: string): { slot: AgentSlot; agentId: number } | null {
-    const sep = key.indexOf(':')
-    if (sep <= 0) return null
-    const slot = key.slice(0, sep)
-    if (slot !== 'first' && slot !== 'second' && slot !== 'third') return null
-    const agentId = Number(key.slice(sep + 1))
-    if (!Number.isInteger(agentId) || agentId <= 0) return null
-    return { slot, agentId }
-  }
-
   function collectActiveTeamEquippedRefs(): ActiveTeamDiscRef[] {
     if (!calcInput.value) return []
     const refs: ActiveTeamDiscRef[] = []
@@ -652,7 +622,7 @@ export function useWorkbench() {
     const collectDiscs = (
       slot: AgentSlot,
       agentId: number,
-      discs: DiscBuildInput['discs'],
+      discs: readonly (DiscPiece | null)[],
     ) => {
       for (let discIndex = 0; discIndex < 6; discIndex += 1) {
         const piece = discs[discIndex] ?? null
@@ -678,13 +648,13 @@ export function useWorkbench() {
       collectDiscs(slot, build.agent, build.build.input.discs)
     }
 
-    // 2. Recoverable disc drafts (e.g. a slot temporarily switched to panel mode) must also
+    // 2. Only live recoverable disc drafts (current slot's agent temporarily in panel mode)
     //    keep their inventory ownership reconciled across backpack imports.
-    for (const [key, entry] of slotBuildDrafts.entries()) {
-      if (coveredDraftKeys.has(key) || !entry.disc) continue
-      const parsed = parseDraftKey(key)
-      if (!parsed) continue
-      collectDiscs(parsed.slot, parsed.agentId, entry.disc.discs)
+    for (const draft of collectRecoverableDiscDrafts()) {
+      const key = draftKey(draft.slot, draft.agentId)
+      if (coveredDraftKeys.has(key)) continue
+      coveredDraftKeys.add(key)
+      collectDiscs(draft.slot, draft.agentId, draft.discs)
     }
 
     return refs
@@ -703,6 +673,7 @@ export function useWorkbench() {
       inventory: inventoryDiscs.value,
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
+      recoverableDrafts: collectRecoverableDiscDrafts(),
     })
     const currentDisc = getEquippedInventoryDisc(slot, discIndex)
     return listDiscSlotCandidates({
@@ -723,7 +694,7 @@ export function useWorkbench() {
     discIndex: number,
     candidateDiscId: string,
   ): Promise<DiscReplacementResult> {
-    if (!calcInput.value || bundleStatus.value !== 'ready') {
+    if (!calcInput.value || bundleStatus.value !== 'ready' || autosaveSuspended) {
       return { ok: false, reason: '离线运行包尚未就绪，无法更换驱动盘。' }
     }
     if (!Number.isInteger(discIndex) || discIndex < 0 || discIndex > 5) {
@@ -757,6 +728,7 @@ export function useWorkbench() {
       inventory: inventoryDiscs.value,
       duplicateIds: duplicateInventoryDiscIds.value,
       getTrackedDiscId: getTrackedEquippedDiscId,
+      recoverableDrafts: collectRecoverableDiscDrafts(),
     })
     const previousEquipped = getEquippedInventoryDisc(slot, discIndex)
 
@@ -775,33 +747,81 @@ export function useWorkbench() {
       return { ok: false, reason: evaluation.unavailableReason ?? '该驱动盘当前不可替换。' }
     }
 
-    // Capture last committed baseline before the first uncommitted replacement in a burst;
-    // disk storage (AUTOSAVE / INVENTORY / BINDINGS) is NOT written until evaluation succeeds.
-    if (!pendingDiscReplaceTx || pendingDiscReplaceTx.inventoryDataEpoch !== inventoryDataEpoch) {
-      pendingDiscReplaceTx = capturePendingDiscReplacementBaseline()
+    // Off-state evaluation (A1-strict): clone candidate CalculationInput and evaluate on
+    // isolated lane 'disc-replace' without mutating live state or cancelling pending timers.
+    const myReplaceSeq = ++discReplaceSeq
+    const startRev = inputRevision.value
+    const startBundleEpoch = bundleEpoch
+    const startSnapshotEpoch = snapshotEpoch
+    const startInventoryDataEpoch = inventoryDataEpoch
+    const startBundleInfo = bundleInfo.value
+
+    const candidateInput = cloneJson(calcInput.value)
+    const candidateSlotBuild =
+      slot === 'first'
+        ? candidateInput.team.first
+        : slot === 'second'
+          ? candidateInput.team.second
+          : candidateInput.team.third
+    if (!candidateSlotBuild || candidateSlotBuild.build.mode !== 'disc') {
+      return { ok: false, reason: '仅在「装备 / 导入」模式下支持单件驱动盘替换。' }
+    }
+    const candidateDiscs = [...candidateSlotBuild.build.input.discs] as DiscBuildInput['discs']
+    candidateDiscs[discIndex] = cloneSanitizedDiscPiece(candidate.piece)
+    candidateSlotBuild.build.input.discs = candidateDiscs
+
+    const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
+    let evalResult: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
+    try {
+      evalResult = await engineClient.evaluateCombo(candidateInput, boss, {
+        lane: 'disc-replace',
+      })
+    } catch (err) {
+      if (err instanceof StaleRequestError || myReplaceSeq !== discReplaceSeq) {
+        return { ok: false, reason: '已有更新的换盘请求，已忽略较早请求。' }
+      }
+      const msg = err instanceof Error ? err.message : String(err)
+      return { ok: false, reason: `更换驱动盘后重算失败，已保持原装备：${msg}` }
     }
 
-    // Immediate in-memory preview: mutate only the selected disc slot and explicit ownership.
-    const nextDiscs = [...build.build.input.discs] as DiscBuildInput['discs']
-    nextDiscs[discIndex] = cloneSanitizedDiscPiece(candidate.piece)
-    build.build.input.discs = nextDiscs
-    samplePanelSlots[slot] = false
-    saveDraftForSlot(slot, build)
-    setTrackedEquippedDiscId(slot, agentId, discIndex, candidate.id)
+    // Strict commit-point staleness guards: never commit if any edit, replacement, snapshot,
+    // import, clear, or bundle switch occurred while off-state evaluation was in flight.
+    if (
+      myReplaceSeq !== discReplaceSeq ||
+      startRev !== inputRevision.value ||
+      startBundleEpoch !== bundleEpoch ||
+      startSnapshotEpoch !== snapshotEpoch ||
+      startInventoryDataEpoch !== inventoryDataEpoch ||
+      !calcInput.value ||
+      bundleStatus.value !== 'ready' ||
+      autosaveSuspended ||
+      !startBundleInfo ||
+      bundleInfo.value !== startBundleInfo
+    ) {
+      return { ok: false, reason: '已有更新的操作，已忽略较早的换盘请求。' }
+    }
+
+    const nextCommittedInput = cloneJson(candidateInput)
+    nextCommittedInput.enemy = cloneJson(evalResult.enemy)
+    nextCommittedInput.buffs = cloneJson(evalResult.buffs)
+    const nextSamplePanelSlots: Record<AgentSlot, boolean> = {
+      first: samplePanelSlots.first,
+      second: samplePanelSlots.second,
+      third: samplePanelSlots.third,
+      [slot]: false,
+    }
+    const nextSnapshot = buildWorkbenchSnapshotForInput(nextCommittedInput, nextSamplePanelSlots)
+    if (!nextSnapshot) {
+      return {
+        ok: false,
+        reason: '当前构筑无法生成可持久化快照，已取消驱动盘替换以保持状态一致。',
+      }
+    }
 
     // Sync ownership strictly on the explicit target and unambiguously replaced disc;
     // never bulk-clear other discs (including other accounts' discs) sharing agentId + slot.
     const previousId = previousEquipped?.id ?? null
-    explicitlyReplacedRecords.delete(candidate.id)
-    if (previousId !== null) {
-      explicitlyReplacedRecords.set(previousId, {
-        unequippedDiscId: previousId,
-        replacedByDiscId: candidate.id,
-        agentId,
-        discSlot,
-      })
-    }
-    inventoryDiscs.value = inventoryDiscs.value.map((item) => {
+    const nextInventory = inventoryDiscs.value.map((item) => {
       if (!item || typeof item !== 'object') return item
       if (item.id === candidate.id) {
         return { ...item, equipped_by: agentId }
@@ -811,29 +831,66 @@ export function useWorkbench() {
       }
       return item
     })
+    const nextBindings = collectPersistedEquippedDiscBindingsForTeam(nextCommittedInput.team, {
+      slot,
+      agentId,
+      discIndex,
+      discId: candidate.id,
+    })
 
-    // Invalidate existing or in-flight optimizer results and trigger fresh evaluation.
-    invalidateOptimization()
+    const commitResult = commitAutosaveSnapshotAndBindings({
+      snapshot: nextSnapshot,
+      bindings: nextBindings,
+      inventoryToCommit: nextInventory,
+    })
+    const isPureMemoryPrivateMode = !commitResult.hadAnyDiskState && !commitResult.autosaveSaved
+    const diskCommitted = commitResult.autosaveSaved && commitResult.inventorySaved
+    if (!diskCommitted && !isPureMemoryPrivateMode) {
+      return {
+        ok: false,
+        reason: '本地存储写入失败，未能保存驱动盘与背包归属，已保持原装备。',
+      }
+    }
+
+    // Commit point: cancel any pending debounce & older evaluate lane, invalidate optimizer,
+    // commit live state & trace, and advance revision atomically.
     if (evaluateDebounceTimer) {
       clearTimeout(evaluateDebounceTimer)
       evaluateDebounceTimer = null
     }
-    const replaceRev = bumpRevision()
-    const myEpoch = inventoryDataEpoch
-    if (pendingDiscReplaceTx && pendingDiscReplaceTx.inventoryDataEpoch === myEpoch) {
-      pendingDiscReplaceTx.latestRev = replaceRev
+    ++evalSeq
+    invalidateOptimization()
+
+    const liveBuild = getSlotBuild(slot)
+    if (liveBuild && liveBuild.build.mode === 'disc') {
+      liveBuild.build.input.discs = candidateDiscs
+      samplePanelSlots[slot] = false
+      saveDraftForSlot(slot, liveBuild)
     }
-    await runEvaluateNow()
-    if (replaceRev !== inputRevision.value || myEpoch !== inventoryDataEpoch) {
-      // A newer edit, replacement, import, clear, or snapshot superseded this request;
-      // never commit stale data and never roll back newer operations.
-      return { ok: false, reason: '已有更新的操作，已忽略较早的换盘请求。' }
+    calcInput.value.enemy = cloneJson(evalResult.enemy)
+    calcInput.value.buffs = cloneJson(evalResult.buffs)
+    setTrackedEquippedDiscId(slot, agentId, discIndex, candidate.id)
+    explicitlyReplacedRecords.delete(candidate.id)
+    if (previousId !== null) {
+      explicitlyReplacedRecords.set(previousId, {
+        unequippedDiscId: previousId,
+        replacedByDiscId: candidate.id,
+        agentId,
+        discSlot,
+      })
     }
-    if (!hasCurrentResult.value) {
-      const failureReason = evalError.value || '驱动盘替换后重算失败'
-      rollbackPendingDiscReplacement()
-      return { ok: false, reason: `更换驱动盘后重算失败，已恢复原装备：${failureReason}` }
+    inventoryDiscs.value = nextInventory
+
+    const commitRev = bumpRevision()
+    trace.value = evalResult.trace
+    evalError.value = null
+    evaluating.value = false
+    evaluatedRevision.value = commitRev
+
+    if (activeTab.value === 'analysis') {
+      void runAnalysis()
     }
+
     const slotLabel = slot === 'first' ? '1 号位' : slot === 'second' ? '2 号位' : '3 号位'
     const agentName = findAgentMeta(agentId)?.name
     showNotice(
@@ -1092,13 +1149,16 @@ export function useWorkbench() {
     }
   }
 
-  function buildCurrentWorkbenchSnapshot(): WorkbenchBuildSnapshot | null {
-    if (!bundleInfo.value || !calcInput.value || calcInput.value.combo.hits.length === 0) {
+  function buildWorkbenchSnapshotForInput(
+    input: CalculationInput,
+    samples: Record<AgentSlot, boolean>,
+  ): WorkbenchBuildSnapshot | null {
+    if (!bundleInfo.value || input.combo.hits.length === 0) {
       return null
     }
     return createWorkbenchSnapshot({
       bundleInfo: bundleInfo.value,
-      input: calcInput.value,
+      input,
       workbench: {
         combo_mode: comboMode.value,
         selected_rotation_id: selectedRotationId.value,
@@ -1109,12 +1169,17 @@ export function useWorkbench() {
         selected_boss_key: selectedBossKey.value,
         custom_enemy: cloneJson(customEnemy.value),
         sample_panel_slots: {
-          first: samplePanelSlots.first,
-          second: samplePanelSlots.second,
-          third: samplePanelSlots.third,
+          first: samples.first,
+          second: samples.second,
+          third: samples.third,
         },
       },
     })
+  }
+
+  function buildCurrentWorkbenchSnapshot(): WorkbenchBuildSnapshot | null {
+    if (!calcInput.value) return null
+    return buildWorkbenchSnapshotForInput(calcInput.value, samplePanelSlots)
   }
 
   function persistAutosaveIfReady() {
@@ -1123,17 +1188,10 @@ export function useWorkbench() {
       const snapshot = buildCurrentWorkbenchSnapshot()
       if (!snapshot) return
       const bindings = collectPersistedEquippedDiscBindingsForTeam(snapshot.input.team)
-      const shouldCommitPendingInventory =
-        pendingDiscReplaceTx !== null &&
-        pendingDiscReplaceTx.inventoryDataEpoch === inventoryDataEpoch
       commitAutosaveSnapshotAndBindings({
         snapshot,
         bindings,
-        inventoryToCommit: shouldCommitPendingInventory ? inventoryDiscs.value : null,
       })
-      if (shouldCommitPendingInventory) {
-        pendingDiscReplaceTx = null
-      }
     } catch {
       // Never let autosave errors disrupt live evaluation results.
     }
@@ -1245,7 +1303,7 @@ export function useWorkbench() {
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
     explicitlyReplacedRecords.clear()
-    pendingDiscReplaceTx = null
+    ++discReplaceSeq
     ++inventoryDataEpoch
     saveDraftForSlot('first', committedInput.team.first)
     if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
@@ -1305,6 +1363,7 @@ export function useWorkbench() {
     ++analysisSeq
     ++snapshotEpoch
     ++snapshotImportSeq
+    ++discReplaceSeq
     ++importSeq
     ++inventoryDataEpoch
     const initRev = bumpRevision()
@@ -1316,7 +1375,6 @@ export function useWorkbench() {
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
     explicitlyReplacedRecords.clear()
-    pendingDiscReplaceTx = null
     const myBundleEpoch = ++bundleEpoch
     bundleInfo.value = info
     bundleStatus.value = 'loading'
@@ -1633,6 +1691,7 @@ export function useWorkbench() {
     } else {
       if (draft?.disc) {
         build.build = { mode: 'disc', input: cloneJson(draft.disc) }
+        revalidateTrackedDiscIdsForSlot(slot, build)
       } else {
         const matched = importedAgents.value.find(
           (item) => item.build.agent === build.agent && item.build.build.mode === 'disc',
@@ -2207,7 +2266,7 @@ export function useWorkbench() {
       return item
     })
     saveSanitizedInventory(inventoryDiscs.value)
-    pendingDiscReplaceTx = null
+    ++discReplaceSeq
     ++inventoryDataEpoch
 
     activeSlot.value = targetSlot
@@ -2234,7 +2293,7 @@ export function useWorkbench() {
       throw new StaleRequestError()
     }
     lastImportResult.value = result
-    pendingDiscReplaceTx = null
+    ++discReplaceSeq
     ++inventoryDataEpoch
 
     const idMigration =
@@ -2242,7 +2301,6 @@ export function useWorkbench() {
         ? resolveSameAccountEnkaPrefixMigration(result.inventory, payload)
         : null
 
-    let provenanceChanged = false
     if (idMigration) {
       for (const [agentId, entries] of agentDiscProvenance.entries()) {
         let agentUpdated = false
@@ -2258,7 +2316,6 @@ export function useWorkbench() {
         })
         if (agentUpdated) {
           agentDiscProvenance.set(agentId, mapped)
-          provenanceChanged = true
         }
       }
     }
@@ -2276,14 +2333,13 @@ export function useWorkbench() {
         } else {
           agentDiscProvenance.delete(added.build.agent)
         }
-        provenanceChanged = true
       }
       importedAgents.value = Array.from(byId.values())
-      saveSanitizedAgents(importedAgents.value)
-    }
-
-    if (provenanceChanged) {
-      saveSanitizedAgentDiscProvenance(agentDiscProvenance)
+      commitSanitizedAgentsAndProvenance(importedAgents.value, agentDiscProvenance)
+    } else if (idMigration) {
+      // Inventory-only import triggering same-account prefix migration: migrate disk
+      // AGENT_DISC_IDS_KEY strictly against disk AGENTS_KEY digest without overwriting agents.
+      migratePersistedAgentDiscProvenancePrefix(idMigration)
     }
 
     if (result.inventory.length > 0) {
@@ -2322,9 +2378,9 @@ export function useWorkbench() {
   }
 
   function clearImportedUserData() {
+    ++discReplaceSeq
     ++importSeq
     ++inventoryDataEpoch
-    pendingDiscReplaceTx = null
     invalidateOptimization()
     explicitlyReplacedRecords.clear()
     trackedEquippedDiscIds.clear()
