@@ -17,9 +17,18 @@ import {
   computeAutosaveStorageDigest,
   EQUIPPED_DISC_BINDINGS_KEY,
   INVENTORY_KEY,
+  resolveSameAccountEnkaPrefixMigration,
   sanitizeLegacyEnkaDiscId,
+  THEME_KEY,
 } from '../src/services/localStorageState'
-import type { CalculationInput, DiscPiece, InventoryDisc, OptimizeReport } from '../src/types/fairy'
+import type {
+  CalculationInput,
+  DiscPiece,
+  InventoryDisc,
+  OptimizeReport,
+  PresetOutput,
+  TracePath,
+} from '../src/types/fairy'
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>()
@@ -2603,7 +2612,7 @@ it('preserves cross-account Enka isolation on inventory replace while supporting
     warnings: [],
   })
   await store.runImportJson(
-    JSON.stringify({ uid: '1009876543', PlayerInfo: {} }),
+    JSON.stringify({ uid: '1009876543', PlayerInfo: { ShowcaseDetail: { AvatarList: [] } } }),
     'enka',
     'merge',
   )
@@ -4336,7 +4345,7 @@ it('enforces single-owner disc claims across re-applied agents, drafts, conflict
     warnings: [],
   })
   await r5ReloadA.runImportJson(
-    JSON.stringify({ uid: '1009876543', PlayerInfo: {} }),
+    JSON.stringify({ uid: '1009876543', PlayerInfo: { ShowcaseDetail: { AvatarList: [] } } }),
     'enka',
     'merge',
   )
@@ -4345,4 +4354,318 @@ it('enforces single-owner disc claims across re-applied agents, drafts, conflict
   await r5ReloadMigrated.bootBundle()
   await r5ReloadMigrated.selectAgentForSlot('first', 1091)
   expect(r5ReloadMigrated.getEquippedInventoryDisc('first', 0)?.id).toBe(canonicalId)
+})
+
+it('R8-1: rejects inventory write failure on empty disk and refuses private-mode bypass when THEME_KEY or AGENT_DISC_IDS_KEY exists', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const disc204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104, disc204],
+  })
+
+  // Case A: zero persisted keys on disk, AUTOSAVE succeeds but INVENTORY_KEY throws -> MUST reject & roll back
+  localStorage.clear()
+  const rawSetItem = localStorage.setItem.bind(localStorage)
+  const failInvSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+    if (key === INVENTORY_KEY) throw new Error('QuotaExceededError')
+    rawSetItem(key, value)
+  })
+  const invFailRes = await store.replaceSlotDisc('first', 3, disc204.id)
+  failInvSpy.mockRestore()
+  expect(invFailRes.ok).toBe(false)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(localStorage.length).toBe(0)
+
+  // Case B: only THEME_KEY exists on disk and AUTOSAVE throws -> NOT pure-memory private mode, MUST reject
+  localStorage.setItem(THEME_KEY, 'light')
+  const failAutosaveSpy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new Error('QuotaExceededError')
+  })
+  const themeExistsRes = await store.replaceSlotDisc('first', 3, disc204.id)
+  expect(themeExistsRes.ok).toBe(false)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+
+  // Case C: only AGENT_DISC_IDS_KEY exists on disk and AUTOSAVE throws -> MUST reject
+  failAutosaveSpy.mockRestore()
+  localStorage.clear()
+  localStorage.setItem(AGENT_DISC_IDS_KEY, '{"version":2,"agentsDigest":"x","byAgent":{}}')
+  const failAutosaveSpy2 = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new Error('QuotaExceededError')
+  })
+  const provExistsRes = await store.replaceSlotDisc('first', 3, disc204.id)
+  failAutosaveSpy2.mockRestore()
+  expect(provExistsRes.ok).toBe(false)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+})
+
+it('R8-2: invalidates in-flight disc replacement when assembleFromPreset replaces calcInput mid-flight', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const disc204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104, disc204],
+  })
+
+  // Prepare deferred preset rebuild (updates repetitions 1 -> 7) and deferred evaluations
+  const buildSimpleTrace = (damage: number): TracePath => ({
+    hits: [],
+    buff_groups: [],
+    needs_verify: [],
+    policy: {},
+    totals: { damage, displayed_damage: damage, daze: 100, buildup: 50 },
+  })
+  let resolvePreset!: (val: PresetOutput) => void
+  const presetInput = JSON.parse(JSON.stringify(store.calcInput.value!)) as CalculationInput
+  presetInput.combo.hits[0].repetitions = 7
+  vi.spyOn(engineClient, 'buildPresetInput').mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolvePreset = resolve
+      }),
+  )
+
+  let resolveReplaceEval!: (val: { enemy: CalculationInput['enemy']; buffs: CalculationInput['buffs']; trace: TracePath }) => void
+  let resolvePresetEval!: (val: { enemy: CalculationInput['enemy']; buffs: CalculationInput['buffs']; trace: TracePath }) => void
+  vi.spyOn(engineClient, 'evaluateCombo').mockImplementation((_input, _boss, options) => {
+    if (options?.lane === 'disc-replace') {
+      return new Promise((resolve) => {
+        resolveReplaceEval = resolve
+      })
+    }
+    return new Promise((resolve) => {
+      resolvePresetEval = resolve
+    })
+  })
+
+  // 1) Start preset switch (awaits buildPresetInput)
+  const presetPromise = store.selectRotationPreset('rot-alt')
+  await Promise.resolve()
+
+  // 2) Start disc replacement while buildPresetInput is still pending (captures old repetitions=1)
+  const replacePromise = store.replaceSlotDisc('first', 3, disc204.id)
+  await Promise.resolve()
+
+  // 3) Preset resolves and replaces calcInput.value (repetitions=7) -> starts normal evaluateCombo
+  resolvePreset({
+    agent: '星见雅',
+    agent_id: 1091,
+    team_members: [],
+    enabled_buffs: [],
+    enemy_label: 'Boss 70',
+    input: presetInput,
+    rotation_id: 'rot-alt',
+    rotation_name: 'Alt Rotation',
+    description: 'Updated rotation',
+  })
+  await vi.waitFor(() => {
+    expect(resolvePresetEval).toBeTypeOf('function')
+  })
+
+  // 4) Replace evaluation resolves first (8800), then preset evaluation resolves (9400)
+  resolveReplaceEval({
+    enemy: store.calcInput.value!.enemy,
+    buffs: store.calcInput.value!.buffs,
+    trace: buildSimpleTrace(8800),
+  })
+  const replaceResult = await replacePromise
+  expect(replaceResult.ok).toBe(false)
+
+  resolvePresetEval({
+    enemy: presetInput.enemy,
+    buffs: presetInput.buffs,
+    trace: buildSimpleTrace(9400),
+  })
+  await presetPromise
+
+  // Memory, trace, autosave, and inventory must all stay consistent on repetitions=7 / 9400 / disc104
+  expect(store.calcInput.value!.combo.hits[0].repetitions).toBe(7)
+  expect(store.hasCurrentResult.value).toBe(true)
+  expect(store.trace.value?.totals.damage).toBe(9400)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(store.inventoryDiscs.value.find((d) => d.id === disc104.id)?.equipped_by).toBe(1091)
+  expect(store.inventoryDiscs.value.find((d) => d.id === disc204.id)?.equipped_by).toBeNull()
+  const saved = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!) as WorkbenchBuildSnapshot
+  expect(saved.input.combo.hits[0].repetitions).toBe(7)
+  expect(saved.input.team.first.build.mode).toBe('disc')
+  if (saved.input.team.first.build.mode === 'disc') {
+    expect(saved.input.team.first.build.input.discs[3]?.level).toBe(15)
+  }
+})
+
+it('R8-3: drops stale tracked ref when same exact ID is re-imported with changed stats and prevents dual bindings', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const teammateDiscs = makeSixDiscs(31000)
+  const disc104Level15: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  await importAndEquipSlots(store, {
+    agents: [
+      { slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs },
+      { slot: 'second', name: '青衣', agentId: 1011, discs: teammateDiscs },
+    ],
+    inventory: [disc104Level15],
+  })
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104Level15.id)
+
+  // Re-import the exact same ID with level changed 15 -> 9 and equipped_by: null
+  const disc104Level9: InventoryDisc = {
+    ...disc104Level15,
+    equipped_by: null,
+    piece: { ...disc104Level15.piece, level: 9 },
+  }
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [disc104Level9],
+    warnings: [],
+  })
+  await store.runImportJson(JSON.stringify({ discs: [disc104Level9] }), 'drive-discs', 'merge')
+
+  // 1091's stale tracked ref must be dropped; 1011 equipping 104 must produce only a single binding
+  expect(store.getEquippedInventoryDisc('first', 3)).toBeNull()
+  expect(await store.replaceSlotDisc('second', 3, disc104Level9.id)).toEqual({ ok: true })
+  const persisted = JSON.parse(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)!) as {
+    bindings: Array<{ slot: string; agentId: number; discId: string; piece: DiscPiece }>
+  }
+  const bindingsFor104 = persisted.bindings.filter((b) => b.discId === disc104Level9.id)
+  expect(bindingsFor104).toHaveLength(1)
+  expect(bindingsFor104[0]).toMatchObject({
+    slot: 'second',
+    agentId: 1011,
+    discId: disc104Level9.id,
+  })
+  expect(bindingsFor104[0].piece.level).toBe(9)
+})
+
+it('R8-4: blocks unverified Enka prefix migration from drive-discs, incomplete auto PlayerInfo, or mixed prefixes', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const legacyId = sanitizeLegacyEnkaDiscId('enka:1009876543:104')
+  const otherAcct104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const otherAcctFree204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [
+      {
+        id: legacyId,
+        slot: 4,
+        equipped_by: 1091,
+        locked: false,
+        piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+      },
+    ],
+  })
+
+  // Explicit drive-discs import carrying spoofed uid + PlayerInfo must NOT migrate legacyId -> acct-aaaaaaaaaaaa
+  const spoofedDriveDiscs = JSON.stringify({
+    uid: '1009876543',
+    PlayerInfo: { ShowcaseDetail: { AvatarList: [] } },
+    discs: [otherAcct104, otherAcctFree204],
+  })
+  vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+    agents: [],
+    inventory: [otherAcct104, otherAcctFree204],
+    warnings: [],
+  })
+  await store.runImportJson(spoofedDriveDiscs, 'drive-discs', 'replace-inventory')
+
+  expect(store.getEquippedInventoryDisc('first', 3)).toBeNull()
+  expect(localStorage.getItem(AGENT_DISC_IDS_KEY)).toContain(legacyId)
+  expect(localStorage.getItem(AGENT_DISC_IDS_KEY)).not.toContain(otherAcct104.id)
+
+  // Equipping free 204 must leave otherAcct104's equipped_by: 1091 untouched
+  expect(await store.replaceSlotDisc('first', 3, otherAcctFree204.id)).toEqual({ ok: true })
+  expect(store.inventoryDiscs.value.find((d) => d.id === otherAcct104.id)?.equipped_by).toBe(1091)
+
+  // Mixed account prefixes in a single Enka payload must also refuse migration
+  const mixedEnkaPayload = JSON.stringify({
+    uid: '1009876543',
+    PlayerInfo: { ShowcaseDetail: { AvatarList: [] } },
+  })
+  expect(
+    resolveSameAccountEnkaPrefixMigration(
+      [otherAcct104, { ...otherAcctFree204, id: 'enka:acct-bbbbbbbbbbbb:204' }],
+      mixedEnkaPayload,
+      'enka',
+    ),
+  ).toBeNull()
 })

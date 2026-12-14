@@ -1,4 +1,11 @@
-import type { AgentSlot, CalculationInput, DiscPiece, ImportedAgent, InventoryDisc } from '../types/fairy'
+import type {
+  AgentSlot,
+  CalculationInput,
+  DiscPiece,
+  ImportFormat,
+  ImportedAgent,
+  InventoryDisc,
+} from '../types/fairy'
 import {
   sanitizeCalculationInput,
   serializeWorkbenchSnapshot,
@@ -12,7 +19,7 @@ import {
 export const AGENTS_KEY = 'fairy.sanitized.agents.v1'
 export const AGENT_DISC_IDS_KEY = 'fairy.sanitized.agent-disc-ids.v1'
 export const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
-const THEME_KEY = 'fairy.workbench.theme.v1'
+export const THEME_KEY = 'fairy.workbench.theme.v1'
 export const AUTOSAVE_SNAPSHOT_KEY = 'fairy.workbench.autosave.v1'
 export const EQUIPPED_DISC_BINDINGS_KEY = 'fairy.sanitized.equipped-disc-bindings.v1'
 
@@ -39,11 +46,14 @@ interface PersistedAgentDiscProvenancePayload {
   byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]>
 }
 
+export type AutosaveCommitFailureStage = 'none' | 'autosave' | 'inventory' | 'bindings'
+
 export interface AutosaveCommitResult {
   hadAnyDiskState: boolean
   autosaveSaved: boolean
   inventorySaved: boolean
   bindingsSaved: boolean
+  failureStage: AutosaveCommitFailureStage
 }
 
 export interface AgentsCommitResult {
@@ -100,17 +110,42 @@ export interface EnkaPrefixMigration {
   toPrefix: string
 }
 
-// A legacy account hash cannot be reversed. On the next showcase import, the
-// original UID and the canonical Rust prefix are both available in memory.
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// A legacy account hash cannot be reversed. On the next verified Enka showcase
+// import, the original UID and the canonical Rust prefix are both available in memory.
 export function resolveSameAccountEnkaPrefixMigration(
   added: readonly InventoryDisc[],
   payload: string,
+  format: ImportFormat = 'auto',
 ): EnkaPrefixMigration | null {
+  if (format !== 'enka' && format !== 'auto') return null
+  if (added.length === 0) return null
   const canonical = /^enka:acct-[0-9a-f]{12}:/.exec(added[0]?.id ?? '')?.[0]
   if (!canonical) return null
+  for (const disc of added) {
+    if (typeof disc?.id !== 'string' || !disc.id.startsWith(canonical)) {
+      return null
+    }
+  }
   try {
-    const showcase = JSON.parse(payload) as { PlayerInfo?: unknown; uid?: unknown } | null
-    const uid = showcase?.PlayerInfo ? String(showcase.uid ?? '').trim() : ''
+    const showcase = JSON.parse(payload) as unknown
+    if (!isPlainRecord(showcase)) return null
+    const playerInfo = showcase.PlayerInfo
+    if (!isPlainRecord(playerInfo)) return null
+    const showcaseDetail = playerInfo.ShowcaseDetail
+    if (!isPlainRecord(showcaseDetail) || !Array.isArray(showcaseDetail.AvatarList)) {
+      return null
+    }
+    const rawUid = showcase.uid
+    const uid =
+      typeof rawUid === 'number' && Number.isSafeInteger(rawUid) && rawUid >= 0
+        ? String(rawUid)
+        : typeof rawUid === 'string'
+          ? rawUid.trim()
+          : ''
     if (!/^\d+$/.test(uid)) return null
     const legacy = `enka:acct-${deterministicShortHash(uid)}:`
     return legacy === canonical ? null : { fromPrefix: legacy, toPrefix: canonical }
@@ -123,8 +158,13 @@ export function mergeInventory(
   existing: InventoryDisc[],
   added: InventoryDisc[],
   payload: string,
+  format: ImportFormat = 'auto',
+  precomputedMigration?: EnkaPrefixMigration | null,
 ): InventoryDisc[] {
-  const migration = resolveSameAccountEnkaPrefixMigration(added, payload)
+  const migration =
+    precomputedMigration !== undefined
+      ? precomputedMigration
+      : resolveSameAccountEnkaPrefixMigration(added, payload, format)
   const byId = new Map<string, InventoryDisc>()
   for (const disc of existing) {
     if (migration && disc.id.startsWith(migration.fromPrefix)) {
@@ -391,7 +431,9 @@ export function commitAutosaveSnapshotAndBindings(params: {
     prevAutosaveRaw !== null ||
     safeGetItem(INVENTORY_KEY) !== null ||
     safeGetItem(EQUIPPED_DISC_BINDINGS_KEY) !== null ||
-    safeGetItem(AGENTS_KEY) !== null
+    safeGetItem(AGENTS_KEY) !== null ||
+    safeGetItem(AGENT_DISC_IDS_KEY) !== null ||
+    safeGetItem(THEME_KEY) !== null
 
   try {
     localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, nextAutosaveRaw)
@@ -401,6 +443,7 @@ export function commitAutosaveSnapshotAndBindings(params: {
       autosaveSaved: false,
       inventorySaved: false,
       bindingsSaved: false,
+      failureStage: 'autosave',
     }
   }
 
@@ -431,13 +474,20 @@ export function commitAutosaveSnapshotAndBindings(params: {
         autosaveSaved: false,
         inventorySaved: false,
         bindingsSaved: false,
+        failureStage: 'inventory',
       }
     }
   }
 
   const nextDigest = computeStorageDigest(nextAutosaveRaw)
   const bindingsSaved = writeEquippedDiscBindingsForDigest(nextDigest, bindings)
-  return { hadAnyDiskState, autosaveSaved: true, inventorySaved, bindingsSaved }
+  return {
+    hadAnyDiskState,
+    autosaveSaved: true,
+    inventorySaved,
+    bindingsSaved,
+    failureStage: bindingsSaved ? 'none' : 'bindings',
+  }
 }
 
 function sanitizeAgentProvenanceEntry(

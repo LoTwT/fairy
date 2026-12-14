@@ -16,6 +16,7 @@ import { engineClient, type ActiveBundleInfo } from '../src/services/engineClien
 import {
   AUTOSAVE_SNAPSHOT_KEY,
   mergeInventory,
+  resolveSameAccountEnkaPrefixMigration,
   sanitizeLegacyEnkaDiscId,
   sanitizeLegacyInventory,
   serializeSanitizedCalculationInput,
@@ -103,8 +104,22 @@ describe('sanitized storage & legacy Enka UID migration', () => {
 
     const canonical = { ...sampleDisc, id: 'enka:acct-2b607e1ed865:556677' }
     const other = { ...sampleDisc, id: sanitizeLegacyEnkaDiscId('enka:1009876544:556677') }
-    const payload = JSON.stringify({ uid: 1009876543, PlayerInfo: {} })
-    expect(mergeInventory([...cleaned, other], [canonical], payload)).toEqual([canonical, other])
+    const validEnkaPayload = JSON.stringify({
+      uid: 1009876543,
+      PlayerInfo: { ShowcaseDetail: { AvatarList: [] } },
+    })
+    expect(mergeInventory([...cleaned, other], [canonical], validEnkaPayload, 'enka')).toEqual([
+      canonical,
+      other,
+    ])
+    const spoofedPayload = JSON.stringify({ uid: 1009876543, PlayerInfo: {} })
+    expect(resolveSameAccountEnkaPrefixMigration([canonical], validEnkaPayload, 'drive-discs')).toBeNull()
+    expect(resolveSameAccountEnkaPrefixMigration([canonical], spoofedPayload, 'auto')).toBeNull()
+    expect(mergeInventory([...cleaned, other], [canonical], spoofedPayload, 'drive-discs')).toEqual([
+      ...cleaned,
+      other,
+      canonical,
+    ])
   })
 })
 
@@ -383,6 +398,47 @@ describe.skipIf(!hasLocalBundle)('fairy-wasm Rust <-> TypeScript contract', () =
       expect(parsed.agents).toHaveLength(1)
       expect(parsed.inventory).toHaveLength(1)
       expect(parsed.inventory[0].id).toBe('enka:acct-2b607e1ed865:9988771')
+
+      // Spoofed drive-discs payload with uid + PlayerInfo is accepted by WASM drive-discs
+      // importer as-is, yet MUST NEVER trigger same-account Enka prefix migration in TS.
+      const spoofedDriveDiscsPayload = JSON.stringify({
+        uid: '1009876543',
+        PlayerInfo: {},
+        discs: [
+          {
+            id: 'enka:acct-aaaaaaaaaaaa:104',
+            slot: 4,
+            equipped_by: 1091,
+            locked: false,
+            piece: {
+              set: 32700,
+              level: 15,
+              rank: 4,
+              main_stat: { stat: 'pre_combat_crit_rate', value: 0.24 },
+              sub_stats: [{ stat: 'pre_combat_crit_damage', value: 0.096 }],
+            },
+          },
+        ],
+      })
+      const spoofedImported = JSON.parse(
+        engine.import_json(spoofedDriveDiscsPayload, 'drive-discs'),
+      ) as ImportResult
+      expect(spoofedImported.inventory).toHaveLength(1)
+      expect(spoofedImported.inventory[0].id).toBe('enka:acct-aaaaaaaaaaaa:104')
+      expect(
+        resolveSameAccountEnkaPrefixMigration(
+          spoofedImported.inventory,
+          spoofedDriveDiscsPayload,
+          'drive-discs',
+        ),
+      ).toBeNull()
+      expect(
+        resolveSameAccountEnkaPrefixMigration(
+          spoofedImported.inventory,
+          spoofedDriveDiscsPayload,
+          'auto',
+        ),
+      ).toBeNull()
     } finally {
       engine.free()
     }

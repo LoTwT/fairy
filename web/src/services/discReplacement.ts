@@ -641,11 +641,15 @@ export function reconcileInventoryWithActiveTeam(params: {
       continue
     }
 
+    if (existingItem.slot !== discSlot || !areDiscPiecesEqual(existingItem.piece, ref.piece)) {
+      // Exact ID exists in nextInventory with conflicting slot or stats: drop stale tracked ref
+      // so old identity cannot survive alongside another agent claiming this physical disc.
+      continue
+    }
+
     preservedIds.add(existingItem.id)
     preservedTrackedRefs.push({ ...ref, discId: existingItem.id })
-    if (existingItem.slot === discSlot && areDiscPiecesEqual(existingItem.piece, ref.piece)) {
-      reconciledOwnerById.set(existingItem.id, ref.agentId)
-    }
+    reconciledOwnerById.set(existingItem.id, ref.agentId)
   }
 
   const explicitlyReplacedById = new Map<string, ExplicitDiscReplacementRecord>()

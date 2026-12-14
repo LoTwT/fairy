@@ -394,6 +394,23 @@ export function useWorkbench() {
     trackedEquippedDiscIds.set(key, entry)
   }
 
+  function clearTrackedEquippedDiscIdElsewhere(
+    targetSlot: AgentSlot,
+    targetAgentId: number,
+    targetDiscIndex: number,
+    discId: string,
+  ) {
+    const targetKey = draftKey(targetSlot, targetAgentId)
+    for (const [key, entry] of trackedEquippedDiscIds.entries()) {
+      for (let idx = 0; idx < entry.length; idx += 1) {
+        if (key === targetKey && idx === targetDiscIndex) continue
+        if (entry[idx] === discId) {
+          entry[idx] = null
+        }
+      }
+    }
+  }
+
   function setTrackedEquippedDiscIdsForLoadout(
     slot: AgentSlot,
     agentId: number,
@@ -510,6 +527,10 @@ export function useWorkbench() {
     override?: { slot: AgentSlot; agentId: number; discIndex: number; discId: string | null },
   ): PersistedEquippedDiscBinding[] {
     const bindings: PersistedEquippedDiscBinding[] = []
+    const claimedDiscIds = new Set<string>()
+    if (override?.discId) {
+      claimedDiscIds.add(override.discId)
+    }
     const slots: Array<[AgentSlot, AgentBuildInput | null]> = [
       ['first', team.first],
       ['second', team.second],
@@ -520,14 +541,18 @@ export function useWorkbench() {
       for (let discIndex = 0; discIndex < 6; discIndex += 1) {
         const piece = build.build.input.discs[discIndex] ?? null
         if (!piece) continue
-        const discId =
+        const isOverride = Boolean(
           override &&
-          override.slot === slot &&
-          override.agentId === build.agent &&
-          override.discIndex === discIndex
-            ? override.discId
-            : getTrackedEquippedDiscId(slot, build.agent, discIndex)
+            override.slot === slot &&
+            override.agentId === build.agent &&
+            override.discIndex === discIndex,
+        )
+        const discId = isOverride
+          ? (override?.discId ?? null)
+          : getTrackedEquippedDiscId(slot, build.agent, discIndex)
         if (!discId) continue
+        if (!isOverride && claimedDiscIds.has(discId)) continue
+        claimedDiscIds.add(discId)
         bindings.push({
           slot,
           agentId: build.agent,
@@ -751,12 +776,13 @@ export function useWorkbench() {
     // isolated lane 'disc-replace' without mutating live state or cancelling pending timers.
     const myReplaceSeq = ++discReplaceSeq
     const startRev = inputRevision.value
+    const startCalcInput = calcInput.value
     const startBundleEpoch = bundleEpoch
     const startSnapshotEpoch = snapshotEpoch
     const startInventoryDataEpoch = inventoryDataEpoch
     const startBundleInfo = bundleInfo.value
 
-    const candidateInput = cloneJson(calcInput.value)
+    const candidateInput = cloneJson(startCalcInput)
     const candidateSlotBuild =
       slot === 'first'
         ? candidateInput.team.first
@@ -784,11 +810,13 @@ export function useWorkbench() {
       return { ok: false, reason: `更换驱动盘后重算失败，已保持原装备：${msg}` }
     }
 
-    // Strict commit-point staleness guards: never commit if any edit, replacement, snapshot,
-    // import, clear, or bundle switch occurred while off-state evaluation was in flight.
+    // Strict commit-point staleness guards: never commit if any edit, preset rebuild,
+    // replacement, snapshot, import, clear, or bundle switch occurred while off-state
+    // evaluation was in flight.
     if (
       myReplaceSeq !== discReplaceSeq ||
       startRev !== inputRevision.value ||
+      calcInput.value !== startCalcInput ||
       startBundleEpoch !== bundleEpoch ||
       startSnapshotEpoch !== snapshotEpoch ||
       startInventoryDataEpoch !== inventoryDataEpoch ||
@@ -843,8 +871,12 @@ export function useWorkbench() {
       bindings: nextBindings,
       inventoryToCommit: nextInventory,
     })
-    const isPureMemoryPrivateMode = !commitResult.hadAnyDiskState && !commitResult.autosaveSaved
-    const diskCommitted = commitResult.autosaveSaved && commitResult.inventorySaved
+    const isPureMemoryPrivateMode =
+      !commitResult.hadAnyDiskState && commitResult.failureStage === 'autosave'
+    const diskCommitted =
+      commitResult.autosaveSaved &&
+      commitResult.inventorySaved &&
+      commitResult.failureStage !== 'inventory'
     if (!diskCommitted && !isPureMemoryPrivateMode) {
       return {
         ok: false,
@@ -869,6 +901,7 @@ export function useWorkbench() {
     }
     calcInput.value.enemy = cloneJson(evalResult.enemy)
     calcInput.value.buffs = cloneJson(evalResult.buffs)
+    clearTrackedEquippedDiscIdElsewhere(slot, agentId, discIndex, candidate.id)
     setTrackedEquippedDiscId(slot, agentId, discIndex, candidate.id)
     explicitlyReplacedRecords.delete(candidate.id)
     if (previousId !== null) {
@@ -1123,6 +1156,7 @@ export function useWorkbench() {
         }
       }
 
+      ++discReplaceSeq
       calcInput.value = output.input
       if (options?.replaceTeammates) {
         samplePanelSlots.second = Boolean(output.input.team.second?.build.mode === 'panel')
@@ -2298,7 +2332,7 @@ export function useWorkbench() {
 
     const idMigration =
       result.inventory.length > 0
-        ? resolveSameAccountEnkaPrefixMigration(result.inventory, payload)
+        ? resolveSameAccountEnkaPrefixMigration(result.inventory, payload, format)
         : null
 
     if (idMigration) {
@@ -2349,7 +2383,7 @@ export function useWorkbench() {
       const mergedInventory =
         mergeMode === 'replace-inventory'
           ? result.inventory
-          : mergeInventory(previousInventory, result.inventory, payload)
+          : mergeInventory(previousInventory, result.inventory, payload, format, idMigration)
       const reconciled = reconcileInventoryWithActiveTeam({
         nextInventory: mergedInventory,
         activeTeamRefs,
