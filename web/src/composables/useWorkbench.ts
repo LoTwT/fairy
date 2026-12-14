@@ -3,6 +3,7 @@ import {
   defaultSkillLevels,
   elementDamageBonusStat,
   maxCoreLevelForAgentLevel,
+  SLOT_LABELS,
   snapshotDensePanelToNamed,
   syncPromotionForLevel,
 } from '../constants/labels'
@@ -226,6 +227,7 @@ export interface TryOnLoadoutState {
   discs: [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece]
   activatedSets: Record<string, number>
   commitRevision: number
+  userEditedDuringTryOn: boolean
   evaluatedBuffsFingerprint: string
   evaluatedEnemyFingerprint: string
   restorePoint: TryOnLoadoutRestorePoint
@@ -380,6 +382,9 @@ export function useWorkbench() {
   let discReplaceSeq = 0
   let tryOnSeq = 0
   let loadoutApplySeq = 0
+  let tryOnInFlightCount = 0
+  let applyLoadoutInFlightCount = 0
+  let undoLoadoutInFlightCount = 0
   let importSeq = 0
   let inventoryDataEpoch = 0
   let inventoryRevision = 0
@@ -387,11 +392,21 @@ export function useWorkbench() {
   const evaluatedRevision = ref(-1)
   const hasCurrentResult = computed(() => evaluatedRevision.value === inputRevision.value)
 
-  function bumpRevision(): number {
+  function bumpRevision(options?: { internalTryOnTransition?: boolean }): number {
     inputRevision.value += 1
     analysisReport.value = null
     analysisError.value = null
     lastLoadoutUndo.value = null
+    if (
+      !options?.internalTryOnTransition &&
+      tryOnState.value !== null &&
+      !tryOnState.value.userEditedDuringTryOn
+    ) {
+      tryOnState.value = {
+        ...tryOnState.value,
+        userEditedDuringTryOn: true,
+      }
+    }
     clearToggleDiffs()
     return inputRevision.value
   }
@@ -643,42 +658,17 @@ export function useWorkbench() {
     }
   }
 
-  function discardTryOnPreservingOriginalMetadata(options?: {
-    restoreMetadataToMap?: boolean
-    restoreUnmodifiedEnv?: boolean
-  }) {
-    const active = tryOnState.value
-    if (!active) return
-    ++tryOnSeq
-    tryOnState.value = null
-    loadoutActionError.value = null
-    if (options?.restoreMetadataToMap) {
-      restoreSlotMetadataFromSnapshot(
-        active.slot,
-        active.agentId,
-        active.restorePoint.originalDraft,
-        active.restorePoint.originalTrackedDiscIds,
-      )
-    }
-    if (options?.restoreUnmodifiedEnv && calcInput.value) {
-      if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
-        calcInput.value.buffs = cloneJson(active.restorePoint.originalBuffs)
-      }
-      if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
-        calcInput.value.enemy = cloneJson(active.restorePoint.originalEnemy)
-      }
-    }
-  }
-
   /**
-   * Synchronously restore the active try-on slot back to its pre-try-on committed build.
-   * Returns `true` when inputs match the pre-try-on snapshot exactly and the original trace
-   * was reused; returns `false` when inputs diverged or had no valid trace (caller must
-   * re-evaluate; `hasCurrentResult` is immediately set false so stale trace is never trusted).
+   * Single authoritative synchronous exit helper for try-on mode:
+   * Always restores the try-on slot's committed build, samplePanelSlots, draft, and
+   * trackedEquippedDiscIds back into live state before clearing tryOnState, so no
+   * structural change (or failed async preset rebuild) can ever leave uncommitted
+   * try-on discs in `calcInput`. Preserves independent user buff/enemy edits when
+   * `userEditedDuringTryOn` is true.
    */
-  function restoreTryOnToCommittedSync(): boolean {
+  function restoreTryOnCommittedBuildToLive(): TryOnLoadoutState | null {
     const active = tryOnState.value
-    if (!active) return true
+    if (!active) return null
     const { restorePoint } = active
     ++tryOnSeq
     tryOnState.value = null
@@ -696,13 +686,29 @@ export function useWorkbench() {
         restorePoint.originalDraft,
         restorePoint.originalTrackedDiscIds,
       )
-      if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
-        calcInput.value.buffs = cloneJson(restorePoint.originalBuffs)
-      }
-      if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
-        calcInput.value.enemy = cloneJson(restorePoint.originalEnemy)
+      if (!active.userEditedDuringTryOn) {
+        if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
+          calcInput.value.buffs = cloneJson(restorePoint.originalBuffs)
+        }
+        if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
+          calcInput.value.enemy = cloneJson(restorePoint.originalEnemy)
+        }
       }
     }
+
+    return active
+  }
+
+  /**
+   * Synchronously restore the active try-on slot back to its pre-try-on committed build.
+   * Returns `true` when inputs match the pre-try-on snapshot exactly and the original trace
+   * was reused; returns `false` when inputs diverged or had no valid trace (caller must
+   * re-evaluate; `hasCurrentResult` is immediately set false so stale trace is never trusted).
+   */
+  function restoreTryOnToCommittedSync(): boolean {
+    const active = restoreTryOnCommittedBuildToLive()
+    if (!active) return true
+    const { restorePoint } = active
 
     if (evaluateDebounceTimer) {
       clearTimeout(evaluateDebounceTimer)
@@ -711,6 +717,7 @@ export function useWorkbench() {
     ++evalSeq
 
     const matchesOriginalInput =
+      !active.userEditedDuringTryOn &&
       Boolean(calcInput.value) &&
       restorePoint.originalHasCurrentResult &&
       restorePoint.originalTrace !== null &&
@@ -1389,6 +1396,9 @@ export function useWorkbench() {
     preserveBuffOverrides?: boolean
   }) {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (tryOnState.value !== null) {
+      restoreTryOnToCommittedSync()
+    }
     if (evaluateDebounceTimer) clearTimeout(evaluateDebounceTimer)
     const seq = ++presetSeq
     const rev = bumpRevision()
@@ -1642,10 +1652,10 @@ export function useWorkbench() {
     samplePanelSlots.second = Boolean(wb.sample_panel_slots?.second)
     samplePanelSlots.third = Boolean(wb.sample_panel_slots?.third)
 
+    restoreTryOnCommittedBuildToLive()
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
     explicitlyReplacedRecords.clear()
-    discardTryOnPreservingOriginalMetadata({ restoreMetadataToMap: false })
     lastLoadoutUndo.value = null
     ++discReplaceSeq
     ++tryOnSeq
@@ -1714,7 +1724,7 @@ export function useWorkbench() {
     ++loadoutApplySeq
     ++importSeq
     ++inventoryDataEpoch
-    discardTryOnPreservingOriginalMetadata({ restoreMetadataToMap: false })
+    restoreTryOnCommittedBuildToLive()
     lastLoadoutUndo.value = null
     const initRev = bumpRevision()
     trace.value = null
@@ -1926,16 +1936,12 @@ export function useWorkbench() {
     if (!calcInput.value) return
     const startBundleEpoch = bundleEpoch
     const startSnapshotEpoch = snapshotEpoch
-    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
-    if (wasTryOnOnThisSlot) {
-      discardTryOnPreservingOriginalMetadata({
-        restoreMetadataToMap: true,
-        restoreUnmodifiedEnv: true,
-      })
+    if (tryOnState.value !== null) {
+      restoreTryOnToCommittedSync()
     }
     bumpRevision()
     const existing = getSlotBuild(slot)
-    if (existing && !wasTryOnOnThisSlot) saveDraftForSlot(slot, existing)
+    if (existing) saveDraftForSlot(slot, existing)
     const changedAgent = existing?.agent !== build.agent
     if (build.build.mode === 'disc') {
       trackedEquippedDiscIds.delete(draftKey(slot, build.agent))
@@ -1987,14 +1993,8 @@ export function useWorkbench() {
 
   async function applyTeamPreset(teamPresetId: string) {
     if (!calcInput.value || teamPresetId === 'none') return
-    if (
-      tryOnState.value &&
-      (tryOnState.value.slot === 'second' || tryOnState.value.slot === 'third')
-    ) {
-      discardTryOnPreservingOriginalMetadata({
-        restoreMetadataToMap: true,
-        restoreUnmodifiedEnv: true,
-      })
+    if (tryOnState.value !== null) {
+      restoreTryOnToCommittedSync()
     }
     comboMode.value = 'preset'
     selectedTeamPresetId.value = teamPresetId
@@ -2009,15 +2009,11 @@ export function useWorkbench() {
 
   async function removeTeammate(slot: 'second' | 'third') {
     if (!calcInput.value) return
-    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
-    if (wasTryOnOnThisSlot) {
-      discardTryOnPreservingOriginalMetadata({
-        restoreMetadataToMap: true,
-        restoreUnmodifiedEnv: true,
-      })
+    if (tryOnState.value !== null) {
+      restoreTryOnToCommittedSync()
     }
     const existing = getSlotBuild(slot)
-    if (existing && !wasTryOnOnThisSlot) {
+    if (existing) {
       saveDraftForSlot(slot, existing)
     }
     calcInput.value.team[slot] = null
@@ -2030,18 +2026,21 @@ export function useWorkbench() {
   }
 
   function updateSlotBuildMode(slot: AgentSlot, mode: 'panel' | 'disc') {
+    if (!calcInput.value) return
+    if (tryOnState.value !== null) {
+      const reused = restoreTryOnToCommittedSync()
+      const restoredBuild = getSlotBuild(slot)
+      if (!restoredBuild || restoredBuild.build.mode === mode) {
+        if (!reused && bundleStatus.value === 'ready') {
+          void runEvaluateNow()
+        }
+        return
+      }
+    }
     const build = getSlotBuild(slot)
     if (!build || build.build.mode === mode) return
 
-    const wasTryOnOnThisSlot = tryOnState.value?.slot === slot
-    if (wasTryOnOnThisSlot) {
-      discardTryOnPreservingOriginalMetadata({
-        restoreMetadataToMap: true,
-        restoreUnmodifiedEnv: true,
-      })
-    } else {
-      saveDraftForSlot(slot, build)
-    }
+    saveDraftForSlot(slot, build)
     const draft = slotBuildDrafts.get(draftKey(slot, build.agent))
 
     if (mode === 'panel') {
@@ -2510,6 +2509,7 @@ export function useWorkbench() {
 
   async function runOptimize() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    ++tryOnSeq
     if (tryOnState.value !== null) {
       await cancelTryOnLoadout()
     }
@@ -2559,6 +2559,7 @@ export function useWorkbench() {
 
     optimizing.value = true
     optimizeError.value = null
+    loadoutActionError.value = null
     try {
       const report = await engineClient.optimize({
         input: cloneJson(calcInput.value),
@@ -2650,6 +2651,12 @@ export function useWorkbench() {
       loadoutActionError.value = reason
       return { ok: false, reason }
     }
+    if (optimizing.value) {
+      const reason = '背包配装正在求解中，请等待求解完成或中止后再试穿。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
     const binding = optimizeBinding.value
     const matchedRow = matchesCurrentOptimizeReport(discs, discIds)
     if (!binding || !matchedRow) {
@@ -2668,6 +2675,17 @@ export function useWorkbench() {
     }
     if (liveBuild.agent !== binding.agentId) {
       const reason = `求解目标为「${binding.agentName}」，但当前槽位已更换为其他代理人，请重新求解后再试穿。`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+
+    const existingTryOn = tryOnState.value
+    if (
+      existingTryOn &&
+      (existingTryOn.slot !== targetSlot || existingTryOn.agentId !== binding.agentId)
+    ) {
+      const reason = `当前正在试穿其他目标（${SLOT_LABELS[existingTryOn.slot]} ${existingTryOn.agentName}），请先确认应用或撤销当前试穿。`
       optimizeError.value = reason
       loadoutActionError.value = reason
       return { ok: false, reason }
@@ -2692,7 +2710,6 @@ export function useWorkbench() {
       return { ok: false, reason: validation.reason }
     }
 
-    const existingTryOn = tryOnState.value
     const reusingRestorePoint = Boolean(
       existingTryOn &&
         existingTryOn.slot === targetSlot &&
@@ -2730,17 +2747,25 @@ export function useWorkbench() {
     const startInventoryRev = inventoryRevision
     const startBundleInfo = bundleInfo.value
 
+    const editedBeforeSwitch = Boolean(
+      reusingRestorePoint &&
+        existingTryOn &&
+        (existingTryOn.userEditedDuringTryOn ||
+          startRev !== existingTryOn.commitRevision ||
+          canonicalLoadoutJson(startCalcInput.buffs) !== existingTryOn.evaluatedBuffsFingerprint ||
+          canonicalLoadoutJson(startCalcInput.enemy) !== existingTryOn.evaluatedEnemyFingerprint ||
+          enemyUiMode.value !== existingTryOn.restorePoint.originalEnemyUiMode ||
+          (enemyUiMode.value === 'boss' &&
+            selectedBossKey.value !== existingTryOn.restorePoint.originalSelectedBossKey)),
+    )
+
     const sanitizedDiscs = validation.resolvedDiscs.map((item) =>
       cloneSanitizedDiscPiece(item.piece),
     ) as LoadoutResult['discs']
     const candidateInput = cloneJson(startCalcInput)
-    if (reusingRestorePoint && existingTryOn) {
-      if (canonicalLoadoutJson(startCalcInput.buffs) === existingTryOn.evaluatedBuffsFingerprint) {
-        candidateInput.buffs = cloneJson(restorePoint.originalBuffs)
-      }
-      if (canonicalLoadoutJson(startCalcInput.enemy) === existingTryOn.evaluatedEnemyFingerprint) {
-        candidateInput.enemy = cloneJson(restorePoint.originalEnemy)
-      }
+    if (reusingRestorePoint && existingTryOn && !editedBeforeSwitch) {
+      candidateInput.buffs = cloneJson(restorePoint.originalBuffs)
+      candidateInput.enemy = cloneJson(restorePoint.originalEnemy)
     }
     const candidateSlotBuild =
       targetSlot === 'first'
@@ -2758,6 +2783,7 @@ export function useWorkbench() {
       },
     }
 
+    tryOnInFlightCount += 1
     tryOnPending.value = true
     optimizeError.value = null
     const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
@@ -2767,9 +2793,6 @@ export function useWorkbench() {
         lane: 'loadout-tryon',
       })
     } catch (err) {
-      if (myTryOnSeq === tryOnSeq) {
-        tryOnPending.value = false
-      }
       if (err instanceof StaleRequestError || myTryOnSeq !== tryOnSeq) {
         return { ok: false, reason: '已有更新的试穿请求，已忽略较早请求。' }
       }
@@ -2778,14 +2801,14 @@ export function useWorkbench() {
       optimizeError.value = reason
       loadoutActionError.value = reason
       return { ok: false, reason }
-    }
-
-    if (myTryOnSeq === tryOnSeq) {
-      tryOnPending.value = false
+    } finally {
+      tryOnInFlightCount = Math.max(0, tryOnInFlightCount - 1)
+      tryOnPending.value = tryOnInFlightCount > 0
     }
 
     if (
       myTryOnSeq !== tryOnSeq ||
+      optimizing.value ||
       startRev !== inputRevision.value ||
       calcInput.value !== startCalcInput ||
       startBundleEpoch !== bundleEpoch ||
@@ -2809,7 +2832,7 @@ export function useWorkbench() {
 
     const nextDiscIds = [...discIds] as LoadoutResult['disc_ids']
     const nextActivatedSets = cloneJson(options?.activatedSets ?? matchedRow.activated_sets ?? {})
-    const commitRev = bumpRevision()
+    const commitRev = bumpRevision({ internalTryOnTransition: true })
 
     // Set tryOnState BEFORE mutating reactive inputs so autosave stays strictly suppressed.
     tryOnState.value = {
@@ -2821,6 +2844,7 @@ export function useWorkbench() {
       discs: cloneJson(sanitizedDiscs),
       activatedSets: nextActivatedSets,
       commitRevision: commitRev,
+      userEditedDuringTryOn: editedBeforeSwitch,
       evaluatedBuffsFingerprint: canonicalLoadoutJson(evalResult.buffs),
       evaluatedEnemyFingerprint: canonicalLoadoutJson(evalResult.enemy),
       restorePoint,
@@ -2884,6 +2908,12 @@ export function useWorkbench() {
       loadoutActionError.value = reason
       return { ok: false, reason }
     }
+    if (optimizing.value) {
+      const reason = '背包配装正在求解中，请等待求解完成或中止后再应用。'
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
     const binding = optimizeBinding.value
     const matchedRow = matchesCurrentOptimizeReport(discs, discIds)
     if (!binding || !matchedRow) {
@@ -2908,6 +2938,15 @@ export function useWorkbench() {
     }
 
     const startTryOn = tryOnState.value
+    if (
+      startTryOn !== null &&
+      (startTryOn.slot !== targetSlot || startTryOn.agentId !== binding.agentId)
+    ) {
+      const reason = `当前正在试穿其他目标（${SLOT_LABELS[startTryOn.slot]} ${startTryOn.agentName}），请先确认应用或撤销当前试穿后再应用新方案。`
+      optimizeError.value = reason
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
     const applyingFromTryOn = Boolean(
       startTryOn && startTryOn.slot === targetSlot && startTryOn.agentId === binding.agentId,
     )
@@ -2969,20 +3008,24 @@ export function useWorkbench() {
     const candidateDiscIds = [...discIds] as LoadoutResult['disc_ids']
 
     const candidateInput = cloneJson(startCalcInput)
-    const buffsUnmodifiedSinceTryOn = Boolean(
+    const userEditedTryOn = Boolean(
       applyingFromTryOn &&
         startTryOn &&
-        canonicalLoadoutJson(startCalcInput.buffs) === startTryOn.evaluatedBuffsFingerprint,
+        (startTryOn.userEditedDuringTryOn ||
+          startRev !== startTryOn.commitRevision ||
+          canonicalLoadoutJson(startCalcInput.buffs) !== startTryOn.evaluatedBuffsFingerprint ||
+          canonicalLoadoutJson(startCalcInput.enemy) !== startTryOn.evaluatedEnemyFingerprint),
     )
-    const enemyUnmodifiedSinceTryOn = Boolean(
-      applyingFromTryOn &&
-        startTryOn &&
-        canonicalLoadoutJson(startCalcInput.enemy) === startTryOn.evaluatedEnemyFingerprint,
-    )
-    if (buffsUnmodifiedSinceTryOn && startTryOn) {
+    const preApplyEnemy =
+      applyingFromTryOn && startTryOn && !userEditedTryOn
+        ? cloneJson(startTryOn.restorePoint.originalEnemy)
+        : cloneJson(startCalcInput.enemy)
+    const preApplyBuffs =
+      applyingFromTryOn && startTryOn && !userEditedTryOn
+        ? cloneJson(startTryOn.restorePoint.originalBuffs)
+        : cloneJson(startCalcInput.buffs)
+    if (applyingFromTryOn && startTryOn && !userEditedTryOn) {
       candidateInput.buffs = cloneJson(startTryOn.restorePoint.originalBuffs)
-    }
-    if (enemyUnmodifiedSinceTryOn && startTryOn) {
       candidateInput.enemy = cloneJson(startTryOn.restorePoint.originalEnemy)
     }
     const candidateSlotBuild =
@@ -3001,6 +3044,7 @@ export function useWorkbench() {
       },
     }
 
+    applyLoadoutInFlightCount += 1
     applyingLoadout.value = true
     optimizeError.value = null
     const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
@@ -3010,9 +3054,6 @@ export function useWorkbench() {
         lane: 'loadout-apply',
       })
     } catch (err) {
-      if (myApplySeq === loadoutApplySeq) {
-        applyingLoadout.value = false
-      }
       if (err instanceof StaleRequestError || myApplySeq !== loadoutApplySeq) {
         return { ok: false, reason: '已有更新的应用请求，已忽略较早请求。' }
       }
@@ -3021,14 +3062,14 @@ export function useWorkbench() {
       optimizeError.value = reason
       loadoutActionError.value = reason
       return { ok: false, reason }
-    }
-
-    if (myApplySeq === loadoutApplySeq) {
-      applyingLoadout.value = false
+    } finally {
+      applyLoadoutInFlightCount = Math.max(0, applyLoadoutInFlightCount - 1)
+      applyingLoadout.value = applyLoadoutInFlightCount > 0
     }
 
     if (
       myApplySeq !== loadoutApplySeq ||
+      optimizing.value ||
       startRev !== inputRevision.value ||
       calcInput.value !== startCalcInput ||
       startBundleEpoch !== bundleEpoch ||
@@ -3075,9 +3116,14 @@ export function useWorkbench() {
     }> = []
     const unequippedIdSet = new Set<string>()
 
-    if (committedSlotBuild.build.mode === 'disc') {
+    const oldDiscsToUnequipSource: readonly (DiscPiece | null)[] | null =
+      committedSlotBuild.build.mode === 'disc'
+        ? committedSlotBuild.build.input.discs
+        : (committedDraft?.disc?.discs ?? null)
+
+    if (oldDiscsToUnequipSource) {
       for (let discIndex = 0; discIndex < 6; discIndex += 1) {
-        const currentPiece = committedSlotBuild.build.input.discs[discIndex] ?? null
+        const currentPiece = oldDiscsToUnequipSource[discIndex] ?? null
         const trackedId = committedTrackedIds?.[discIndex] ?? null
         if (!currentPiece || !trackedId) continue
         const otherOccupants = collectOtherTeamSlotOccupants({
@@ -3275,12 +3321,8 @@ export function useWorkbench() {
       previousSamplePanelSlot: committedSamplePanelSlot,
       previousDraft: committedDraft,
       previousTrackedDiscIds: committedTrackedIds,
-      previousEnemy: enemyUnmodifiedSinceTryOn && startTryOn
-        ? cloneJson(startTryOn.restorePoint.originalEnemy)
-        : cloneJson(startCalcInput.enemy),
-      previousBuffs: buffsUnmodifiedSinceTryOn && startTryOn
-        ? cloneJson(startTryOn.restorePoint.originalBuffs)
-        : cloneJson(startCalcInput.buffs),
+      previousEnemy: preApplyEnemy,
+      previousBuffs: preApplyBuffs,
       changedDiscOwnerships,
       clearedOtherTrackedEntries,
       previousExplicitlyReplacedRecords,
@@ -3372,6 +3414,7 @@ export function useWorkbench() {
     candidateInput.enemy = cloneJson(undo.previousEnemy)
     candidateInput.buffs = cloneJson(undo.previousBuffs)
 
+    undoLoadoutInFlightCount += 1
     undoingLoadout.value = true
     const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
     let evalResult: Pick<CalculationInput, 'enemy' | 'buffs'> & { trace: TracePath }
@@ -3380,9 +3423,6 @@ export function useWorkbench() {
         lane: 'loadout-undo',
       })
     } catch (err) {
-      if (myApplySeq === loadoutApplySeq) {
-        undoingLoadout.value = false
-      }
       if (err instanceof StaleRequestError || myApplySeq !== loadoutApplySeq) {
         return { ok: false, reason: '已有更新的操作，已忽略较早的撤销请求。' }
       }
@@ -3390,10 +3430,9 @@ export function useWorkbench() {
       const reason = `撤销上次应用后重算失败，已保持当前构筑：${msg}`
       loadoutActionError.value = reason
       return { ok: false, reason }
-    }
-
-    if (myApplySeq === loadoutApplySeq) {
-      undoingLoadout.value = false
+    } finally {
+      undoLoadoutInFlightCount = Math.max(0, undoLoadoutInFlightCount - 1)
+      undoingLoadout.value = undoLoadoutInFlightCount > 0
     }
 
     if (

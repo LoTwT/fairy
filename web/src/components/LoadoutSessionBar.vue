@@ -80,7 +80,7 @@ async function handleUndoApply() {
           type="button"
           class="wb-btn wb-btn-primary h-8 px-3 text-xs"
           data-testid="tryon-confirm-apply-btn"
-          :disabled="store.applyingLoadout.value || store.tryOnPending.value"
+          :disabled="store.applyingLoadout.value || store.tryOnPending.value || store.optimizing.value"
           @click="handleConfirmApply"
         >
           <Loader2
@@ -96,7 +96,7 @@ async function handleUndoApply() {
           type="button"
           class="wb-btn h-8 px-3 text-xs"
           data-testid="tryon-cancel-btn"
-          :disabled="store.applyingLoadout.value || store.tryOnPending.value"
+          :disabled="store.applyingLoadout.value || store.tryOnPending.value || store.optimizing.value"
           @click="handleCancelTryOn"
         >
           <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
@@ -152,9 +152,9 @@ async function handleUndoApply() {
       </div>
     </section>
 
-    <!-- Action error banner (e.g. cross-account block or storage write failure) -->
+    <!-- Action error banner (visible on ALL tabs, including optimizer, so undo/apply/try-on errors are never hidden) -->
     <div
-      v-if="actionError && store.activeTab.value !== 'optimizer'"
+      v-if="actionError"
       role="alert"
       data-testid="loadout-action-error"
       class="flex items-start justify-between gap-2 rounded-[10px] border border-[var(--negative)] bg-[var(--negative-soft)] px-4 py-3 text-xs text-[var(--negative)]"

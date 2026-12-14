@@ -107,6 +107,7 @@ const bindingMismatch = computed(() => {
   const activeTryOn = props.store.tryOnState.value
   const isUnmodifiedTryOnRevision = Boolean(
     activeTryOn &&
+      !activeTryOn.userEditedDuringTryOn &&
       activeTryOn.commitRevision === props.store.inputRevision.value &&
       activeTryOn.restorePoint.capturedInputRevision === b.inputRevision,
   )
@@ -582,7 +583,7 @@ function handleTwoPieceSetChange(event: Event) {
     </section>
 
     <div
-      v-if="store.optimizeError.value"
+      v-if="store.optimizeError.value && store.optimizeError.value !== store.loadoutActionError.value"
       class="flex items-start gap-2 rounded-[10px] border border-[var(--negative)] bg-[var(--negative-soft)] p-3 text-xs text-[var(--negative)]"
     >
       <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
@@ -737,7 +738,7 @@ function handleTwoPieceSetChange(event: Event) {
                         type="button"
                         class="wb-btn wb-btn-primary h-7 px-2.5 text-[11px]"
                         :data-testid="`optimizer-confirm-apply-btn-${row.rank}`"
-                        :disabled="hardBindingBlocked || store.applyingLoadout.value || store.tryOnPending.value"
+                        :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
                         @click="handleApplyRow(row)"
                       >
                         <Check class="h-3.5 w-3.5" aria-hidden="true" />
@@ -759,7 +760,7 @@ function handleTwoPieceSetChange(event: Event) {
                         type="button"
                         class="wb-btn h-7 px-2.5 text-[11px]"
                         :data-testid="`optimizer-tryon-btn-${row.rank}`"
-                        :disabled="hardBindingBlocked || store.applyingLoadout.value || store.tryOnPending.value"
+                        :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
                         @click="handleTryOnRow(row)"
                       >
                         <Eye class="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
@@ -769,7 +770,7 @@ function handleTwoPieceSetChange(event: Event) {
                         type="button"
                         class="wb-btn h-7 px-2.5 text-[11px]"
                         :data-testid="`optimizer-apply-btn-${row.rank}`"
-                        :disabled="hardBindingBlocked || store.applyingLoadout.value || store.tryOnPending.value"
+                        :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
                         @click="handleApplyRow(row)"
                       >
                         <Check class="h-3.5 w-3.5 text-[var(--positive)]" aria-hidden="true" />

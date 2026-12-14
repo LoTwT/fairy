@@ -746,6 +746,250 @@ describe('optimizer try-on, A/B baseline linkage, and cancel restore', () => {
     expect(store.tryOnState.value).toBeNull()
     expect(store.calcInput.value?.team.first.agent).toBe(1241)
   })
+
+  it('enforces R1/R2/R3: mutex between optimize & try-on, safe mode switch back to panel without leaking candidate sets, and unified try-on exit across structural mutations & failed preset rebuilds', async () => {
+    const bundle = makeTestBundle()
+    const { store } = setupWorkbenchForLoadoutTests(bundle)
+    await store.selectAgentForSlot('second', 1011)
+    await store.runEvaluateNow()
+
+    const set1 = makeSixInventoryDiscs('r123-a', [32700, 32700, 32700, 32700, 31000, 31000])
+    const set2 = makeSixInventoryDiscs('r123-b', [31100, 31100, 31100, 31100, 31000, 31000])
+    store.inventoryDiscs.value = [...set1, ...set2]
+    const row1 = makeCandidateRow(1, set1, 45000)
+    const row2 = makeCandidateRow(1, set2, 46000)
+
+    const optReportFor = (row: LoadoutResult): OptimizeReport => ({
+      baseline: null,
+      results: [row],
+      stats: {
+        input_discs: 12,
+        discs_after_filters: [2, 2, 2, 2, 2, 2],
+        discs_after_pruning: [2, 2, 2, 2, 2, 2],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+
+    // R2: panel build with NO panel draft -> try on -> click panel mode -> restores original panel, zero candidate sets in calcInput/AUTOSAVE
+    const optSpy = vi.spyOn(engineClient, 'optimize').mockResolvedValue(optReportFor(row1))
+    await store.runOptimize()
+    await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1, activatedSets: row1.activated_sets })
+    expect(store.calcInput.value?.team.first.build.mode).toBe('disc')
+    store.updateSlotBuildMode('first', 'panel')
+    await vi.runAllTimersAsync()
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+    if (store.calcInput.value?.team.first.build.mode === 'panel') {
+      expect(store.calcInput.value.team.first.build.input.equipped_set_counts).toEqual({})
+    }
+    const autosaveAfterR2 = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+    expect(autosaveAfterR2).not.toContain('32700')
+
+    // R1: while slot-2 optimize is in flight, try-on & apply on stale slot-1 report are rejected; cross-slot try-on cannot leak into AUTOSAVE
+    let finishSlot2Opt!: (report: OptimizeReport) => void
+    optSpy.mockReturnValueOnce(new Promise<OptimizeReport>((resolve) => { finishSlot2Opt = resolve }))
+    store.optSlot.value = 'second'
+    const slot2Search = store.runOptimize()
+    expect(store.optimizing.value).toBe(true)
+    const blockedTryOn = await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1 })
+    expect(blockedTryOn.ok).toBe(false)
+    const blockedApply = await store.applyOptimizedLoadout(row1.discs, row1.disc_ids, { rank: 1 })
+    expect(blockedApply.ok).toBe(false)
+    finishSlot2Opt(optReportFor(row2))
+    await slot2Search
+    expect(store.optimizeBinding.value?.slot).toBe('second')
+
+    // R3a: slot-1 try-on -> removing slot-2 teammate exits try-on and restores slot 1
+    store.optSlot.value = 'first'
+    optSpy.mockResolvedValueOnce(optReportFor(row1))
+    await store.runOptimize()
+    await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1, activatedSets: row1.activated_sets })
+    expect(store.tryOnState.value?.slot).toBe('first')
+    await store.removeTeammate('second')
+    await vi.runAllTimersAsync()
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+
+    // R3b: slot-1 try-on -> preset rebuild (selectRotationPreset) exits try-on before buildPresetInput
+    await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1, activatedSets: row1.activated_sets })
+    expect(store.tryOnState.value?.slot).toBe('first')
+    await store.selectRotationPreset('auto')
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+
+    // R3c: slot-2 try-on -> applyTeamPreset fails in buildPresetInput -> editing slot-1 level MUST NOT autosave slot-2 try-on discs
+    await store.selectAgentForSlot('second', 1011)
+    await vi.runAllTimersAsync()
+    store.optSlot.value = 'second'
+    optSpy.mockResolvedValueOnce(optReportFor(row2))
+    await store.runOptimize()
+    await store.tryOnLoadout(row2.discs, row2.disc_ids, { rank: 1, activatedSets: row2.activated_sets })
+    expect(store.calcInput.value?.team.second?.build.mode).toBe('disc')
+    vi.spyOn(engineClient, 'buildPresetInput').mockRejectedValueOnce(new Error('preset failed'))
+    await store.applyTeamPreset('team-preset-1')
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.calcInput.value?.team.second?.build.mode).toBe('panel')
+    store.updateAgentLevel('first', 55)
+    await vi.runAllTimersAsync()
+    const autosaveAfterFailedPreset = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!)
+    expect(autosaveAfterFailedPreset.input.team.second.build.mode).toBe('panel')
+  })
+
+  it('enforces R6 & R7: unequips recoverable disc draft when applying from panel mode (with undo), and always releases pending flags when async requests go stale', async () => {
+    const bundle = makeTestBundle()
+    const { store, evalSpy } = setupWorkbenchForLoadoutTests(bundle)
+    await store.runEvaluateNow()
+
+    const discsA = makeSixInventoryDiscs('r6-a', [32700, 32700, 32700, 32700, 31000, 31000])
+    const discsB = makeSixInventoryDiscs('r6-b', [31100, 31100, 31100, 31100, 31000, 31000])
+    store.inventoryDiscs.value = [...discsA, ...discsB]
+    const rowA = makeCandidateRow(1, discsA, 50000)
+    const rowB = makeCandidateRow(1, discsB, 55000)
+    const optSpy = vi.spyOn(engineClient, 'optimize')
+
+    // R6: Apply A -> switch to panel mode (retaining recoverable disc draft A) -> apply disjoint B -> only 6 owned (not 12!) -> undo restores panel + draft A ownership
+    optSpy.mockResolvedValueOnce({
+      baseline: null,
+      results: [rowA],
+      stats: {
+        input_discs: 12,
+        discs_after_filters: [2, 2, 2, 2, 2, 2],
+        discs_after_pruning: [2, 2, 2, 2, 2, 2],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+    expect((await store.applyOptimizedLoadout(rowA.discs, rowA.disc_ids, { rank: 1 })).ok).toBe(true)
+    expect(store.inventoryDiscs.value.filter((d) => d.equipped_by === 1091)).toHaveLength(6)
+
+    store.updateSlotBuildMode('first', 'panel')
+    await vi.runAllTimersAsync()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+
+    optSpy.mockResolvedValueOnce({
+      baseline: null,
+      results: [rowB],
+      stats: {
+        input_discs: 12,
+        discs_after_filters: [2, 2, 2, 2, 2, 2],
+        discs_after_pruning: [2, 2, 2, 2, 2, 2],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+    expect((await store.applyOptimizedLoadout(rowB.discs, rowB.disc_ids, { rank: 1 })).ok).toBe(true)
+    const ownedAfterB = store.inventoryDiscs.value.filter((d) => d.equipped_by === 1091)
+    expect(ownedAfterB).toHaveLength(6)
+    expect(ownedAfterB.map((d) => d.id).sort()).toEqual(discsB.map((d) => d.id).sort())
+    expect(discsA.every((a) => store.inventoryDiscs.value.find((d) => d.id === a.id)?.equipped_by === null)).toBe(true)
+
+    // Undo restores panel mode AND restores recoverable draft A's ownership while releasing B
+    expect((await store.undoLastLoadoutApply()).ok).toBe(true)
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+    const ownedAfterUndo = store.inventoryDiscs.value.filter((d) => d.equipped_by === 1091)
+    expect(ownedAfterUndo).toHaveLength(6)
+    expect(ownedAfterUndo.map((d) => d.id).sort()).toEqual(discsA.map((d) => d.id).sort())
+
+    // R7: Pending flags for try-on, apply, and undo NEVER stay stuck when invalidated in-flight by clearImportedUserData
+    type EvalRes = { enemy: CalculationInput['enemy']; buffs: CalculationInput['buffs']; trace: TracePath }
+    const deferEval = () => {
+      let resolve!: (val: EvalRes) => void
+      evalSpy.mockImplementationOnce(() => new Promise<EvalRes>((r) => { resolve = r }))
+      return () =>
+        resolve({
+          enemy: store.calcInput.value!.enemy,
+          buffs: store.calcInput.value!.buffs,
+          trace: buildDynamicTrace(store.calcInput.value!, 'boss-70'),
+        })
+    }
+
+    // 7a. In-flight tryOnLoadout invalidated by clearImportedUserData
+    optSpy.mockResolvedValueOnce({
+      baseline: null,
+      results: [rowB],
+      stats: {
+        input_discs: 12,
+        discs_after_filters: [2, 2, 2, 2, 2, 2],
+        discs_after_pruning: [2, 2, 2, 2, 2, 2],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+    const finishTryOn = deferEval()
+    const pendingTryOn = store.tryOnLoadout(rowB.discs, rowB.disc_ids, { rank: 1 })
+    expect(store.tryOnPending.value).toBe(true)
+    store.clearImportedUserData()
+    finishTryOn()
+    expect((await pendingTryOn).ok).toBe(false)
+    expect(store.tryOnPending.value).toBe(false)
+
+    // 7b. In-flight applyOptimizedLoadout invalidated by clearImportedUserData
+    store.inventoryDiscs.value = [...discsB]
+    optSpy.mockResolvedValueOnce({
+      baseline: null,
+      results: [rowB],
+      stats: {
+        input_discs: 6,
+        discs_after_filters: [1, 1, 1, 1, 1, 1],
+        discs_after_pruning: [1, 1, 1, 1, 1, 1],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+    const finishApply = deferEval()
+    const pendingApply = store.applyOptimizedLoadout(rowB.discs, rowB.disc_ids, { rank: 1 })
+    expect(store.applyingLoadout.value).toBe(true)
+    store.clearImportedUserData()
+    finishApply()
+    expect((await pendingApply).ok).toBe(false)
+    expect(store.applyingLoadout.value).toBe(false)
+
+    // 7c. In-flight undoLastLoadoutApply invalidated by clearImportedUserData
+    store.inventoryDiscs.value = [...discsB]
+    optSpy.mockResolvedValueOnce({
+      baseline: null,
+      results: [rowB],
+      stats: {
+        input_discs: 6,
+        discs_after_filters: [1, 1, 1, 1, 1, 1],
+        discs_after_pruning: [1, 1, 1, 1, 1, 1],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+    expect((await store.applyOptimizedLoadout(rowB.discs, rowB.disc_ids, { rank: 1 })).ok).toBe(true)
+    const finishUndo = deferEval()
+    const pendingUndo = store.undoLastLoadoutApply()
+    expect(store.undoingLoadout.value).toBe(true)
+    store.clearImportedUserData()
+    finishUndo()
+    expect((await pendingUndo).ok).toBe(false)
+    expect(store.undoingLoadout.value).toBe(false)
+  })
 })
 
 describe('A1-strict applyOptimizedLoadout, strict ownership, and single-step undo', () => {
@@ -1064,6 +1308,64 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
       expect(undoRes.ok).toBe(true)
       expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
       expect(store.trace.value!.totals.damage).toBeCloseTo(initialDamage, 3)
+
+      // Real WASM regression for R4 & R5:
+      // 1. Direct apply from 4pc Woodpecker (31000) with disc-set buff override `false` -> apply 4pc Puffer (31100) -> undo restores `false` (not undefined).
+      const set31000 = catalog.drive_discs.find((d) => d.id === 31000)?.id ?? setA
+      const set31100 = catalog.drive_discs.find((d) => d.id === 31100)?.id ?? setB
+      const woodpecker6 = makeSixInventoryDiscs('wasm-wp', [set31000, set31000, set31000, set31000, setB, setB], {
+        subCritDmg: 0.096,
+      })
+      const puffer6 = makeSixInventoryDiscs('wasm-pf', [set31100, set31100, set31100, set31100, setB, setB], {
+        subCritDmg: 0.192,
+      })
+      store.inventoryDiscs.value = [...woodpecker6, ...puffer6]
+      store.optFourPieceSetId.value = set31000
+      await store.runOptimize()
+      const wpTop = store.optimizeReport.value!.results[0]
+      expect((await store.applyOptimizedLoadout(wpTop.discs, wpTop.disc_ids, { rank: 1 })).ok).toBe(true)
+
+      const discBuffGroup = store.trace.value!.buff_groups.find((g) => g.id.includes(String(set31000)))
+      expect(discBuffGroup).toBeDefined()
+      store.setBuffGroupEnabled(discBuffGroup!.id, false)
+      await vi.runAllTimersAsync()
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
+
+      store.optFourPieceSetId.value = set31100
+      await store.runOptimize()
+      const pfTop = store.optimizeReport.value!.results[0]
+      expect((await store.applyOptimizedLoadout(pfTop.discs, pfTop.disc_ids, { rank: 1 })).ok).toBe(true)
+      expect((await store.undoLastLoadoutApply()).ok).toBe(true)
+      // R4: Original 4pc disc buff override `false` MUST survive direct-apply -> undo!
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
+
+      // 2. R5: Try on #1 -> edit independent agent buff -> switch try-on to #2 -> cancel try-on MUST preserve user's independent buff edit and recompute fresh!
+      store.optFourPieceSetId.value = null
+      store.optTopK.value = 5
+      await store.runOptimize()
+      const results = store.optimizeReport.value!.results
+      expect(results.length).toBeGreaterThanOrEqual(2)
+      const [cand1, cand2] = results
+
+      expect((await store.tryOnLoadout(cand1.discs, cand1.disc_ids, { rank: cand1.rank, activatedSets: cand1.activated_sets })).ok).toBe(true)
+      const agentBuffGroup = store.trace.value!.buff_groups.find(
+        (g) => g.id.startsWith('first/') && !g.id.includes('disc'),
+      )
+      expect(agentBuffGroup).toBeDefined()
+      const targetToggleVal = !(store.calcInput.value?.buffs.groups[agentBuffGroup!.id] ?? agentBuffGroup!.default_enabled)
+      store.setBuffGroupEnabled(agentBuffGroup!.id, targetToggleVal)
+      await vi.runAllTimersAsync()
+      expect(store.tryOnState.value?.userEditedDuringTryOn).toBe(true)
+
+      // Switch try-on #1 -> #2 MUST retain userEditedDuringTryOn = true and keep the buff toggle
+      expect((await store.tryOnLoadout(cand2.discs, cand2.disc_ids, { rank: cand2.rank, activatedSets: cand2.activated_sets })).ok).toBe(true)
+      expect(store.tryOnState.value?.userEditedDuringTryOn).toBe(true)
+      expect(store.calcInput.value?.buffs.groups[agentBuffGroup!.id]).toBe(targetToggleVal)
+
+      // Cancel try-on MUST keep user's buff edit and run fresh evaluation (never overwrite back to original)
+      expect((await store.cancelTryOnLoadout()).ok).toBe(true)
+      expect(store.calcInput.value?.buffs.groups[agentBuffGroup!.id]).toBe(targetToggleVal)
+      expect(store.hasCurrentResult.value).toBe(true)
 
       engine.free()
     })
