@@ -4669,3 +4669,86 @@ it('R8-4: blocks unverified Enka prefix migration from drive-discs, incomplete a
     ),
   ).toBeNull()
 })
+
+it('R9-1: rejects disc replacement when localStorage read/write or property access throws SecurityError with existing disk state', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const disc204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104, disc204],
+  })
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+
+  // Case A: getItem + setItem both throw SecurityError -> diskState='unreadable', MUST reject
+  const securityErr = () => {
+    const err = new Error('Storage access denied')
+    err.name = 'SecurityError'
+    throw err
+  }
+  const getSpy = vi.spyOn(localStorage, 'getItem').mockImplementation(securityErr)
+  const setSpy = vi.spyOn(localStorage, 'setItem').mockImplementation(securityErr)
+  const resMethodDenied = await store.replaceSlotDisc('first', 3, disc204.id)
+  getSpy.mockRestore()
+  setSpy.mockRestore()
+  expect(resMethodDenied.ok).toBe(false)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+
+  // Case B: accessing globalThis.localStorage itself throws SecurityError -> MUST reject
+  const savedStorage = globalThis.localStorage
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      const err = new Error('The operation is insecure.')
+      err.name = 'SecurityError'
+      throw err
+    },
+  })
+  let resGetterDenied: { ok: boolean; reason?: string }
+  try {
+    resGetterDenied = await store.replaceSlotDisc('first', 3, disc204.id)
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: savedStorage,
+    })
+  }
+  expect(resGetterDenied.ok).toBe(false)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+
+  // Restore storage access, run a normal re-evaluation, and refresh -> stays cleanly on disc104 (level 15)
+  await store.runEvaluateNow()
+  const reloaded = useWorkbench()
+  await reloaded.bootBundle()
+  expect(reloaded.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(reloaded.calcInput.value?.team.first.build.mode).toBe('disc')
+  if (reloaded.calcInput.value?.team.first.build.mode === 'disc') {
+    expect(reloaded.calcInput.value.team.first.build.input.discs[3]?.level).toBe(15)
+  }
+  expect(reloaded.inventoryDiscs.value.find((d) => d.id === disc104.id)?.equipped_by).toBe(1091)
+  expect(reloaded.inventoryDiscs.value.find((d) => d.id === disc204.id)?.equipped_by).toBeNull()
+})

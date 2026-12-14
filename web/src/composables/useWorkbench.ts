@@ -872,7 +872,7 @@ export function useWorkbench() {
       inventoryToCommit: nextInventory,
     })
     const isPureMemoryPrivateMode =
-      !commitResult.hadAnyDiskState && commitResult.failureStage === 'autosave'
+      commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
     const diskCommitted =
       commitResult.autosaveSaved &&
       commitResult.inventorySaved &&

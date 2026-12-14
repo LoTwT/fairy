@@ -46,10 +46,11 @@ interface PersistedAgentDiscProvenancePayload {
   byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]>
 }
 
+export type AutosaveCommitDiskState = 'empty' | 'has-data' | 'unreadable'
 export type AutosaveCommitFailureStage = 'none' | 'autosave' | 'inventory' | 'bindings'
 
 export interface AutosaveCommitResult {
-  hadAnyDiskState: boolean
+  diskState: AutosaveCommitDiskState
   autosaveSaved: boolean
   inventorySaved: boolean
   bindingsSaved: boolean
@@ -426,20 +427,29 @@ export function commitAutosaveSnapshotAndBindings(params: {
 }): AutosaveCommitResult {
   const { snapshot, bindings, inventoryToCommit = null } = params
   const nextAutosaveRaw = serializeWorkbenchSnapshot(snapshot)
-  const prevAutosaveRaw = safeGetItem(AUTOSAVE_SNAPSHOT_KEY)
-  const hadAnyDiskState =
-    prevAutosaveRaw !== null ||
-    safeGetItem(INVENTORY_KEY) !== null ||
-    safeGetItem(EQUIPPED_DISC_BINDINGS_KEY) !== null ||
-    safeGetItem(AGENTS_KEY) !== null ||
-    safeGetItem(AGENT_DISC_IDS_KEY) !== null ||
-    safeGetItem(THEME_KEY) !== null
+
+  let prevAutosaveRaw: string | null = null
+  let diskState: AutosaveCommitDiskState = 'empty'
+  try {
+    const storage = localStorage
+    prevAutosaveRaw = storage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+    const hasAnyKey =
+      prevAutosaveRaw !== null ||
+      storage.getItem(INVENTORY_KEY) !== null ||
+      storage.getItem(EQUIPPED_DISC_BINDINGS_KEY) !== null ||
+      storage.getItem(AGENTS_KEY) !== null ||
+      storage.getItem(AGENT_DISC_IDS_KEY) !== null ||
+      storage.getItem(THEME_KEY) !== null
+    diskState = hasAnyKey ? 'has-data' : 'empty'
+  } catch {
+    diskState = 'unreadable'
+  }
 
   try {
     localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, nextAutosaveRaw)
   } catch {
     return {
-      hadAnyDiskState,
+      diskState,
       autosaveSaved: false,
       inventorySaved: false,
       bindingsSaved: false,
@@ -470,7 +480,7 @@ export function commitAutosaveSnapshotAndBindings(params: {
         safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
       }
       return {
-        hadAnyDiskState,
+        diskState,
         autosaveSaved: false,
         inventorySaved: false,
         bindingsSaved: false,
@@ -482,7 +492,7 @@ export function commitAutosaveSnapshotAndBindings(params: {
   const nextDigest = computeStorageDigest(nextAutosaveRaw)
   const bindingsSaved = writeEquippedDiscBindingsForDigest(nextDigest, bindings)
   return {
-    hadAnyDiskState,
+    diskState,
     autosaveSaved: true,
     inventorySaved,
     bindingsSaved,
