@@ -990,6 +990,91 @@ describe('optimizer try-on, A/B baseline linkage, and cancel restore', () => {
     expect((await pendingUndo).ok).toBe(false)
     expect(store.undoingLoadout.value).toBe(false)
   })
+
+  it('enforces R10, R12, and R13: snapshot import during try-on preserves new sample_panel_slots, apply/optimize are mutually exclusive with report-identity guard, and dismissing loadoutActionError clears identical optimizeError', async () => {
+    const bundle = makeTestBundle()
+    const { store, evalSpy } = setupWorkbenchForLoadoutTests(bundle)
+    await store.selectAgentForSlot('second', 1011)
+    await store.runEvaluateNow()
+
+    const set1 = makeSixInventoryDiscs('r1012-a', [32700, 32700, 32700, 32700, 31000, 31000])
+    const set2 = makeSixInventoryDiscs('r1012-b', [31100, 31100, 31100, 31100, 31000, 31000])
+    store.inventoryDiscs.value = [...set1, ...set2]
+    const row1 = makeCandidateRow(1, set1, 50000)
+    const row2 = makeCandidateRow(1, set2, 52000)
+    const mkReport = (row: LoadoutResult): OptimizeReport => ({
+      baseline: null,
+      results: [row],
+      stats: {
+        input_discs: 12,
+        discs_after_filters: [2, 2, 2, 2, 2, 2],
+        discs_after_pruning: [2, 2, 2, 2, 2, 2],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+
+    // Export a valid panel snapshot with sample_panel_slots.first = false while first is edited
+    store.samplePanelSlots.first = false
+    const snapshotJson = store.buildSanitizedSnapshotJson()
+    expect(snapshotJson).not.toBeNull()
+    // Now mark current slot 1 as samplePanelSlots.first = true, enter try-on, and import the snapshot
+    store.samplePanelSlots.first = true
+    const optSpy = vi.spyOn(engineClient, 'optimize').mockResolvedValue(mkReport(row1))
+    await store.runOptimize()
+    await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1, activatedSets: row1.activated_sets })
+    expect(store.tryOnState.value).not.toBeNull()
+
+    // R10: importing a snapshot with sample_panel_slots.first = false during try-on MUST NOT overwrite it back to true
+    await store.importBuildSnapshotJson(snapshotJson!)
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.samplePanelSlots.first).toBe(false)
+    const autosaveAfterImport = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!)
+    expect(autosaveAfterImport.workbench.sample_panel_slots.first).toBe(false)
+
+    // R12: in-flight slot-1 apply blocks runOptimize(), AND even if optimizeReport/optimizeBinding changes mid-flight, stale apply is rejected
+    await store.runOptimize()
+    type EvalRes = { enemy: CalculationInput['enemy']; buffs: CalculationInput['buffs']; trace: TracePath }
+    let resolveApply!: (val: EvalRes) => void
+    evalSpy.mockImplementationOnce(() => new Promise<EvalRes>((r) => { resolveApply = r }))
+    const inflightApply = store.applyOptimizedLoadout(row1.discs, row1.disc_ids, { rank: 1 })
+    expect(store.applyingLoadout.value).toBe(true)
+
+    // Attempting to start slot-2 optimize while slot-1 apply is pending is rejected
+    store.optSlot.value = 'second'
+    await store.runOptimize()
+    expect(store.optimizeBinding.value?.slot).toBe('first')
+    expect(store.optimizeError.value).toContain('等待当前操作完成')
+
+    // Simulate report/binding identity changing while apply is still awaiting evaluation -> commit MUST reject
+    store.optimizeReport.value = mkReport(row2)
+    store.optimizeBinding.value = { slot: 'second', agentId: 1011, agentName: '安比', inputRevision: store.inputRevision.value }
+    resolveApply({
+      enemy: store.calcInput.value!.enemy,
+      buffs: store.calcInput.value!.buffs,
+      trace: buildDynamicTrace(store.calcInput.value!, 'boss-70'),
+    })
+    const staleApplyRes = await inflightApply
+    expect(staleApplyRes.ok).toBe(false)
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+    expect(store.optimizeBinding.value?.slot).toBe('second')
+
+    // R13: dismissing loadoutActionError clears identical optimizeError so OptimizerTab does not re-show it
+    store.optSlot.value = 'first'
+    optSpy.mockResolvedValueOnce(mkReport(row1))
+    await store.runOptimize()
+    evalSpy.mockRejectedValueOnce(new Error('tryon eval failed'))
+    const failTry = await store.tryOnLoadout(row1.discs, row1.disc_ids, { rank: 1 })
+    expect(failTry.ok).toBe(false)
+    expect(store.loadoutActionError.value).toContain('tryon eval failed')
+    expect(store.optimizeError.value).toBe(store.loadoutActionError.value)
+    store.dismissLoadoutActionError()
+    expect(store.loadoutActionError.value).toBeNull()
+    expect(store.optimizeError.value).toBeNull()
+  })
 })
 
 describe('A1-strict applyOptimizedLoadout, strict ownership, and single-step undo', () => {
@@ -1366,6 +1451,46 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
       expect((await store.cancelTryOnLoadout()).ok).toBe(true)
       expect(store.calcInput.value?.buffs.groups[agentBuffGroup!.id]).toBe(targetToggleVal)
       expect(store.hasCurrentResult.value).toBe(true)
+      // R9a: Original 4pc Woodpecker buff override `false` MUST also survive try-on -> independent buff edit -> #2 -> cancel!
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
+
+      // R9b: Try on 4pc Puffer -> edit agent level to 55 -> confirm apply -> undo MUST keep level 55 AND restore 4pc Woodpecker override `false`!
+      store.optFourPieceSetId.value = set31100
+      await store.runOptimize()
+      const pfCand = store.optimizeReport.value!.results[0]
+      expect((await store.tryOnLoadout(pfCand.discs, pfCand.disc_ids, { rank: pfCand.rank, activatedSets: pfCand.activated_sets })).ok).toBe(true)
+      store.updateAgentLevel('first', 55)
+      await vi.runAllTimersAsync()
+      expect(store.calcInput.value?.team.first.training.level).toBe(55)
+      expect((await store.confirmTryOnLoadout()).ok).toBe(true)
+      expect((await store.undoLastLoadoutApply()).ok).toBe(true)
+      expect(store.calcInput.value?.team.first.training.level).toBe(55)
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
+
+      // R11: Disc mode with NO panel draft (import disc snapshot to clear panel draft) -> try on -> edit independent buff -> switch to panel mode MUST re-evaluate and use real pre-combat stats (NOT default 2950 sample panel)
+      const discSnapshotNoPanelDraft = store.buildSanitizedSnapshotJson()
+      expect(discSnapshotNoPanelDraft).not.toBeNull()
+      await store.importBuildSnapshotJson(discSnapshotNoPanelDraft!)
+      expect(store.calcInput.value?.team.first.build.mode).toBe('disc')
+      const realDiscAtk = store.trace.value!.hits[0].panels.pre_combat.agents[0]![DENSE_STAT_INDEX.pre_combat_attack]
+      expect(realDiscAtk).toBeGreaterThan(0)
+      expect(Math.abs(realDiscAtk - 2950)).toBeGreaterThan(100)
+      store.optFourPieceSetId.value = set31100
+      await store.runOptimize()
+      const r11Cand = store.optimizeReport.value!.results[0]
+      expect((await store.tryOnLoadout(r11Cand.discs, r11Cand.disc_ids, { rank: r11Cand.rank, activatedSets: r11Cand.activated_sets })).ok).toBe(true)
+      const nextToggleVal = !(store.calcInput.value?.buffs.groups[agentBuffGroup!.id] ?? agentBuffGroup!.default_enabled)
+      store.setBuffGroupEnabled(agentBuffGroup!.id, nextToggleVal)
+      await vi.runAllTimersAsync()
+      await store.updateSlotBuildMode('first', 'panel')
+      await vi.runAllTimersAsync()
+      expect(store.tryOnState.value).toBeNull()
+      expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+      expect(store.samplePanelSlots.first).toBe(false)
+      if (store.calcInput.value?.team.first.build.mode === 'panel') {
+        const panelStats = store.calcInput.value.team.first.build.input.stats as NamedStatSheet
+        expect(panelStats.pre_combat_attack).toBeCloseTo(realDiscAtk, 1)
+      }
 
       engine.free()
     })

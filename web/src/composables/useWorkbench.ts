@@ -382,6 +382,7 @@ export function useWorkbench() {
   let discReplaceSeq = 0
   let tryOnSeq = 0
   let loadoutApplySeq = 0
+  let loadoutUndoSeq = 0
   let tryOnInFlightCount = 0
   let applyLoadoutInFlightCount = 0
   let undoLoadoutInFlightCount = 0
@@ -658,13 +659,46 @@ export function useWorkbench() {
     }
   }
 
+  function mergeRestoredBuffOverrides(
+    currentBuffs: BuffControlOverride,
+    originalBuffs: BuffControlOverride,
+  ): BuffControlOverride {
+    const mergedEntries: BuffControlOverride['entries'] = {}
+    for (const [entryKey, entryVal] of Object.entries(originalBuffs.entries)) {
+      mergedEntries[entryKey] = cloneJson(entryVal)
+    }
+    for (const [entryKey, entryVal] of Object.entries(currentBuffs.entries)) {
+      mergedEntries[entryKey] = cloneJson(entryVal)
+    }
+    return {
+      groups: { ...originalBuffs.groups, ...currentBuffs.groups },
+      entries: mergedEntries,
+      custom_buffs: cloneJson(currentBuffs.custom_buffs),
+    }
+  }
+
+  /**
+   * Clear try-on and undo session state when the entire workbench is being replaced
+   * (verified snapshot import or bundle re-initialization) without writing old try-on
+   * metadata back over the incoming state.
+   */
+  function clearTryOnStateForFullReset() {
+    ++tryOnSeq
+    ++loadoutApplySeq
+    ++loadoutUndoSeq
+    tryOnState.value = null
+    lastLoadoutUndo.value = null
+    loadoutActionError.value = null
+  }
+
   /**
    * Single authoritative synchronous exit helper for try-on mode:
    * Always restores the try-on slot's committed build, samplePanelSlots, draft, and
    * trackedEquippedDiscIds back into live state before clearing tryOnState, so no
    * structural change (or failed async preset rebuild) can ever leave uncommitted
-   * try-on discs in `calcInput`. Preserves independent user buff/enemy edits when
-   * `userEditedDuringTryOn` is true.
+   * try-on discs in `calcInput`. When `userEditedDuringTryOn` is true, merges
+   * `originalBuffs` under current user edits so engine-filtered original disc-set
+   * overrides are preserved alongside independent user edits.
    */
   function restoreTryOnCommittedBuildToLive(): TryOnLoadoutState | null {
     const active = tryOnState.value
@@ -686,9 +720,19 @@ export function useWorkbench() {
         restorePoint.originalDraft,
         restorePoint.originalTrackedDiscIds,
       )
-      if (!active.userEditedDuringTryOn) {
+      if (active.userEditedDuringTryOn) {
+        calcInput.value.buffs = mergeRestoredBuffOverrides(
+          calcInput.value.buffs,
+          restorePoint.originalBuffs,
+        )
+      } else {
         if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
           calcInput.value.buffs = cloneJson(restorePoint.originalBuffs)
+        } else {
+          calcInput.value.buffs = mergeRestoredBuffOverrides(
+            calcInput.value.buffs,
+            restorePoint.originalBuffs,
+          )
         }
         if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
           calcInput.value.enemy = cloneJson(restorePoint.originalEnemy)
@@ -1195,6 +1239,7 @@ export function useWorkbench() {
     }
     ++evalSeq
     ++loadoutApplySeq
+    ++loadoutUndoSeq
     ++tryOnSeq
     ++inventoryDataEpoch
     invalidateOptimization()
@@ -1468,6 +1513,7 @@ export function useWorkbench() {
       ++discReplaceSeq
       ++tryOnSeq
       ++loadoutApplySeq
+      ++loadoutUndoSeq
       calcInput.value = output.input
       if (options?.replaceTeammates) {
         samplePanelSlots.second = Boolean(output.input.team.second?.build.mode === 'panel')
@@ -1622,6 +1668,7 @@ export function useWorkbench() {
       clearTimeout(evaluateDebounceTimer)
       evaluateDebounceTimer = null
     }
+    clearTryOnStateForFullReset()
     ++evalSeq
     ++presetSeq
     ++analysisSeq
@@ -1652,14 +1699,10 @@ export function useWorkbench() {
     samplePanelSlots.second = Boolean(wb.sample_panel_slots?.second)
     samplePanelSlots.third = Boolean(wb.sample_panel_slots?.third)
 
-    restoreTryOnCommittedBuildToLive()
     slotBuildDrafts.clear()
     trackedEquippedDiscIds.clear()
     explicitlyReplacedRecords.clear()
-    lastLoadoutUndo.value = null
     ++discReplaceSeq
-    ++tryOnSeq
-    ++loadoutApplySeq
     ++inventoryDataEpoch
     saveDraftForSlot('first', committedInput.team.first)
     if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
@@ -1720,12 +1763,9 @@ export function useWorkbench() {
     ++snapshotEpoch
     ++snapshotImportSeq
     ++discReplaceSeq
-    ++tryOnSeq
-    ++loadoutApplySeq
     ++importSeq
     ++inventoryDataEpoch
-    restoreTryOnCommittedBuildToLive()
-    lastLoadoutUndo.value = null
+    clearTryOnStateForFullReset()
     const initRev = bumpRevision()
     trace.value = null
     evalError.value = null
@@ -2025,20 +2065,89 @@ export function useWorkbench() {
     await refreshTeamComposition()
   }
 
-  function updateSlotBuildMode(slot: AgentSlot, mode: 'panel' | 'disc') {
+  async function convertDiscSlotToPanelAfterRestoreEval(
+    slot: AgentSlot,
+    expectedAgentId: number,
+    startRev: number,
+    startCalcInput: CalculationInput,
+    startBundleEpoch: number,
+    startSnapshotEpoch: number,
+  ) {
+    await runEvaluateNow()
+    if (
+      !calcInput.value ||
+      calcInput.value !== startCalcInput ||
+      inputRevision.value !== startRev ||
+      bundleEpoch !== startBundleEpoch ||
+      snapshotEpoch !== startSnapshotEpoch ||
+      !hasCurrentResult.value ||
+      !trace.value ||
+      tryOnState.value !== null
+    ) {
+      return
+    }
+    const liveBuild = getSlotBuild(slot)
+    if (!liveBuild || liveBuild.agent !== expectedAgentId || liveBuild.build.mode !== 'disc') {
+      return
+    }
+    const slotIdx = slot === 'first' ? 0 : slot === 'second' ? 1 : 2
+    const preSheet = trace.value.hits[0]?.panels.pre_combat.agents[slotIdx]
+    if (!preSheet) {
+      // Never fabricate default sample stats when real pre-combat panel is unavailable.
+      return
+    }
+    saveDraftForSlot(slot, liveBuild)
+    const equippedSetCounts = setCountsFromDiscs(liveBuild.build.input.discs)
+    liveBuild.build = {
+      mode: 'panel',
+      input: {
+        stats: snapshotDensePanelToNamed(preSheet),
+        equipped_set_counts: equippedSetCounts,
+      },
+    }
+    samplePanelSlots[slot] = false
+    scheduleEvaluate(80)
+  }
+
+  function updateSlotBuildMode(slot: AgentSlot, mode: 'panel' | 'disc'): Promise<void> | void {
     if (!calcInput.value) return
+    let exitedTryOn = false
+    let tryOnReusedTrace = true
     if (tryOnState.value !== null) {
-      const reused = restoreTryOnToCommittedSync()
+      exitedTryOn = true
+      tryOnReusedTrace = restoreTryOnToCommittedSync()
       const restoredBuild = getSlotBuild(slot)
       if (!restoredBuild || restoredBuild.build.mode === mode) {
-        if (!reused && bundleStatus.value === 'ready') {
-          void runEvaluateNow()
+        if (!tryOnReusedTrace && bundleStatus.value === 'ready') {
+          return runEvaluateNow()
         }
         return
       }
     }
     const build = getSlotBuild(slot)
     if (!build || build.build.mode === mode) return
+
+    const existingDraft = slotBuildDrafts.get(draftKey(slot, build.agent))
+    if (
+      exitedTryOn &&
+      !tryOnReusedTrace &&
+      mode === 'panel' &&
+      build.build.mode === 'disc' &&
+      !existingDraft?.panel &&
+      trace.value === null
+    ) {
+      if (bundleStatus.value === 'ready') {
+        return convertDiscSlotToPanelAfterRestoreEval(
+          slot,
+          build.agent,
+          inputRevision.value,
+          calcInput.value,
+          bundleEpoch,
+          snapshotEpoch,
+        )
+      }
+      return
+    }
 
     saveDraftForSlot(slot, build)
     const draft = slotBuildDrafts.get(draftKey(slot, build.agent))
@@ -2509,7 +2618,13 @@ export function useWorkbench() {
 
   async function runOptimize() {
     if (!calcInput.value || bundleStatus.value !== 'ready') return
+    if (applyingLoadout.value || undoingLoadout.value) {
+      optimizeError.value = '正在应用或撤销配装，请等待当前操作完成后再开始求解。'
+      return
+    }
     ++tryOnSeq
+    ++loadoutApplySeq
+    ++loadoutUndoSeq
     if (tryOnState.value !== null) {
       await cancelTryOnLoadout()
     }
@@ -2763,9 +2878,16 @@ export function useWorkbench() {
       cloneSanitizedDiscPiece(item.piece),
     ) as LoadoutResult['discs']
     const candidateInput = cloneJson(startCalcInput)
-    if (reusingRestorePoint && existingTryOn && !editedBeforeSwitch) {
-      candidateInput.buffs = cloneJson(restorePoint.originalBuffs)
-      candidateInput.enemy = cloneJson(restorePoint.originalEnemy)
+    if (reusingRestorePoint && existingTryOn) {
+      if (!editedBeforeSwitch) {
+        candidateInput.buffs = cloneJson(restorePoint.originalBuffs)
+        candidateInput.enemy = cloneJson(restorePoint.originalEnemy)
+      } else {
+        candidateInput.buffs = mergeRestoredBuffOverrides(
+          startCalcInput.buffs,
+          restorePoint.originalBuffs,
+        )
+      }
     }
     const candidateSlotBuild =
       targetSlot === 'first'
@@ -2996,6 +3118,8 @@ export function useWorkbench() {
     const myApplySeq = ++loadoutApplySeq
     const startRev = inputRevision.value
     const startCalcInput = calcInput.value
+    const startReport = optimizeReport.value
+    const startBinding = optimizeBinding.value
     const startBundleEpoch = bundleEpoch
     const startSnapshotEpoch = snapshotEpoch
     const startInventoryDataEpoch = inventoryDataEpoch
@@ -3021,12 +3145,21 @@ export function useWorkbench() {
         ? cloneJson(startTryOn.restorePoint.originalEnemy)
         : cloneJson(startCalcInput.enemy)
     const preApplyBuffs =
-      applyingFromTryOn && startTryOn && !userEditedTryOn
-        ? cloneJson(startTryOn.restorePoint.originalBuffs)
+      applyingFromTryOn && startTryOn
+        ? userEditedTryOn
+          ? mergeRestoredBuffOverrides(startCalcInput.buffs, startTryOn.restorePoint.originalBuffs)
+          : cloneJson(startTryOn.restorePoint.originalBuffs)
         : cloneJson(startCalcInput.buffs)
-    if (applyingFromTryOn && startTryOn && !userEditedTryOn) {
-      candidateInput.buffs = cloneJson(startTryOn.restorePoint.originalBuffs)
-      candidateInput.enemy = cloneJson(startTryOn.restorePoint.originalEnemy)
+    if (applyingFromTryOn && startTryOn) {
+      if (!userEditedTryOn) {
+        candidateInput.buffs = cloneJson(startTryOn.restorePoint.originalBuffs)
+        candidateInput.enemy = cloneJson(startTryOn.restorePoint.originalEnemy)
+      } else {
+        candidateInput.buffs = mergeRestoredBuffOverrides(
+          startCalcInput.buffs,
+          startTryOn.restorePoint.originalBuffs,
+        )
+      }
     }
     const candidateSlotBuild =
       targetSlot === 'first'
@@ -3070,6 +3203,8 @@ export function useWorkbench() {
     if (
       myApplySeq !== loadoutApplySeq ||
       optimizing.value ||
+      optimizeReport.value !== startReport ||
+      optimizeBinding.value !== startBinding ||
       startRev !== inputRevision.value ||
       calcInput.value !== startCalcInput ||
       startBundleEpoch !== bundleEpoch ||
@@ -3254,6 +3389,7 @@ export function useWorkbench() {
     ++evalSeq
     ++discReplaceSeq
     ++tryOnSeq
+    ++loadoutUndoSeq
     ++inventoryDataEpoch
     tryOnState.value = null
     invalidateOptimization()
@@ -3389,7 +3525,7 @@ export function useWorkbench() {
       return { ok: false, reason }
     }
 
-    const myApplySeq = ++loadoutApplySeq
+    const myUndoSeq = ++loadoutUndoSeq
     const startRev = inputRevision.value
     const startCalcInput = calcInput.value
     const startBundleEpoch = bundleEpoch
@@ -3423,7 +3559,7 @@ export function useWorkbench() {
         lane: 'loadout-undo',
       })
     } catch (err) {
-      if (err instanceof StaleRequestError || myApplySeq !== loadoutApplySeq) {
+      if (err instanceof StaleRequestError || myUndoSeq !== loadoutUndoSeq) {
         return { ok: false, reason: '已有更新的操作，已忽略较早的撤销请求。' }
       }
       const msg = err instanceof Error ? err.message : String(err)
@@ -3436,7 +3572,8 @@ export function useWorkbench() {
     }
 
     if (
-      myApplySeq !== loadoutApplySeq ||
+      myUndoSeq !== loadoutUndoSeq ||
+      optimizing.value ||
       lastLoadoutUndo.value !== undo ||
       startRev !== inputRevision.value ||
       calcInput.value !== startCalcInput ||
@@ -3527,6 +3664,7 @@ export function useWorkbench() {
     ++evalSeq
     ++discReplaceSeq
     ++tryOnSeq
+    ++loadoutApplySeq
     ++inventoryDataEpoch
     invalidateOptimization()
 
@@ -3576,6 +3714,9 @@ export function useWorkbench() {
   }
 
   function dismissLoadoutActionError() {
+    if (loadoutActionError.value !== null && optimizeError.value === loadoutActionError.value) {
+      optimizeError.value = null
+    }
     loadoutActionError.value = null
   }
 
@@ -3595,6 +3736,7 @@ export function useWorkbench() {
     lastImportResult.value = result
     ++discReplaceSeq
     ++loadoutApplySeq
+    ++loadoutUndoSeq
     ++inventoryDataEpoch
     lastLoadoutUndo.value = null
 
@@ -3688,6 +3830,7 @@ export function useWorkbench() {
     ++discReplaceSeq
     ++tryOnSeq
     ++loadoutApplySeq
+    ++loadoutUndoSeq
     ++importSeq
     ++inventoryDataEpoch
     lastLoadoutUndo.value = null

@@ -555,7 +555,13 @@ function handleTwoPieceSetChange(event: Event) {
         <button
           type="button"
           class="wb-btn wb-btn-primary h-9 px-4 text-xs"
-          :disabled="store.optimizing.value || !store.inventoryHasAllSixSlots.value || !store.hasCurrentResult.value"
+          :disabled="
+            store.optimizing.value ||
+            store.applyingLoadout.value ||
+            store.undoingLoadout.value ||
+            !store.inventoryHasAllSixSlots.value ||
+            !store.hasCurrentResult.value
+          "
           @click="store.runOptimize()"
         >
           <Loader2 v-if="store.optimizing.value" class="h-4 w-4 animate-spin" />
