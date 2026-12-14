@@ -1,6 +1,7 @@
 import type {
   AgentSlot,
   DiscPiece,
+  ImportedAgent,
   InventoryDisc,
   StatKey,
   TeamInput,
@@ -383,84 +384,83 @@ export function validateInventoryDiscForSlot(
   return null
 }
 
-export interface MatchedInventoryDiscResult {
-  disc: InventoryDisc | null
-  ambiguousIds: Set<string>
+export interface ImportedAgentDiscProvenanceEntry {
+  discIndex: number
+  discId: string
+  piece: DiscPiece
 }
 
-export function matchInventoryDiscForSlot(params: {
-  inventory: readonly InventoryDisc[]
-  agentId: number
-  discSlot: number
-  currentPiece: DiscPiece | null
-  trackedDiscId?: string | null
-  disallowStatFallback?: boolean
-  duplicateIds?: ReadonlySet<string>
-  excludeIds?: ReadonlySet<string>
-}): MatchedInventoryDiscResult {
-  const {
-    inventory,
-    agentId,
-    discSlot,
-    currentPiece,
-    trackedDiscId,
-    disallowStatFallback = false,
-    duplicateIds,
-    excludeIds,
-  } = params
-  if (!currentPiece) {
-    return { disc: null, ambiguousIds: new Set() }
+/**
+ * Resolve unambiguous equipped disc IDs for an ImportedAgent strictly against the
+ * inventory produced by the SAME import_json payload. Never guesses against another
+ * inventory or when multiple candidates match.
+ */
+export function resolveSameImportAgentDiscIds(
+  agent: ImportedAgent,
+  importInventory: readonly InventoryDisc[],
+): ImportedAgentDiscProvenanceEntry[] {
+  if (!isPlainObject(agent) || agent.build?.build?.mode !== 'disc' || importInventory.length === 0) {
+    return []
   }
-
-  const baseMatches = (item: InventoryDisc) =>
-    isPlainObject(item) &&
-    typeof item.id === 'string' &&
-    !duplicateIds?.has(item.id) &&
-    !excludeIds?.has(item.id) &&
-    item.slot === discSlot &&
-    areDiscPiecesEqual(item.piece, currentPiece)
-
-  if (trackedDiscId) {
-    // Rule 1: When an exact disc ID is already known for this slot, match strictly by full ID
-    // and never fall back to stat-based guessing if that ID is absent or belongs elsewhere.
-    const tracked = inventory.find(
+  const duplicateIds = findDuplicateInventoryDiscIds(importInventory)
+  const agentId = agent.build.agent
+  const entries: ImportedAgentDiscProvenanceEntry[] = []
+  for (let discIndex = 0; discIndex < 6; discIndex += 1) {
+    const piece = agent.build.build.input.discs[discIndex] ?? null
+    if (!piece) continue
+    const discSlot = discIndex + 1
+    const matches = importInventory.filter(
       (item) =>
-        baseMatches(item) &&
-        item.id === trackedDiscId &&
-        (item.equipped_by === agentId || item.equipped_by === null),
+        isPlainObject(item) &&
+        typeof item.id === 'string' &&
+        !duplicateIds.has(item.id) &&
+        item.slot === discSlot &&
+        item.equipped_by === agentId &&
+        areDiscPiecesEqual(item.piece, piece),
     )
-    return { disc: tracked ?? null, ambiguousIds: new Set() }
+    if (matches.length === 1) {
+      entries.push({
+        discIndex,
+        discId: matches[0].id,
+        piece: cloneSanitizedDiscPiece(piece),
+      })
+    }
   }
-
-  if (disallowStatFallback) {
-    // Explicitly detached (e.g. cleared local imported data or external shareable snapshot):
-    // refuse to guess physical disc identity from matching stats alone.
-    return { disc: null, ambiguousIds: new Set() }
-  }
-
-  const matches = inventory.filter((item) => baseMatches(item) && item.equipped_by === agentId)
-  if (matches.length === 1) {
-    return { disc: matches[0], ambiguousIds: new Set() }
-  }
-  if (matches.length > 1) {
-    // Multiple inventory discs match the same (agentId, slot, piece) without a tracked ID;
-    // refuse to guess which physical disc / account owns the current slot.
-    return { disc: null, ambiguousIds: new Set(matches.map((item) => item.id)) }
-  }
-  return { disc: null, ambiguousIds: new Set() }
+  return entries
 }
 
+/**
+ * Strict allowlist matching: only an explicitly known full disc ID can match a physical
+ * inventory disc. Stats (`areDiscPiecesEqual`) are used solely to verify that the known ID
+ * still corresponds to the slot's current piece, never to infer identity without an ID.
+ */
 export function findMatchedInventoryDisc(params: {
   inventory: readonly InventoryDisc[]
   agentId: number
   discSlot: number
   currentPiece: DiscPiece | null
   trackedDiscId?: string | null
-  disallowStatFallback?: boolean
   duplicateIds?: ReadonlySet<string>
   excludeIds?: ReadonlySet<string>
 }): InventoryDisc | null {
-  return matchInventoryDiscForSlot(params).disc
+  const { inventory, agentId, discSlot, currentPiece, trackedDiscId, duplicateIds, excludeIds } =
+    params
+  if (!currentPiece || !trackedDiscId) {
+    return null
+  }
+  return (
+    inventory.find(
+      (item) =>
+        isPlainObject(item) &&
+        typeof item.id === 'string' &&
+        item.id === trackedDiscId &&
+        !duplicateIds?.has(item.id) &&
+        !excludeIds?.has(item.id) &&
+        item.slot === discSlot &&
+        areDiscPiecesEqual(item.piece, currentPiece) &&
+        (item.equipped_by === agentId || item.equipped_by === null),
+    ) ?? null
+  )
 }
 
 const ALL_TEAM_SLOTS: readonly AgentSlot[] = ['first', 'second', 'third']
@@ -478,17 +478,8 @@ export function collectOtherTeamSlotOccupants(params: {
   inventory: readonly InventoryDisc[]
   duplicateIds: ReadonlySet<string>
   getTrackedDiscId: (slot: AgentSlot, agentId: number, discIndex: number) => string | null
-  isSlotDetached?: (slot: AgentSlot, agentId: number, discIndex: number) => boolean
 }): Map<string, number> {
-  const {
-    team,
-    targetSlot,
-    discIndex,
-    inventory,
-    duplicateIds,
-    getTrackedDiscId,
-    isSlotDetached,
-  } = params
+  const { team, targetSlot, discIndex, inventory, duplicateIds, getTrackedDiscId } = params
   const discSlot = discIndex + 1
   const occupied = new Map<string, number>()
   const claimedIds = new Set<string>()
@@ -504,7 +495,6 @@ export function collectOtherTeamSlotOccupants(params: {
       discSlot,
       currentPiece: otherBuild.build.input.discs[discIndex] ?? null,
       trackedDiscId: getTrackedDiscId(otherSlot, otherBuild.agent, discIndex),
-      disallowStatFallback: isSlotDetached?.(otherSlot, otherBuild.agent, discIndex) ?? false,
       duplicateIds,
       excludeIds: claimedIds,
     })
@@ -647,7 +637,6 @@ export function evaluateDiscReplacementCandidate(params: {
   targetAgentId: number
   currentEquippedDiscId: string | null
   knownCurrentDiscId?: string | null
-  ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
@@ -659,7 +648,6 @@ export function evaluateDiscReplacementCandidate(params: {
     targetAgentId,
     currentEquippedDiscId,
     knownCurrentDiscId,
-    ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
@@ -688,16 +676,6 @@ export function evaluateDiscReplacementCandidate(params: {
       status: 'equipped-current',
       available: false,
       unavailableReason: '当前已装备',
-      occupiedByAgentName: null,
-    }
-  }
-
-  if (ambiguousCurrentDiscIds?.has(disc.id)) {
-    return {
-      disc,
-      status: 'equipped-current',
-      available: false,
-      unavailableReason: '当前已装备（存在多条匹配记录）',
       occupiedByAgentName: null,
     }
   }
@@ -778,7 +756,6 @@ export function listDiscSlotCandidates(params: {
   targetAgentId: number
   currentEquippedDiscId: string | null
   knownCurrentDiscId?: string | null
-  ambiguousCurrentDiscIds?: ReadonlySet<string>
   otherTeamSlotOccupants: ReadonlyMap<string, number>
   knownSetIds: ReadonlySet<number> | null
   duplicateIds: ReadonlySet<string>
@@ -790,7 +767,6 @@ export function listDiscSlotCandidates(params: {
     targetAgentId,
     currentEquippedDiscId,
     knownCurrentDiscId,
-    ambiguousCurrentDiscIds,
     otherTeamSlotOccupants,
     knownSetIds,
     duplicateIds,
@@ -806,7 +782,6 @@ export function listDiscSlotCandidates(params: {
         targetAgentId,
         currentEquippedDiscId,
         knownCurrentDiscId,
-        ambiguousCurrentDiscIds,
         otherTeamSlotOccupants,
         knownSetIds,
         duplicateIds,

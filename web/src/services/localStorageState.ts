@@ -4,9 +4,13 @@ import {
   serializeWorkbenchSnapshot,
   type WorkbenchBuildSnapshot,
 } from './buildSnapshot'
-import { cloneSanitizedDiscPieceIfValid } from './discReplacement'
+import {
+  cloneSanitizedDiscPieceIfValid,
+  type ImportedAgentDiscProvenanceEntry,
+} from './discReplacement'
 
 const AGENTS_KEY = 'fairy.sanitized.agents.v1'
+export const AGENT_DISC_IDS_KEY = 'fairy.sanitized.agent-disc-ids.v1'
 const INVENTORY_KEY = 'fairy.sanitized.inventory.v1'
 const THEME_KEY = 'fairy.workbench.theme.v1'
 export const AUTOSAVE_SNAPSHOT_KEY = 'fairy.workbench.autosave.v1'
@@ -18,15 +22,26 @@ export interface PersistedEquippedDiscBinding {
   slot: AgentSlot
   agentId: number
   discIndex: number
-  /** Sanitized full disc ID when known, or null when explicitly detached from local inventory. */
-  discId: string | null
-  detached?: boolean
+  /** Sanitized full disc ID bound to this slot's committed DiscPiece. */
+  discId: string
   piece: DiscPiece
 }
 
 interface PersistedEquippedDiscBindingsPayload {
-  version: 1
+  version: 2
+  autosaveDigest: string
   bindings: PersistedEquippedDiscBinding[]
+}
+
+interface PersistedAgentDiscProvenancePayload {
+  version: 1
+  byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]>
+}
+
+export interface AutosaveCommitResult {
+  autosaveSaved: boolean
+  inventorySaved: boolean
+  bindingsSaved: boolean
 }
 
 const LEGACY_ENKA_UID_RE = /^enka:(\d+):(.+)$/
@@ -151,21 +166,62 @@ export function loadSanitizedInventory(): InventoryDisc[] {
   }
 }
 
-export function saveSanitizedInventory(inventory: InventoryDisc[]): void {
+export function saveSanitizedInventory(inventory: InventoryDisc[]): boolean {
   try {
     localStorage.setItem(INVENTORY_KEY, JSON.stringify(inventory))
+    return true
   } catch {
-    // Ignore storage quota errors
+    return false
   }
 }
 
 export function clearSanitizedUserData(): void {
   try {
     localStorage.removeItem(AGENTS_KEY)
+    localStorage.removeItem(AGENT_DISC_IDS_KEY)
     localStorage.removeItem(INVENTORY_KEY)
+    localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
   } catch {
     // Ignore storage errors
   }
+}
+
+function safeGetItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function safeRemoveItem(key: string): void {
+  try {
+    localStorage.removeItem(key)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Deterministic digest over the exact serialized AUTOSAVE_SNAPSHOT_KEY string so local-only
+ * equipped-disc bindings are cryptographically/content-bound to a single committed autosave
+ * without adding any metadata or IDs to WorkbenchBuildSnapshot.
+ */
+export function computeAutosaveStorageDigest(serializedAutosave: string): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  let h3 = 0x243f6a88
+  for (let i = 0; i < serializedAutosave.length; i += 1) {
+    const c = serializedAutosave.charCodeAt(i)
+    h1 ^= c
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= c + ((i * 31) & 0xff)
+    h2 = Math.imul(h2, 0x85ebca6b)
+    h3 ^= c + ((i * 131) & 0xff)
+    h3 = Math.imul(h3, 0xc2b2ae35)
+  }
+  const hex = `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}${(h3 >>> 0).toString(16).padStart(8, '0')}`
+  return `${serializedAutosave.length}:${hex}`
 }
 
 function isValidAgentSlot(value: unknown): value is AgentSlot {
@@ -191,49 +247,71 @@ function sanitizePersistedBinding(
   }
   const piece = cloneSanitizedDiscPieceIfValid(entry.piece)
   if (!piece) return null
-
-  if (entry.detached === true && entry.discId === null) {
-    return {
-      binding: {
-        slot: entry.slot,
-        agentId: entry.agentId,
-        discIndex: entry.discIndex,
-        discId: null,
-        detached: true,
-        piece,
-      },
-      migrated: false,
-    }
+  if (typeof entry.discId !== 'string' || entry.discId.trim().length === 0) {
+    return null
   }
-
-  if (typeof entry.discId === 'string' && entry.discId.trim().length > 0) {
-    const sanitizedId = sanitizeLegacyEnkaDiscId(entry.discId)
-    return {
-      binding: {
-        slot: entry.slot,
-        agentId: entry.agentId,
-        discIndex: entry.discIndex,
-        discId: sanitizedId,
-        piece,
-      },
-      migrated: sanitizedId !== entry.discId,
-    }
+  const sanitizedId = sanitizeLegacyEnkaDiscId(entry.discId)
+  return {
+    binding: {
+      slot: entry.slot,
+      agentId: entry.agentId,
+      discIndex: entry.discIndex,
+      discId: sanitizedId,
+      piece,
+    },
+    migrated: sanitizedId !== entry.discId,
   }
+}
 
-  return null
+function writeEquippedDiscBindingsForDigest(
+  autosaveDigest: string,
+  bindings: readonly PersistedEquippedDiscBinding[],
+): boolean {
+  const sanitized: PersistedEquippedDiscBinding[] = []
+  for (const item of bindings) {
+    const result = sanitizePersistedBinding(item)
+    if (result) sanitized.push(result.binding)
+  }
+  if (sanitized.length === 0) {
+    safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
+    return true
+  }
+  const payload: PersistedEquippedDiscBindingsPayload = {
+    version: 2,
+    autosaveDigest,
+    bindings: sanitized,
+  }
+  try {
+    localStorage.setItem(EQUIPPED_DISC_BINDINGS_KEY, JSON.stringify(payload))
+    return true
+  } catch {
+    // Conservative degrade: never leave stale previous bindings paired with a newer autosave.
+    safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
+    return false
+  }
 }
 
 /**
- * Load local-only sanitized equipped-disc identity bindings paired with their DiscPiece.
- * Never exported in shareable snapshots; safely ignores corrupt or outdated records and
- * migrates any legacy plaintext Enka UID prefixes on read.
+ * Load local-only sanitized equipped-disc identity bindings ONLY when their autosaveDigest
+ * matches the exact loaded AUTOSAVE_SNAPSHOT_KEY string. Corrupt, legacy (v1), or mismatched
+ * binding records are discarded (and scrubbed from disk) so they can never misbind.
  */
-export function loadSanitizedEquippedDiscBindings(): PersistedEquippedDiscBinding[] {
+export function loadSanitizedEquippedDiscBindingsForAutosave(
+  rawAutosave: string,
+): PersistedEquippedDiscBinding[] {
+  const raw = safeGetItem(EQUIPPED_DISC_BINDINGS_KEY)
+  if (!raw) return []
+  const expectedDigest = computeAutosaveStorageDigest(rawAutosave)
   try {
-    const raw = localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)
-    if (!raw) return []
     const parsed = JSON.parse(raw) as Partial<PersistedEquippedDiscBindingsPayload> | null
-    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.bindings)) {
+    if (
+      !parsed ||
+      parsed.version !== 2 ||
+      typeof parsed.autosaveDigest !== 'string' ||
+      parsed.autosaveDigest !== expectedDigest ||
+      !Array.isArray(parsed.bindings)
+    ) {
+      safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
       return []
     }
     let migrated = false
@@ -248,42 +326,199 @@ export function loadSanitizedEquippedDiscBindings(): PersistedEquippedDiscBindin
       cleaned.push(result.binding)
     }
     if (migrated) {
-      saveSanitizedEquippedDiscBindings(cleaned)
+      writeEquippedDiscBindingsForDigest(expectedDigest, cleaned)
     }
     return cleaned
   } catch {
+    safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
     return []
   }
 }
 
-export function saveSanitizedEquippedDiscBindings(
-  bindings: readonly PersistedEquippedDiscBinding[],
+/**
+ * Migrate legacy Enka prefixes in-place ONLY on the already-committed autosave bindings
+ * matching `rawAutosave`, without ever overwriting bindings from uncommitted UI edits.
+ */
+export function migratePersistedEquippedDiscBindingsPrefix(
+  rawAutosave: string | null,
+  migration: EnkaPrefixMigration | null,
 ): void {
-  try {
-    const sanitized: PersistedEquippedDiscBinding[] = []
-    for (const item of bindings) {
-      const result = sanitizePersistedBinding(item)
-      if (result) sanitized.push(result.binding)
+  if (!rawAutosave || !migration) return
+  const existing = loadSanitizedEquippedDiscBindingsForAutosave(rawAutosave)
+  if (existing.length === 0) return
+  let changed = false
+  const updated = existing.map((entry) => {
+    if (entry.discId.startsWith(migration.fromPrefix)) {
+      changed = true
+      return {
+        ...entry,
+        discId: migration.toPrefix + entry.discId.slice(migration.fromPrefix.length),
+      }
     }
-    if (sanitized.length === 0) {
-      localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
-      return
-    }
-    const payload: PersistedEquippedDiscBindingsPayload = {
-      version: 1,
-      bindings: sanitized,
-    }
-    localStorage.setItem(EQUIPPED_DISC_BINDINGS_KEY, JSON.stringify(payload))
-  } catch {
-    // Ignore storage quota / private-mode errors
+    return entry
+  })
+  if (changed) {
+    writeEquippedDiscBindingsForDigest(computeAutosaveStorageDigest(rawAutosave), updated)
   }
 }
 
-export function clearSanitizedEquippedDiscBindings(): void {
+/**
+ * Commit AUTOSAVE_SNAPSHOT_KEY together with optional pending INVENTORY_KEY and digest-bound
+ * EQUIPPED_DISC_BINDINGS_KEY.
+ * - If AUTOSAVE fails: neither INVENTORY nor BINDINGS is touched (previous committed state intact).
+ * - If INVENTORY fails: AUTOSAVE is rolled back to its previous string (or BINDINGS removed on double failure).
+ * - If BINDINGS fails: BINDINGS is removed (conservative degrade; stale previous bindings never survive).
+ */
+export function commitAutosaveSnapshotAndBindings(params: {
+  snapshot: WorkbenchBuildSnapshot
+  bindings: readonly PersistedEquippedDiscBinding[]
+  inventoryToCommit?: InventoryDisc[] | null
+}): AutosaveCommitResult {
+  const { snapshot, bindings, inventoryToCommit = null } = params
+  const nextAutosaveRaw = serializeWorkbenchSnapshot(snapshot)
+  const prevAutosaveRaw = safeGetItem(AUTOSAVE_SNAPSHOT_KEY)
+
   try {
-    localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
+    localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, nextAutosaveRaw)
   } catch {
-    // Ignore storage errors
+    return { autosaveSaved: false, inventorySaved: false, bindingsSaved: false }
+  }
+
+  let inventorySaved = true
+  if (inventoryToCommit !== null) {
+    inventorySaved = saveSanitizedInventory(inventoryToCommit)
+    if (!inventorySaved) {
+      // Roll back AUTOSAVE_SNAPSHOT_KEY so disk never advances ahead of INVENTORY_KEY.
+      let rolledBack = false
+      try {
+        if (prevAutosaveRaw !== null) {
+          localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, prevAutosaveRaw)
+        } else {
+          localStorage.removeItem(AUTOSAVE_SNAPSHOT_KEY)
+        }
+        rolledBack = true
+      } catch {
+        rolledBack = false
+      }
+      if (!rolledBack) {
+        safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
+      }
+      return { autosaveSaved: false, inventorySaved: false, bindingsSaved: false }
+    }
+  }
+
+  const nextDigest = computeAutosaveStorageDigest(nextAutosaveRaw)
+  const bindingsSaved = writeEquippedDiscBindingsForDigest(nextDigest, bindings)
+  return { autosaveSaved: true, inventorySaved, bindingsSaved }
+}
+
+function sanitizeAgentProvenanceEntry(
+  raw: unknown,
+): { entry: ImportedAgentDiscProvenanceEntry; migrated: boolean } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  if (
+    typeof rec.discIndex !== 'number' ||
+    !Number.isInteger(rec.discIndex) ||
+    rec.discIndex < 0 ||
+    rec.discIndex > 5
+  ) {
+    return null
+  }
+  if (typeof rec.discId !== 'string' || rec.discId.trim().length === 0) return null
+  const piece = cloneSanitizedDiscPieceIfValid(rec.piece)
+  if (!piece) return null
+  const sanitizedId = sanitizeLegacyEnkaDiscId(rec.discId)
+  return {
+    entry: {
+      discIndex: rec.discIndex,
+      discId: sanitizedId,
+      piece,
+    },
+    migrated: sanitizedId !== rec.discId,
+  }
+}
+
+export function loadSanitizedAgentDiscProvenance(): Map<
+  number,
+  ImportedAgentDiscProvenanceEntry[]
+> {
+  const result = new Map<number, ImportedAgentDiscProvenanceEntry[]>()
+  const raw = safeGetItem(AGENT_DISC_IDS_KEY)
+  if (!raw) return result
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedAgentDiscProvenancePayload> | null
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      !parsed.byAgent ||
+      typeof parsed.byAgent !== 'object' ||
+      Array.isArray(parsed.byAgent)
+    ) {
+      safeRemoveItem(AGENT_DISC_IDS_KEY)
+      return result
+    }
+    let migrated = false
+    for (const [agentKey, rawEntries] of Object.entries(parsed.byAgent)) {
+      const agentId = Number(agentKey)
+      if (!Number.isInteger(agentId) || agentId <= 0 || !Array.isArray(rawEntries)) {
+        migrated = true
+        continue
+      }
+      const cleaned: ImportedAgentDiscProvenanceEntry[] = []
+      for (const item of rawEntries) {
+        const sanitized = sanitizeAgentProvenanceEntry(item)
+        if (!sanitized) {
+          migrated = true
+          continue
+        }
+        if (sanitized.migrated) migrated = true
+        cleaned.push(sanitized.entry)
+      }
+      if (cleaned.length > 0) {
+        result.set(agentId, cleaned)
+      }
+    }
+    if (migrated) {
+      saveSanitizedAgentDiscProvenance(result)
+    }
+    return result
+  } catch {
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return result
+  }
+}
+
+export function saveSanitizedAgentDiscProvenance(
+  provenance: ReadonlyMap<number, ImportedAgentDiscProvenanceEntry[]>,
+): boolean {
+  const byAgent: Record<string, ImportedAgentDiscProvenanceEntry[]> = {}
+  for (const [agentId, entries] of provenance.entries()) {
+    if (!Number.isInteger(agentId) || agentId <= 0) continue
+    const cleaned: ImportedAgentDiscProvenanceEntry[] = []
+    for (const item of entries) {
+      const sanitized = sanitizeAgentProvenanceEntry(item)
+      if (sanitized) cleaned.push(sanitized.entry)
+    }
+    if (cleaned.length > 0) {
+      byAgent[String(agentId)] = cleaned
+    }
+  }
+  if (Object.keys(byAgent).length === 0) {
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return true
+  }
+  const payload: PersistedAgentDiscProvenancePayload = {
+    version: 1,
+    byAgent,
+  }
+  try {
+    localStorage.setItem(AGENT_DISC_IDS_KEY, JSON.stringify(payload))
+    return true
+  } catch {
+    // Conservative degrade: never keep stale previous-account provenance on disk.
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return false
   }
 }
 
