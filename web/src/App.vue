@@ -7,6 +7,7 @@ import BundleLoader from './components/BundleLoader.vue'
 import ComboBuffPanel from './components/ComboBuffPanel.vue'
 import EnemyFieldPanel from './components/EnemyFieldPanel.vue'
 import ImportModal from './components/ImportModal.vue'
+import LoadoutSessionBar from './components/LoadoutSessionBar.vue'
 import OptimizerTab from './components/OptimizerTab.vue'
 import TeamPanel from './components/TeamPanel.vue'
 import TopBar from './components/TopBar.vue'
@@ -183,6 +184,8 @@ onMounted(() => {
               <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
               <span>{{ store.evalError.value }}</span>
             </div>
+
+            <LoadoutSessionBar :store="store" />
 
             <BuildBaselinePanel :baseline="baseline" />
 
