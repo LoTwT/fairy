@@ -3,6 +3,7 @@
 pub mod anomaly;
 pub mod direct;
 pub mod effects;
+mod observe;
 pub mod panel;
 pub mod pipeline;
 

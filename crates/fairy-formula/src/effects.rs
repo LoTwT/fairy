@@ -676,7 +676,7 @@ pub fn source_slot(source: &EffectSource) -> Option<AgentSlot> {
     }
 }
 
-pub(crate) fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
+fn source_target(source: &EffectSource) -> Option<EffectRecipient> {
     match source {
         EffectSource::Enemy { .. } => Some(EffectRecipient::Enemy),
         EffectSource::Bangboo { .. } => Some(EffectRecipient::Bangboo),
@@ -735,10 +735,6 @@ pub(crate) fn effect_write_stage(payload: &EffectPayload) -> PanelReadStage {
     }
 }
 
-pub(crate) fn read_stage_for_payload(stage: ReadStage, payload: &EffectPayload) -> PanelReadStage {
-    read_stage_for_phase(stage, phase(payload))
-}
-
 fn read_stage_for_phase(stage: ReadStage, phase: Phase) -> PanelReadStage {
     match (phase, stage) {
         (_, ReadStage::Base) => PanelReadStage::Base,
@@ -785,12 +781,12 @@ pub struct Resolution<'a> {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct ConditionDeps<'a> {
+pub(crate) struct EffectDeps<'a> {
     pub(crate) stats: Vec<(EffectRecipient, PanelReadStage, StatKey)>,
     pub(crate) states: Vec<(EffectRecipient, &'a StateTag)>,
 }
 
-impl<'a> ConditionDeps<'a> {
+impl<'a> EffectDeps<'a> {
     fn extend(&mut self, other: Self) {
         self.stats.extend(other.stats);
         self.states.extend(other.states);
@@ -801,7 +797,7 @@ pub struct Applied<'a> {
     pub entry: &'a BuffEntry,
     pub target: EffectRecipient,
     pub outcome: EffectOutcome,
-    pub(crate) condition_deps: ConditionDeps<'a>,
+    pub(crate) deps: EffectDeps<'a>,
 }
 
 struct Contexts<'a> {
@@ -847,26 +843,37 @@ impl Contexts<'_> {
         })
     }
 
-    fn read(
+    fn read_tracked(
         &self,
         stage: ReadStage,
         owner: StatOwner,
         stat: StatKey,
         candidate: Candidate<'_>,
+        effect_phase: Phase,
+        deps: Option<&mut EffectDeps<'_>>,
     ) -> Result<f64> {
         let panels = match stage {
             ReadStage::Base => self.base,
             ReadStage::PreCombat => self.pre,
             ReadStage::CombatBeforeConversion => self.combat,
         };
-        Ok(panels.get(owner_target(owner, candidate)?)?[stat.panel_key()])
+        let recipient = owner_target(owner, candidate)?;
+        let key = stat.panel_key();
+        let value = panels.get(recipient)?[key];
+        if let Some(deps) = deps {
+            deps.stats
+                .push((recipient, read_stage_for_phase(stage, effect_phase), key));
+        }
+        Ok(value)
     }
 
-    fn condition(
+    fn eval_condition<'a>(
         &self,
-        condition: &Condition,
-        candidate: Candidate<'_>,
-        states: &Blackboard<'_>,
+        condition: &'a Condition,
+        candidate: Candidate<'a>,
+        states: &Blackboard<'a>,
+        effect_phase: Phase,
+        mut deps: Option<&mut EffectDeps<'a>>,
     ) -> Result<bool> {
         let others = |slot| source_slot(&candidate.entry.source) != Some(slot);
         let matches_team = |only_others: bool, predicate: &dyn Fn(&AgentRecord) -> bool| {
@@ -883,23 +890,58 @@ impl Contexts<'_> {
             Condition::Always => true,
             Condition::And(children) => {
                 for child in children {
-                    if !self.condition(child, candidate, states)? {
+                    if !self.eval_condition(
+                        child,
+                        candidate,
+                        states,
+                        effect_phase,
+                        deps.as_deref_mut(),
+                    )? {
                         return Ok(false);
                     }
                 }
                 true
             }
             Condition::Or(children) => {
+                let mut failed_deps = deps.as_ref().map(|_| EffectDeps::default());
                 for child in children {
-                    if self.condition(child, candidate, states)? {
+                    let mut child_deps = deps.as_ref().map(|_| EffectDeps::default());
+                    if self.eval_condition(
+                        child,
+                        candidate,
+                        states,
+                        effect_phase,
+                        child_deps.as_mut(),
+                    )? {
+                        if let (Some(deps), Some(child_deps)) = (deps, child_deps) {
+                            deps.extend(child_deps);
+                        }
                         return Ok(true);
                     }
+                    if let (Some(failed), Some(child_deps)) = (failed_deps.as_mut(), child_deps) {
+                        failed.extend(child_deps);
+                    }
+                }
+                if let (Some(deps), Some(failed)) = (deps, failed_deps) {
+                    deps.extend(failed);
                 }
                 false
             }
-            Condition::Not(child) => !self.condition(child, candidate, states)?,
-            Condition::HasTag(tag) => visible_state_recipients(candidate, self.event, tag)
-                .any(|recipient| states.contains(&(recipient, tag))),
+            Condition::Not(child) => {
+                !self.eval_condition(child, candidate, states, effect_phase, deps)?
+            }
+            Condition::HasTag(tag) => {
+                if let Some(recipient) = visible_state_recipients(candidate, self.event, tag)
+                    .find(|&recipient| states.contains(&(recipient, tag)))
+                {
+                    if let Some(deps) = deps {
+                        deps.states.push((recipient, tag));
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
             Condition::HitHasTag(tag) => self.event.state_tags.contains(tag),
             Condition::TargetStunned => self.event.target_stunned,
             Condition::TargetHpAtLeast(minimum) => {
@@ -925,7 +967,9 @@ impl Contexts<'_> {
                 stat,
                 stage,
                 minimum,
-            } => self.read(*stage, *owner, *stat, candidate)? >= *minimum,
+            } => {
+                self.read_tracked(*stage, *owner, *stat, candidate, effect_phase, deps)? >= *minimum
+            }
             Condition::TeamHasSpecialty(value) => {
                 matches_team(false, &|record| record.specialty == *value)
             }
@@ -973,84 +1017,6 @@ impl Contexts<'_> {
             Condition::SourceEntryStacksAtLeast { id, minimum } => self
                 .source_entry(candidate.entry, id)
                 .is_some_and(|entry| entry.control.stacks >= *minimum),
-        })
-    }
-
-    fn condition_with_deps<'a>(
-        &self,
-        condition: &'a Condition,
-        candidate: Candidate<'a>,
-        states: &Blackboard<'a>,
-        phase: Phase,
-    ) -> Result<(bool, ConditionDeps<'a>)> {
-        Ok(match condition {
-            Condition::And(children) => {
-                let mut deps = ConditionDeps::default();
-                for child in children {
-                    let (matched, child_deps) =
-                        self.condition_with_deps(child, candidate, states, phase)?;
-                    deps.extend(child_deps);
-                    if !matched {
-                        return Ok((false, deps));
-                    }
-                }
-                (true, deps)
-            }
-            Condition::Or(children) => {
-                let mut all_deps = ConditionDeps::default();
-                for child in children {
-                    let (matched, child_deps) =
-                        self.condition_with_deps(child, candidate, states, phase)?;
-                    if matched {
-                        return Ok((true, child_deps));
-                    }
-                    all_deps.extend(child_deps);
-                }
-                (false, all_deps)
-            }
-            Condition::Not(child) => {
-                let (matched, child_deps) =
-                    self.condition_with_deps(child, candidate, states, phase)?;
-                (!matched, child_deps)
-            }
-            Condition::HasTag(tag) => {
-                match visible_state_recipients(candidate, self.event, tag)
-                    .find(|&recipient| states.contains(&(recipient, tag)))
-                {
-                    Some(recipient) => (
-                        true,
-                        ConditionDeps {
-                            stats: Vec::new(),
-                            states: vec![(recipient, tag)],
-                        },
-                    ),
-                    None => (false, ConditionDeps::default()),
-                }
-            }
-            Condition::StatAtLeast {
-                owner,
-                stat,
-                stage,
-                minimum,
-            } => {
-                let value = self.read(*stage, *owner, *stat, candidate)?;
-                let recipient = owner_target(*owner, candidate)?;
-                (
-                    value >= *minimum,
-                    ConditionDeps {
-                        stats: vec![(
-                            recipient,
-                            read_stage_for_phase(*stage, phase),
-                            stat.panel_key(),
-                        )],
-                        states: Vec::new(),
-                    },
-                )
-            }
-            _ => (
-                self.condition(condition, candidate, states)?,
-                ConditionDeps::default(),
-            ),
         })
     }
 }
@@ -1280,6 +1246,7 @@ fn compute<'a>(
     candidates: &[Candidate<'a>],
     ctx: &Contexts<'_>,
     registry: &CustomRuleRegistry,
+    record_deps: bool,
 ) -> Result<(Deltas, Blackboard<'a>, Vec<Applied<'a>>)> {
     let mut deltas = Deltas::default();
     let mut tags = BTreeSet::new();
@@ -1287,6 +1254,7 @@ fn compute<'a>(
     for index in selected {
         let candidate = candidates[index];
         let entry = candidate.entry;
+        let mut deps = EffectDeps::default();
         let outcome = match &entry.effect.payload {
             EffectPayload::Informational => continue,
             EffectPayload::EnergyGainBonus(value) => {
@@ -1323,6 +1291,7 @@ fn compute<'a>(
                 step_size,
                 subtract_pre_combat,
             } => {
+                let effect_phase = phase(&entry.effect.payload);
                 let mut offset = 0.0;
                 let mut ratio = *ratio;
                 let mut cap = *absolute_cap;
@@ -1355,9 +1324,26 @@ fn compute<'a>(
                     let value = (points * ratio + offset) * stack_multiplier(entry);
                     cap.map_or(value, |cap| value.clamp(-cap, cap))
                 };
-                let value = convert(ctx.read(*from_stage, *from_owner, *from, candidate)?);
+                let deps_slot = record_deps.then_some(&mut deps);
+                let source_value = ctx.read_tracked(
+                    *from_stage,
+                    *from_owner,
+                    *from,
+                    candidate,
+                    effect_phase,
+                    deps_slot,
+                )?;
+                let value = convert(source_value);
                 let prior = if *subtract_pre_combat {
-                    convert(ctx.read(ReadStage::PreCombat, *from_owner, *from, candidate)?)
+                    let deps_slot = record_deps.then_some(&mut deps);
+                    convert(ctx.read_tracked(
+                        ReadStage::PreCombat,
+                        *from_owner,
+                        *from,
+                        candidate,
+                        effect_phase,
+                        deps_slot,
+                    )?)
                 } else {
                     0.0
                 };
@@ -1424,7 +1410,7 @@ fn compute<'a>(
             entry,
             target: candidate.target,
             outcome,
-            condition_deps: ConditionDeps::default(),
+            deps,
         });
     }
     Ok((deltas, tags, active))
@@ -1539,18 +1525,33 @@ fn resolve_snapshot<'a>(
             combat: &baseline,
             toggles: &toggles,
         };
-        let (pre_deltas, _, mut active) =
-            compute(in_phase(Phase::PreDirect), &candidates, &ctx, registry)?;
+        let (pre_deltas, _, mut active) = compute(
+            in_phase(Phase::PreDirect),
+            &candidates,
+            &ctx,
+            registry,
+            false,
+        )?;
         let pre_before_conversion =
             panel::pre_combat_adjusted(party, &pre_deltas, include_adjustment);
         ctx.pre = &pre_before_conversion;
         ctx.combat = &pre_before_conversion;
-        let (conversion, _, applied) =
-            compute(in_phase(Phase::PreConvert), &candidates, &ctx, registry)?;
+        let (conversion, _, applied) = compute(
+            in_phase(Phase::PreConvert),
+            &candidates,
+            &ctx,
+            registry,
+            keep_trace,
+        )?;
         active.extend(applied);
 
-        let (mut measured, _, _) =
-            compute(panel_selected.iter().copied(), &candidates, &ctx, registry)?;
+        let (mut measured, _, _) = compute(
+            panel_selected.iter().copied(),
+            &candidates,
+            &ctx,
+            registry,
+            false,
+        )?;
         let panel_delta = if let PanelConversion::Difference(previous) = panel_conversion {
             for (current, previous) in measured.iter_mut().zip(previous) {
                 for (value, previous) in current.0.iter_mut().zip(previous.0) {
@@ -1581,6 +1582,7 @@ fn resolve_snapshot<'a>(
             &candidates,
             &ctx,
             registry,
+            false,
         )?;
         active.extend(applied);
         let combat = panel::combat(&pre_combat, &combat_deltas);
@@ -1600,12 +1602,24 @@ fn resolve_snapshot<'a>(
                 Phase::CombatDirect | Phase::CombatConvert => (&ctx, &states),
             };
             if eligible(candidate, phase, party)
-                && context.condition(&candidate.entry.effect.condition, candidate, states)?
+                && context.eval_condition(
+                    &candidate.entry.effect.condition,
+                    candidate,
+                    states,
+                    phase,
+                    None,
+                )?
             {
                 contenders.push(index);
             } else if measure_conversion
                 && panel_conversion_candidate(candidate, phase, party)
-                && context.condition(&candidate.entry.effect.condition, candidate, states)?
+                && context.eval_condition(
+                    &candidate.entry.effect.condition,
+                    candidate,
+                    states,
+                    phase,
+                    None,
+                )?
             {
                 panel_contenders.push(index);
             }
@@ -1625,10 +1639,16 @@ fn resolve_snapshot<'a>(
                 .collect()
         };
         if winners == selected && panel_winners == panel_selected {
-            let (_, _, applied) = compute(direct.filter(is_custom), &candidates, &ctx, registry)?;
+            let (_, _, applied) =
+                compute(direct.filter(is_custom), &candidates, &ctx, registry, false)?;
             active.extend(applied);
-            let (conversion, _, applied) =
-                compute(in_phase(Phase::CombatConvert), &candidates, &ctx, registry)?;
+            let (conversion, _, applied) = compute(
+                in_phase(Phase::CombatConvert),
+                &candidates,
+                &ctx,
+                registry,
+                keep_trace,
+            )?;
             panel::add_deltas(&mut combat_deltas, &conversion);
             active.extend(applied);
             if keep_trace {
@@ -1642,14 +1662,13 @@ fn resolve_snapshot<'a>(
                         entry: item.entry,
                         target: item.target,
                     };
-                    item.condition_deps = context
-                        .condition_with_deps(
-                            &item.entry.effect.condition,
-                            candidate,
-                            active_states,
-                            effect_phase,
-                        )?
-                        .1;
+                    context.eval_condition(
+                        &item.entry.effect.condition,
+                        candidate,
+                        active_states,
+                        effect_phase,
+                        Some(&mut item.deps),
+                    )?;
                 }
             }
             break (

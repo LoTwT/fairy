@@ -8,6 +8,7 @@ use crate::{
     anomaly,
     direct::{self, Hit, Rules, Zones},
     effects::{self, CustomRuleRegistry, Event, Resolution},
+    observe::{EvalObserver, HitObservation, RuleUsage, TurbulenceParamSources},
     panel::{self, Panels, Party},
 };
 
@@ -909,7 +910,9 @@ impl Prepared<'_> {
         }
         let active_effect =
             |entry: &&effects::Applied<'_>| applies_to_event(entry.target, attack.attribution);
-        let (kind, element) = event_overrides(event, &resolution.active)?;
+        let mut top_override_effects = trace.is_some().then(Vec::new);
+        let (kind, element) =
+            event_overrides(event, &resolution.active, top_override_effects.as_mut())?;
         let contributor_weights = if !direct::is_direct(kind)
             && event.attribution.anomaly_provider.is_none()
             && !attack.combo.context.contributions.is_empty()
@@ -946,7 +949,14 @@ impl Prepared<'_> {
         } else {
             Vec::new()
         };
-        let rules = event_rules(event, kind, &resolution.active, &contributor_weights)?;
+        let mut top_rule_sources = trace.is_some().then(RuleSources::default);
+        let rules = event_rules(
+            event,
+            kind,
+            &resolution.active,
+            &contributor_weights,
+            top_rule_sources.as_mut(),
+        )?;
         let mut totals = FastPath::default();
         let mut segments = Vec::new();
         let mut sample_traces = Vec::new();
@@ -991,10 +1001,23 @@ impl Prepared<'_> {
             if let (Some(sample), Some(panels)) = (&sample_resolution, panels.as_deref_mut()) {
                 panels.record(sample)?;
             }
+            let mut sample_override_effects = None;
+            let mut sample_rule_sources = None;
             let (sample_element, sample_rules) = if let Some(event) = sample_event {
-                let (sample_kind, sample_element) = event_overrides(event, &active_panels.active)?;
+                let mut overrides = trace.is_some().then(Vec::new);
+                let (sample_kind, sample_element) =
+                    event_overrides(event, &active_panels.active, overrides.as_mut())?;
                 ensure!(sample_kind == kind, "虚曜样本不能改变整个耀变的伤害路径");
-                let sample_rules = event_rules(event, sample_kind, &active_panels.active, &[])?;
+                let mut sources = trace.is_some().then(RuleSources::default);
+                let sample_rules = event_rules(
+                    event,
+                    sample_kind,
+                    &active_panels.active,
+                    &[],
+                    sources.as_mut(),
+                )?;
+                sample_override_effects = overrides;
+                sample_rule_sources = sources;
                 (sample_element, sample_rules)
             } else {
                 (element, rules)
@@ -1112,170 +1135,57 @@ impl Prepared<'_> {
                 policy: &self.input.policy,
             };
             let segment_start = segments.len();
-            let mut evaluated_segments = Vec::new();
-            let mut sample_has_daze = false;
-            let mut sample_has_buildup = false;
-            let mut sample_zone_clamped = false;
-            for (segment_index, &segment) in attack.skill.segments.iter().enumerate() {
-                if segment
-                    .unlock
-                    .unmatched_agent_training(&owner.input.training)
-                    .is_some()
-                {
-                    continue;
+            let seg_inputs = SampleSegmentInputs {
+                attack: &attack,
+                owner_element: owner.record.element,
+                owner_training: &owner.input.training,
+                level,
+                distance,
+                hit,
+                trigger: &trigger.stats,
+                active: &active_panels.active,
+                provider_slot,
+            };
+            if let Some(trace) = trace.as_deref_mut() {
+                let mut obs = HitObservation::default();
+                let evaluated_count = evaluate_sample_segments(
+                    &seg_inputs,
+                    &mut obs,
+                    &mut totals,
+                    Some(&mut segments),
+                )?;
+                if evaluated_count > 0 {
+                    turbulence_sources.merge(obs.turbulence_sources);
+                    let active_override_effects = if sample_event.is_some() {
+                        sample_override_effects.as_deref()
+                    } else {
+                        top_override_effects.as_deref()
+                    };
+                    let active_rule_sources = if sample_event.is_some() {
+                        sample_rule_sources.as_ref()
+                    } else {
+                        top_rule_sources.as_ref()
+                    };
+                    record_sample_notices(
+                        trace,
+                        &obs,
+                        &SampleNoticeContext {
+                            kind,
+                            attack: &attack,
+                            evidence,
+                            active: &active_panels.active,
+                            override_effects: active_override_effects.unwrap_or(&[]),
+                            rule_sources: active_rule_sources
+                                .expect("rule sources tracked when trace is enabled"),
+                            provider_slot,
+                            panel_provider_slots: &panel_provider_slots,
+                            trigger_slot,
+                            radiance_sample_count: samples.len(),
+                        },
+                    );
                 }
-                if segment.finalization && !attack.combo.include_secondary_damage {
-                    continue;
-                }
-                let mut zones = if direct::is_direct(kind) {
-                    direct::evaluate_segment(hit, segment, level, segment_index)?
-                } else {
-                    let mut segment = segment;
-                    let levels = f64::from(level - 1);
-                    segment.multiplier += segment.growth * levels;
-                    if let Some(polarity) = &mut segment.polarity {
-                        polarity.proficiency_multiplier += polarity.proficiency_growth * levels;
-                    }
-                    if kind == DamageType::Turbulence
-                        && let Some(values) = attack.combo.context.turbulence_coefficients
-                    {
-                        ensure!(
-                            values.base.is_finite() && values.base >= 0.0,
-                            "乱流基础倍率无效"
-                        );
-                        segment.multiplier = values.base;
-                        segment.time_compensation = Some(values.compensation);
-                    }
-                    if kind == DamageType::Turbulence && trace.is_some() {
-                        turbulence_sources.record_segment(
-                            segment.multiplier,
-                            segment.time_compensation.is_some(),
-                        );
-                    }
-                    anomaly::evaluate(
-                        hit,
-                        &trigger.stats,
-                        segment,
-                        attack.combo.context.remaining_seconds,
-                    )?
-                };
-                if direct::is_direct(kind) && kind != DamageType::TrueDamage {
-                    zones.special *= distance;
-                }
-                let uncritical = zones.uncritical_damage().max(0.0);
-                let repetitions = attack.repetitions as f64;
-                let daze_base = match kind {
-                    DamageType::Disorder | DamageType::PolarityDisorder => 2.0,
-                    DamageType::TrueDamage => 0.0,
-                    _ => segment.daze + segment.daze_growth * f64::from(level - 1),
-                };
-                let daze = match kind {
-                    DamageType::Disorder | DamageType::PolarityDisorder => {
-                        direct::daze(hit, daze_base) * anomaly::disorder_daze_level(hit.level)
-                    }
-                    DamageType::TrueDamage => 0.0,
-                    _ => {
-                        direct::daze(hit, daze_base)
-                            * if direct::is_direct(kind) {
-                                distance
-                            } else {
-                                1.0
-                            }
-                    }
-                };
-                let buildup_applicable = direct::is_direct(kind)
-                    && kind != DamageType::TrueDamage
-                    && (sample_element != Element::Physical
-                        || matches!(owner.record.element, Element::Physical | Element::HonedEdge));
-                let buildup = if buildup_applicable {
-                    let elemental_reduction = active_panels
-                        .active
-                        .iter()
-                        .filter(active_effect)
-                        .filter_map(|effect| match effect.outcome {
-                            EffectOutcome::ElementalBuildupResistanceReduction {
-                                element,
-                                value,
-                            } if element == resistance_element => Some(value),
-                            _ => None,
-                        })
-                        .sum();
-                    direct::buildup_with_elemental_reduction(
-                        hit,
-                        segment.buildup,
-                        elemental_reduction,
-                    ) * distance
-                } else {
-                    0.0
-                };
-                let values = FastPath {
-                    damage: zones.crit.expected() * uncritical * repetitions,
-                    displayed_damage: zones.crit.expected_display(uncritical) * repetitions,
-                    daze: daze * repetitions,
-                    buildup: buildup * repetitions,
-                };
-                ensure!(
-                    [
-                        values.damage,
-                        values.displayed_damage,
-                        values.daze,
-                        values.buildup
-                    ]
-                    .iter()
-                    .all(|value| value.is_finite()),
-                    "伤害结算溢出"
-                );
-                totals.accumulate(values);
-                if trace.is_some() {
-                    evaluated_segments.push((segment_index, segment));
-                    if daze_base > 0.0 {
-                        sample_has_daze = true;
-                        sample_zone_clamped |= direct::daze_zone_bounds_clamped(hit, daze_base);
-                    }
-                    if buildup_applicable && segment.buildup > 0.0 {
-                        sample_has_buildup = true;
-                        sample_zone_clamped |=
-                            direct::buildup_zone_bounds_clamped(hit, segment.buildup);
-                    }
-                    segments.push(SegmentTrace {
-                        zones,
-                        totals: values,
-                        element: sample_element,
-                        anomaly_provider: provider_slot.filter(|_| !direct::is_direct(kind)),
-                    });
-                }
-            }
-            if let Some(trace) = trace.as_mut()
-                && !evaluated_segments.is_empty()
-            {
-                sample_zone_clamped |= if direct::is_direct(kind) {
-                    direct::segment_zone_bounds_clamped(hit)
-                } else {
-                    anomaly::zone_bounds_clamped(hit, &trigger.stats)
-                };
-                let sample_contributors = if sample.is_some() {
-                    &[][..]
-                } else {
-                    &contributor_weights[..]
-                };
-                add_sample_notices(
-                    trace,
-                    &SampleNoticeContext {
-                        hit,
-                        attack: &attack,
-                        evidence,
-                        active: &active_panels.active,
-                        provider_slot,
-                        panel_provider_slots: &panel_provider_slots,
-                        trigger_slot,
-                        contributor_weights: sample_contributors,
-                        evaluated_segments: &evaluated_segments,
-                        has_daze: sample_has_daze,
-                        has_buildup: sample_has_buildup,
-                        zone_clamped: sample_zone_clamped,
-                        radiance_sample_count: samples.len(),
-                    },
-                );
+            } else {
+                evaluate_sample_segments(&seg_inputs, &mut (), &mut totals, None)?;
             }
             if trace.is_some()
                 && let (Some(sample), Some(resolution)) = (sample, &mut sample_resolution)
@@ -1381,6 +1291,195 @@ impl Prepared<'_> {
     }
 }
 
+struct SampleSegmentInputs<'a> {
+    attack: &'a Attack<'a>,
+    owner_element: Element,
+    owner_training: &'a AgentTraining,
+    level: u8,
+    distance: f64,
+    hit: Hit<'a>,
+    trigger: &'a StatSheet,
+    active: &'a [effects::Applied<'a>],
+    provider_slot: Option<AgentSlot>,
+}
+
+fn evaluate_sample_segments<O: EvalObserver>(
+    inputs: &SampleSegmentInputs<'_>,
+    obs: &mut O,
+    totals: &mut FastPath,
+    mut segments: Option<&mut Vec<SegmentTrace>>,
+) -> Result<usize> {
+    let kind = inputs.hit.kind;
+    let sample_element = inputs.hit.element;
+    let resistance_element = inputs.hit.resistance_element;
+    let mut evaluated_count = 0usize;
+    for (segment_index, &segment) in inputs.attack.skill.segments.iter().enumerate() {
+        if segment
+            .unlock
+            .unmatched_agent_training(inputs.owner_training)
+            .is_some()
+        {
+            continue;
+        }
+        if segment.finalization && !inputs.attack.combo.include_secondary_damage {
+            continue;
+        }
+        evaluated_count += 1;
+        let mut zones = if direct::is_direct(kind) {
+            direct::evaluate_segment_observed(
+                inputs.hit,
+                segment,
+                inputs.level,
+                segment_index,
+                obs,
+            )?
+        } else {
+            let mut segment = segment;
+            let levels = f64::from(inputs.level - 1);
+            segment.multiplier += segment.growth * levels;
+            if let Some(polarity) = &mut segment.polarity {
+                polarity.proficiency_multiplier += polarity.proficiency_growth * levels;
+            }
+            if kind == DamageType::Turbulence
+                && let Some(values) = inputs.attack.combo.context.turbulence_coefficients
+            {
+                ensure!(
+                    values.base.is_finite() && values.base >= 0.0,
+                    "乱流基础倍率无效"
+                );
+                segment.multiplier = values.base;
+                segment.time_compensation = Some(values.compensation);
+            }
+            anomaly::evaluate_observed(
+                inputs.hit,
+                inputs.trigger,
+                segment,
+                inputs.attack.combo.context.remaining_seconds,
+                obs,
+            )?
+        };
+        if direct::is_direct(kind) && kind != DamageType::TrueDamage {
+            zones.special *= inputs.distance;
+        }
+        let uncritical = zones.uncritical_damage().max(0.0);
+        let repetitions = inputs.attack.repetitions as f64;
+        let daze_base = match kind {
+            DamageType::Disorder | DamageType::PolarityDisorder => 2.0,
+            DamageType::TrueDamage => 0.0,
+            _ => segment.daze + segment.daze_growth * f64::from(inputs.level - 1),
+        };
+        let daze = match kind {
+            DamageType::Disorder | DamageType::PolarityDisorder => {
+                direct::daze_observed(inputs.hit, daze_base, obs)
+                    * anomaly::disorder_daze_level(inputs.hit.level)
+            }
+            DamageType::TrueDamage => 0.0,
+            _ => {
+                direct::daze_observed(inputs.hit, daze_base, obs)
+                    * if direct::is_direct(kind) {
+                        inputs.distance
+                    } else {
+                        1.0
+                    }
+            }
+        };
+        let buildup_applicable = direct::is_direct(kind)
+            && kind != DamageType::TrueDamage
+            && (sample_element != Element::Physical
+                || matches!(inputs.owner_element, Element::Physical | Element::HonedEdge));
+        let buildup = if buildup_applicable && segment.buildup > 0.0 {
+            let mut elemental_reduction = 0.0;
+            for (effect_index, effect) in inputs.active.iter().enumerate() {
+                if applies_to_event(effect.target, inputs.attack.attribution)
+                    && let EffectOutcome::ElementalBuildupResistanceReduction { element, value } =
+                        effect.outcome
+                    && element == resistance_element
+                {
+                    elemental_reduction += value;
+                    if value.abs() > NOTICE_EPSILON {
+                        obs.mark_active_effect(effect_index);
+                    }
+                }
+            }
+            direct::buildup_observed(inputs.hit, segment.buildup, elemental_reduction, obs)
+                * inputs.distance
+        } else {
+            0.0
+        };
+        let values = FastPath {
+            damage: zones.crit.expected() * uncritical * repetitions,
+            displayed_damage: zones.crit.expected_display(uncritical) * repetitions,
+            daze: daze * repetitions,
+            buildup: buildup * repetitions,
+        };
+        ensure!(
+            [
+                values.damage,
+                values.displayed_damage,
+                values.daze,
+                values.buildup
+            ]
+            .iter()
+            .all(|value| value.is_finite()),
+            "伤害结算溢出"
+        );
+        totals.accumulate(values);
+        if let Some(segments) = segments.as_deref_mut() {
+            segments.push(SegmentTrace {
+                zones,
+                totals: values,
+                element: sample_element,
+                anomaly_provider: inputs.provider_slot.filter(|_| !direct::is_direct(kind)),
+            });
+        }
+    }
+    Ok(evaluated_count)
+}
+
+struct RuleSources {
+    by_usage: [Vec<usize>; RuleUsage::COUNT],
+    segment_direct_multipliers: Vec<(u8, usize)>,
+}
+
+impl Default for RuleSources {
+    fn default() -> Self {
+        Self {
+            by_usage: std::array::from_fn(|_| Vec::new()),
+            segment_direct_multipliers: Vec::new(),
+        }
+    }
+}
+
+impl RuleSources {
+    fn record(&mut self, usage: RuleUsage, effect_index: usize) {
+        self.by_usage[usage.index()].push(effect_index);
+    }
+
+    fn extend(&mut self, usage: RuleUsage, effect_indices: impl IntoIterator<Item = usize>) {
+        self.by_usage[usage.index()].extend(effect_indices);
+    }
+
+    fn record_segment_direct_multiplier(&mut self, segment_index: u8, effect_index: usize) {
+        self.segment_direct_multipliers
+            .push((segment_index, effect_index));
+    }
+
+    fn mark_used(&self, obs: &HitObservation, relevant: &mut [bool]) {
+        for usage in RuleUsage::ALL {
+            if obs.used_rule(usage) {
+                for &idx in &self.by_usage[usage.index()] {
+                    relevant[idx] = true;
+                }
+            }
+        }
+        for &(seg_idx, effect_idx) in &self.segment_direct_multipliers {
+            if obs.used_segment_direct_multipliers.contains(&seg_idx) {
+                relevant[effect_idx] = true;
+            }
+        }
+    }
+}
+
 fn record_disabled(enabled: &mut [ResolvedEffect], disabled: &[ResolvedEffect]) {
     for effect in enabled {
         effect.disabled_outcome = disabled
@@ -1397,13 +1496,14 @@ fn applies_to_event(target: EffectRecipient, attribution: HitAttribution) -> boo
 fn event_overrides(
     event: Event<'_>,
     effects: &[effects::Applied<'_>],
+    mut used_effects: Option<&mut Vec<usize>>,
 ) -> Result<(DamageType, Element)> {
     let mut kind = None;
     let mut element = None;
-    for effect in effects
-        .iter()
-        .filter(|effect| applies_to_event(effect.target, event.attribution))
-    {
+    for (index, effect) in effects.iter().enumerate() {
+        if !applies_to_event(effect.target, event.attribution) {
+            continue;
+        }
         if let EffectOutcome::Rule { rule } = effect.outcome {
             match rule {
                 PipelineRule::OverrideDamageType(value) => {
@@ -1412,6 +1512,9 @@ fn event_overrides(
                         "伤害类型覆写冲突"
                     );
                     kind = Some(value);
+                    if let Some(used) = used_effects.as_deref_mut() {
+                        used.push(index);
+                    }
                 }
                 PipelineRule::OverrideElement(value) => {
                     ensure!(
@@ -1419,6 +1522,9 @@ fn event_overrides(
                         "伤害元素覆写冲突"
                     );
                     element = Some(value);
+                    if let Some(used) = used_effects.as_deref_mut() {
+                        used.push(index);
+                    }
                 }
                 _ => {}
             }
@@ -1435,6 +1541,7 @@ fn event_rules(
     kind: DamageType,
     effects: &[effects::Applied<'_>],
     contributor_weights: &[(AgentSlot, f64)],
+    mut sources: Option<&mut RuleSources>,
 ) -> Result<Rules> {
     let owner = Some(event.attribution.owner);
     let (provider, trigger) = if direct::is_direct(kind) {
@@ -1460,7 +1567,8 @@ fn event_rules(
     // Weight team-scoped special multipliers by the actual contributing slots that receive them.
     let mut virtual_specials: BTreeMap<&str, f64> = BTreeMap::new();
     let mut virtual_skip_defense_slots: BTreeSet<AgentSlot> = BTreeSet::new();
-    for effect in effects {
+    let mut virtual_skip_defense_effects: Vec<usize> = Vec::new();
+    for (index, effect) in effects.iter().enumerate() {
         let applies = |slot: Option<AgentSlot>| {
             effect.target == EffectRecipient::Enemy
                 || slot.map(EffectRecipient::Agent) == Some(effect.target)
@@ -1471,16 +1579,31 @@ fn event_rules(
         match effect.outcome {
             EffectOutcome::Rule {
                 rule: PipelineRule::AllowAnomalyCrit,
-            } if applies(trigger) => rules.allow_anomaly_crit = true,
+            } if applies(trigger) => {
+                rules.allow_anomaly_crit = true;
+                if let Some(sources) = sources.as_deref_mut() {
+                    sources.record(RuleUsage::AllowAnomalyCrit, index);
+                }
+            }
             EffectOutcome::Rule {
                 rule: PipelineRule::AnomalyTriggerDefenseIgnore(value),
             } if !direct::is_direct(kind) && applies(trigger) => {
                 rules.anomaly_trigger_defense_ignore += value;
+                if value.abs() > NOTICE_EPSILON
+                    && let Some(sources) = sources.as_deref_mut()
+                {
+                    sources.record(RuleUsage::AnomalyTriggerDefenseIgnore, index);
+                }
             }
             EffectOutcome::Rule {
                 rule: PipelineRule::AnomalyTriggerResistancePenetration(value),
             } if !direct::is_direct(kind) && applies(trigger) => {
                 rules.anomaly_trigger_resistance_penetration += value;
+                if value.abs() > NOTICE_EPSILON
+                    && let Some(sources) = sources.as_deref_mut()
+                {
+                    sources.record(RuleUsage::AnomalyTriggerResistancePenetration, index);
+                }
             }
             EffectOutcome::Rule {
                 rule:
@@ -1490,20 +1613,36 @@ fn event_rules(
                     },
             } if direct::is_direct(kind) && applies(owner) => {
                 rules.add_segment_direct_multiplier(segment_index, amount)?;
+                if amount.abs() > NOTICE_EPSILON
+                    && let Some(sources) = sources.as_deref_mut()
+                {
+                    sources.record_segment_direct_multiplier(segment_index, index);
+                }
             }
             EffectOutcome::Rule {
                 rule: PipelineRule::ForceCritical,
-            } if applies(owner) => rules.force_critical = true,
+            } if applies(owner) => {
+                rules.force_critical = true;
+                if let Some(sources) = sources.as_deref_mut() {
+                    sources.record(RuleUsage::ForceCritical, index);
+                }
+            }
             EffectOutcome::Rule {
                 rule: PipelineRule::SkipDefense,
             } => {
                 if applies(provider) {
                     rules.skip_defense = true;
+                    if let Some(sources) = sources.as_deref_mut() {
+                        sources.record(RuleUsage::SkipDefense, index);
+                    }
                 } else if virtual_team
                     && let EffectRecipient::Agent(slot) = effect.target
                     && contributor_weight(effect.target) > 0.0
                 {
                     virtual_skip_defense_slots.insert(slot);
+                    if sources.is_some() {
+                        virtual_skip_defense_effects.push(index);
+                    }
                 }
             }
             EffectOutcome::Rule {
@@ -1514,6 +1653,9 @@ fn event_rules(
                         .veil_vulnerability_bonus_cap
                         .map_or(bonus_cap, |cap| cap.max(bonus_cap)),
                 );
+                if let Some(sources) = sources.as_deref_mut() {
+                    sources.record(RuleUsage::VeilVulnerability, index);
+                }
             }
             EffectOutcome::Rule {
                 rule: PipelineRule::DisorderStunMultiplierFloor(floor),
@@ -1527,27 +1669,61 @@ fn event_rules(
                         .disorder_stun_multiplier_floor
                         .map_or(floor, |current| current.max(floor)),
                 );
+                if let Some(sources) = sources.as_deref_mut() {
+                    sources.record(RuleUsage::DisorderStunFloor, index);
+                }
             }
             EffectOutcome::Rule {
                 rule: PipelineRule::SelfRadiance,
-            } if applies(owner) => rules.self_radiance = true,
+            } if applies(owner) => {
+                rules.self_radiance = true;
+                if let Some(sources) = sources.as_deref_mut() {
+                    sources.record(RuleUsage::SelfRadiance, index);
+                }
+            }
             EffectOutcome::Multiplier { bucket, value } => {
-                let (target, slot) = match bucket {
-                    MultiplierBucket::Special => (&mut rules.special, provider),
-                    MultiplierBucket::Imbue => (&mut rules.imbue, owner),
-                    MultiplierBucket::Sheer => (&mut rules.sheer, owner),
-                    MultiplierBucket::Sharpen => (&mut rules.sharpen, owner),
-                    MultiplierBucket::SkillCorrection => (&mut rules.skill_correction, owner),
-                    MultiplierBucket::Alteration => (&mut rules.alteration, trigger),
+                let (target, slot, usage) = match bucket {
+                    MultiplierBucket::Special => {
+                        (&mut rules.special, provider, RuleUsage::SpecialMultiplier)
+                    }
+                    MultiplierBucket::Imbue => {
+                        (&mut rules.imbue, owner, RuleUsage::ImbueMultiplier)
+                    }
+                    MultiplierBucket::Sheer => {
+                        (&mut rules.sheer, owner, RuleUsage::SheerMultiplier)
+                    }
+                    MultiplierBucket::Sharpen => {
+                        (&mut rules.sharpen, owner, RuleUsage::SharpenMultiplier)
+                    }
+                    MultiplierBucket::SkillCorrection => (
+                        &mut rules.skill_correction,
+                        owner,
+                        RuleUsage::SkillCorrectionMultiplier,
+                    ),
+                    MultiplierBucket::Alteration => (
+                        &mut rules.alteration,
+                        trigger,
+                        RuleUsage::AlterationMultiplier,
+                    ),
                 };
                 if applies(slot) {
                     *target *= (1.0 + value).max(0.0);
+                    if value.abs() > NOTICE_EPSILON
+                        && let Some(sources) = sources.as_deref_mut()
+                    {
+                        sources.record(usage, index);
+                    }
                 } else if bucket == MultiplierBucket::Special && virtual_team {
                     let weight = contributor_weight(effect.target);
                     if weight > 0.0 {
                         *virtual_specials
                             .entry(effect.entry.id.as_str())
                             .or_insert(0.0) += value * weight;
+                        if value.abs() > NOTICE_EPSILON
+                            && let Some(sources) = sources.as_deref_mut()
+                        {
+                            sources.record(RuleUsage::SpecialMultiplier, index);
+                        }
                     }
                 }
             }
@@ -1555,12 +1731,15 @@ fn event_rules(
         }
     }
     if virtual_provider
-        && !rules.skip_defense
+        && !virtual_skip_defense_slots.is_empty()
         && contributor_weights
             .iter()
             .all(|(slot, _)| virtual_skip_defense_slots.contains(slot))
     {
         rules.skip_defense = true;
+        if let Some(sources) = sources {
+            sources.extend(RuleUsage::SkipDefense, virtual_skip_defense_effects);
+        }
     }
     for weighted_value in virtual_specials.into_values() {
         rules.special *= (1.0 + weighted_value).max(0.0);
@@ -1575,37 +1754,6 @@ fn needs_verification(evidence: EvidenceLevel) -> bool {
         evidence,
         EvidenceLevel::NeedsVerify | EvidenceLevel::Provisional
     )
-}
-
-#[derive(Clone, Copy, Default)]
-struct TurbulenceParamSources {
-    default_base: bool,
-    explicit_base: bool,
-    default_compensation: bool,
-    explicit_compensation: bool,
-}
-
-impl TurbulenceParamSources {
-    fn record_segment(&mut self, effective_multiplier: f64, has_explicit_compensation: bool) {
-        if has_explicit_compensation {
-            self.explicit_base = true;
-            self.explicit_compensation = true;
-        } else {
-            self.default_compensation = true;
-            if effective_multiplier == 0.0 {
-                self.default_base = true;
-            } else {
-                self.explicit_base = true;
-            }
-        }
-    }
-
-    fn any(self) -> bool {
-        self.default_base
-            || self.explicit_base
-            || self.default_compensation
-            || self.explicit_compensation
-    }
 }
 
 fn turbulence_policy_notice(sources: TurbulenceParamSources) -> VerificationNotice {
@@ -1754,56 +1902,82 @@ fn effect_notice(entry: &BuffEntry) -> VerificationNotice {
 }
 
 struct SampleNoticeContext<'a> {
-    hit: Hit<'a>,
+    kind: DamageType,
     attack: &'a Attack<'a>,
     evidence: EvidenceLevel,
     active: &'a [effects::Applied<'a>],
+    override_effects: &'a [usize],
+    rule_sources: &'a RuleSources,
     provider_slot: Option<AgentSlot>,
     panel_provider_slots: &'a [AgentSlot],
     trigger_slot: Option<AgentSlot>,
-    contributor_weights: &'a [(AgentSlot, f64)],
-    evaluated_segments: &'a [(usize, DamageSegment)],
-    has_daze: bool,
-    has_buildup: bool,
-    zone_clamped: bool,
     radiance_sample_count: usize,
 }
 
-fn add_sample_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
+fn record_sample_notices(
+    trace: &mut TracePath,
+    obs: &HitObservation,
+    ctx: &SampleNoticeContext<'_>,
+) {
     if needs_verification(ctx.evidence) {
         trace.record_notice(skill_notice(ctx.attack.skill, ctx.evidence));
     }
-    collect_hit_effect_notices(trace, ctx);
-    if ctx.zone_clamped {
+    let mut read_stats = BTreeMap::new();
+    for &stat in &obs.provider_stats {
+        for &slot in ctx.panel_provider_slots {
+            record_read_stat(
+                &mut read_stats,
+                EffectRecipient::Agent(slot),
+                effects::PanelReadStage::Final,
+                stat,
+            );
+        }
+    }
+    if let Some(slot) = ctx.trigger_slot {
+        for &stat in &obs.trigger_stats {
+            record_read_stat(
+                &mut read_stats,
+                EffectRecipient::Agent(slot),
+                effects::PanelReadStage::Final,
+                stat,
+            );
+        }
+    }
+    for &stat in &obs.enemy_stats {
+        record_read_stat(
+            &mut read_stats,
+            EffectRecipient::Enemy,
+            effects::PanelReadStage::Final,
+            stat,
+        );
+    }
+    let mut relevant = vec![false; ctx.active.len()];
+    for &idx in ctx.override_effects {
+        relevant[idx] = true;
+    }
+    for &idx in &obs.directly_used_effects {
+        relevant[idx] = true;
+    }
+    ctx.rule_sources.mark_used(obs, &mut relevant);
+    propagate_effect_dependencies(trace, ctx.active, relevant, read_stats, BTreeSet::new());
+    if obs.zone_clamped {
         trace.record_notice(policy_notice("policy/3.3_zone_bounds"));
     }
-    if imbue_or_damage_penalty_active(ctx.hit) {
+    if obs.imbue_or_damage_penalty {
         trace.record_notice(policy_notice("policy/imbue_and_damage_penalty"));
     }
-    if ctx.hit.kind == DamageType::Radiance
+    if ctx.kind == DamageType::Radiance
         && (ctx.radiance_sample_count > 1
             || ctx.provider_slot != Some(ctx.attack.attribution.owner)
-            || ctx.hit.element != Element::Lumen)
+            || obs.radiance_non_lumen)
     {
         trace.record_notice(policy_notice("policy/radiance_multi_sample_attribution"));
     }
-    if matches!(
-        ctx.hit.kind,
-        DamageType::AnomalyRelease | DamageType::PolarityDisorder
-    ) {
+    if obs.anomaly_attribution_policy {
         trace.record_notice(policy_notice(
             "policy/anomaly_attribution_and_additional_multiplier",
         ));
     }
-}
-
-fn imbue_or_damage_penalty_active(hit: Hit<'_>) -> bool {
-    matches!(
-        hit.kind,
-        DamageType::RegularDirect | DamageType::Sheer | DamageType::Sharpen
-    ) && (hit.stats[StatKey::PreCombatDamagePenalty].abs() > NOTICE_EPSILON
-        || hit.stats[StatKey::PreCombatImbueDamageBonus].abs() > NOTICE_EPSILON
-        || (hit.rules.imbue - 1.0).abs() > NOTICE_EPSILON)
 }
 
 fn record_read_stat(
@@ -1831,463 +2005,15 @@ fn record_read_stat(
     }
 }
 
-fn stat_owner_recipient(
-    owner: StatOwner,
-    effect: &effects::Applied<'_>,
-) -> Option<EffectRecipient> {
-    match owner {
-        StatOwner::Source => effects::source_target(&effect.entry.source),
-        StatOwner::Recipient => Some(effect.target),
-        StatOwner::Agent(slot) => Some(EffectRecipient::Agent(slot)),
-        StatOwner::Enemy => Some(EffectRecipient::Enemy),
-    }
-}
-
-fn direct_read_stats(
-    ctx: &SampleNoticeContext<'_>,
-) -> BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage> {
-    use StatKey::*;
-    let mut stats = BTreeMap::new();
-    let mut insert_final = |recipient: EffectRecipient, stat: StatKey| {
-        record_read_stat(&mut stats, recipient, effects::PanelReadStage::Final, stat);
-    };
-    let kind = ctx.hit.kind;
-    let direct_hit = direct::is_direct(kind);
-    let owner = EffectRecipient::Agent(ctx.attack.attribution.owner);
-    let providers: Vec<EffectRecipient> = ctx
-        .panel_provider_slots
-        .iter()
-        .copied()
-        .map(EffectRecipient::Agent)
-        .collect();
-    let trigger = if direct_hit {
-        Some(owner)
-    } else {
-        ctx.trigger_slot.map(EffectRecipient::Agent)
-    };
-    let enemy = EffectRecipient::Enemy;
-
-    if kind == DamageType::TrueDamage {
-        if ctx
-            .evaluated_segments
-            .iter()
-            .any(|(_, seg)| seg.enemy_hp_ratio != 0.0)
-        {
-            insert_final(enemy, PreCombatHp);
-        }
-        return stats;
-    }
-
-    if !ctx.hit.rules.skip_defense && kind != DamageType::Sheer {
-        for key in [
-            PreCombatDefense,
-            PreCombatDefensePercent,
-            PreCombatDefenseReduction,
-            PreCombatDefenseIgnore,
-            PreCombatPenetrationRate,
-        ] {
-            insert_final(enemy, key);
-        }
-        for &provider in &providers {
-            for key in [
-                PreCombatDefenseReduction,
-                PreCombatDefenseIgnore,
-                PreCombatPenetrationRate,
-                PreCombatPenetration,
-            ] {
-                insert_final(provider, key);
-            }
-        }
-    }
-
-    let (path_vuln, path_red) = if direct_hit {
-        (PreCombatDirectVulnerability, PreCombatDirectDamageReduction)
-    } else {
-        (
-            PreCombatIndirectVulnerability,
-            PreCombatIndirectDamageReduction,
-        )
-    };
-    for key in [
-        PreCombatVulnerability,
-        PreCombatDamageReduction,
-        path_vuln,
-        path_red,
-    ] {
-        insert_final(enemy, key);
-        for &provider in &providers {
-            insert_final(provider, key);
-        }
-    }
-
-    insert_final(enemy, PreCombatGlobalStunVulnerability);
-    if ctx.hit.stunned || ctx.hit.rules.veil_vulnerability_bonus_cap.is_some() {
-        insert_final(enemy, PreCombatStunnedVulnerability);
-    }
-    if ctx.hit.rules.veil_vulnerability_bonus_cap.is_none() {
-        for &provider in &providers {
-            insert_final(provider, PreCombatGlobalStunVulnerability);
-            if ctx.hit.stunned {
-                insert_final(provider, PreCombatStunnedVulnerability);
-            }
-        }
-    }
-
-    for key in [PreCombatDamageResistance, PreCombatResistanceReduction] {
-        insert_final(enemy, key);
-    }
-    for &provider in &providers {
-        for key in [PreCombatResistanceReduction, PreCombatResistancePenetration] {
-            insert_final(provider, key);
-        }
-    }
-    if kind == DamageType::Radiance
-        && let Some(trigger) = trigger
-    {
-        insert_final(trigger, PreCombatRadianceResistancePenetration);
-    }
-
-    let self_radiance = kind == DamageType::Radiance && ctx.hit.rules.self_radiance;
-    if !self_radiance {
-        insert_final(enemy, PreCombatDamageBonus);
-        let elem_stat = direct::damage_bonus_stat(ctx.hit.element);
-        for &provider in &providers {
-            insert_final(provider, PreCombatDamageBonus);
-            insert_final(provider, elem_stat);
-            if direct_hit {
-                insert_final(provider, PreCombatDamagePenalty);
-            }
-        }
-    }
-
-    for &provider in &providers {
-        insert_final(provider, PreCombatSpecialMultiplier);
-    }
-
-    if direct_hit {
-        for &(_, segment) in ctx.evaluated_segments {
-            let base_stat = segment.base_stat.unwrap_or(match kind {
-                DamageType::Sheer => PreCombatSheerForce,
-                DamageType::Sharpen => PreCombatDefense,
-                _ => PreCombatAttack,
-            });
-            insert_final(owner, base_stat);
-            if segment.finalization {
-                insert_final(owner, PreCombatFinalizationMultiplier);
-            } else {
-                insert_final(owner, PreCombatDirectMultiplier);
-            }
-        }
-        for key in [
-            PreCombatDirectMultiplierCorrection,
-            PreCombatImbueDamageBonus,
-            PreCombatCritRate,
-        ] {
-            insert_final(owner, key);
-        }
-        if kind == DamageType::Sharpen {
-            insert_final(owner, PreCombatSharpCritDamage);
-            insert_final(owner, PreCombatSharpenDamageBonus);
-        } else {
-            insert_final(owner, PreCombatCritDamage);
-            if kind == DamageType::Sheer {
-                insert_final(owner, PreCombatSheerDamageBonus);
-            }
-        }
-    } else {
-        for &provider in &providers {
-            insert_final(provider, PreCombatAttack);
-            insert_final(provider, PreCombatAnomalyProficiency);
-        }
-        if let Some(trigger) = trigger {
-            let allow_crit = ctx.hit.rules.allow_anomaly_crit;
-            match kind {
-                DamageType::Anomaly => {
-                    for key in [
-                        PreCombatAnomalyMultiplier,
-                        PreCombatAnomalyMultiplierCorrection,
-                        PreCombatAnomalyDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatAnomalyDamageBonus);
-                    if allow_crit {
-                        insert_final(trigger, PreCombatAnomalyCritRate);
-                        insert_final(trigger, PreCombatAnomalyCritDamage);
-                    }
-                }
-                DamageType::Disorder => {
-                    for key in [
-                        PreCombatDisorderMultiplier,
-                        PreCombatDisorderMultiplierCorrection,
-                        PreCombatDisorderCompensation,
-                        PreCombatDisorderDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatDisorderDamageBonus);
-                    if allow_crit {
-                        insert_final(trigger, PreCombatDisorderCritRate);
-                        insert_final(trigger, PreCombatDisorderCritDamage);
-                    }
-                }
-                DamageType::PolarityDisorder => {
-                    for key in [
-                        PreCombatDisorderMultiplier,
-                        PreCombatDisorderCompensation,
-                        PreCombatAnomalyProficiency,
-                        PreCombatPolarityMultiplier,
-                        PreCombatPolarityMultiplierCorrection,
-                        PreCombatDisorderDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatDisorderDamageBonus);
-                    if allow_crit {
-                        insert_final(trigger, PreCombatDisorderCritRate);
-                        insert_final(trigger, PreCombatDisorderCritDamage);
-                    }
-                }
-                DamageType::AnomalyRelease => {
-                    if ctx
-                        .evaluated_segments
-                        .iter()
-                        .any(|(_, seg)| seg.release_share.is_some())
-                    {
-                        insert_final(trigger, PreCombatAnomalyProficiency);
-                    }
-                    for key in [
-                        PreCombatAnomalyReleaseMultiplier,
-                        PreCombatAnomalyReleaseMultiplierCorrection,
-                        PreCombatAnomalyDamageBonus,
-                        PreCombatAnomalyReleaseDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatAnomalyDamageBonus);
-                    insert_final(enemy, PreCombatAnomalyReleaseDamageBonus);
-                    if allow_crit {
-                        for key in [
-                            PreCombatAnomalyCritRate,
-                            PreCombatAnomalyReleaseCritRate,
-                            PreCombatAnomalyCritDamage,
-                            PreCombatAnomalyReleaseCritDamage,
-                        ] {
-                            insert_final(trigger, key);
-                        }
-                    }
-                }
-                DamageType::Turbulence => {
-                    for key in [
-                        PreCombatTurbulenceMultiplier,
-                        PreCombatTurbulenceMultiplierCorrection,
-                        PreCombatTurbulenceCompensation,
-                        PreCombatAnomalyDamageBonus,
-                        PreCombatTurbulenceDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatAnomalyDamageBonus);
-                    insert_final(enemy, PreCombatTurbulenceDamageBonus);
-                    if allow_crit {
-                        for key in [
-                            PreCombatAnomalyCritRate,
-                            PreCombatTurbulenceCritRate,
-                            PreCombatAnomalyCritDamage,
-                            PreCombatTurbulenceCritDamage,
-                        ] {
-                            insert_final(trigger, key);
-                        }
-                    }
-                }
-                DamageType::Radiance => {
-                    for key in [
-                        PreCombatAlterationCoefficient,
-                        PreCombatAlterationCoefficientCorrection,
-                        PreCombatSpecialMultiplierCorrection,
-                        PreCombatRadianceMultiplier,
-                        PreCombatRadianceMultiplierCorrection,
-                        PreCombatAnomalyDamageBonus,
-                        PreCombatRadianceDamageBonus,
-                    ] {
-                        insert_final(trigger, key);
-                    }
-                    insert_final(enemy, PreCombatAnomalyDamageBonus);
-                    insert_final(enemy, PreCombatRadianceDamageBonus);
-                    if allow_crit {
-                        insert_final(trigger, PreCombatRadianceCritRate);
-                        insert_final(trigger, PreCombatRadianceCritDamage);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    if ctx.has_daze {
-        for &provider in &providers {
-            insert_final(provider, PreCombatImpact);
-            insert_final(provider, PreCombatDazeBonus);
-        }
-        insert_final(enemy, PreCombatDazeVulnerability);
-        insert_final(enemy, PreCombatDazeResistance);
-    }
-
-    if ctx.has_buildup {
-        for &provider in &providers {
-            insert_final(provider, PreCombatAnomalyMastery);
-            insert_final(provider, PreCombatAnomalyBuildupRate);
-            insert_final(provider, PreCombatAnomalyBuildup);
-        }
-        for key in [
-            PreCombatAnomalyBuildupRate,
-            PreCombatAnomalyBuildup,
-            PreCombatAnomalyBuildupResistance,
-            PreCombatAnomalyBuildupResistanceReduction,
-        ] {
-            insert_final(enemy, key);
-        }
-    }
-
-    stats
-}
-
-fn non_stat_effect_affects_hit(
-    effect: &effects::Applied<'_>,
-    ctx: &SampleNoticeContext<'_>,
-) -> bool {
-    let kind = ctx.hit.kind;
-    let direct_hit = direct::is_direct(kind);
-    let owner = Some(ctx.attack.attribution.owner);
-    let (provider, trigger) = if direct_hit {
-        (owner, owner)
-    } else {
-        (ctx.provider_slot, ctx.trigger_slot)
-    };
-    let applies = |slot: Option<AgentSlot>| {
-        effect.target == EffectRecipient::Enemy
-            || slot.map(EffectRecipient::Agent) == Some(effect.target)
-    };
-    let virtual_provider = !direct_hit && provider.is_none() && !ctx.contributor_weights.is_empty();
-    let virtual_team = virtual_provider
-        && effect.entry.effect.target_scope == TargetScope::Team
-        && matches!(effect.target, EffectRecipient::Agent(slot) if ctx
-            .contributor_weights
-            .iter()
-            .any(|&(candidate, weight)| candidate == slot && weight > 0.0));
-
-    match effect.outcome {
-        EffectOutcome::ElementalBuildupResistanceReduction { element, value } => {
-            value.abs() > NOTICE_EPSILON
-                && ctx.has_buildup
-                && element == ctx.hit.resistance_element
-                && applies_to_event(effect.target, ctx.attack.attribution)
-        }
-        EffectOutcome::Multiplier { bucket, value } => {
-            if value.abs() <= NOTICE_EPSILON || kind == DamageType::TrueDamage {
-                return false;
-            }
-            let (bucket_used, slot) = match bucket {
-                MultiplierBucket::Special => (true, provider),
-                MultiplierBucket::Imbue => (direct_hit, owner),
-                MultiplierBucket::Sheer => (kind == DamageType::Sheer, owner),
-                MultiplierBucket::Sharpen => (kind == DamageType::Sharpen, owner),
-                MultiplierBucket::SkillCorrection => (true, owner),
-                MultiplierBucket::Alteration => (kind == DamageType::Radiance, trigger),
-            };
-            bucket_used && (applies(slot) || (bucket == MultiplierBucket::Special && virtual_team))
-        }
-        EffectOutcome::Rule { rule } => match rule {
-            PipelineRule::OverrideDamageType(_) | PipelineRule::OverrideElement(_) => {
-                applies_to_event(effect.target, ctx.attack.attribution)
-            }
-            PipelineRule::AllowAnomalyCrit => !direct_hit && applies(trigger),
-            PipelineRule::AnomalyTriggerDefenseIgnore(value) => {
-                !ctx.hit.rules.skip_defense
-                    && value.abs() > NOTICE_EPSILON
-                    && !direct_hit
-                    && applies(trigger)
-            }
-            PipelineRule::AnomalyTriggerResistancePenetration(value) => {
-                value.abs() > NOTICE_EPSILON && !direct_hit && applies(trigger)
-            }
-            PipelineRule::SegmentDirectMultiplier {
-                segment_index,
-                amount,
-            } => {
-                amount.abs() > NOTICE_EPSILON
-                    && direct_hit
-                    && kind != DamageType::TrueDamage
-                    && applies(owner)
-                    && ctx.evaluated_segments.iter().any(|&(idx, seg)| {
-                        !seg.finalization && u8::try_from(idx).ok() == Some(segment_index)
-                    })
-            }
-            PipelineRule::ForceCritical => {
-                direct_hit && kind != DamageType::TrueDamage && applies(owner)
-            }
-            PipelineRule::SkipDefense => {
-                ctx.hit.rules.skip_defense
-                    && kind != DamageType::TrueDamage
-                    && kind != DamageType::Sheer
-                    && (applies(provider)
-                        || (virtual_team
-                            && ctx.contributor_weights.iter().all(|&(slot, weight)| {
-                                weight <= 0.0
-                                    || ctx.active.iter().any(|candidate| {
-                                        candidate.entry.effect.target_scope == TargetScope::Team
-                                            && candidate.target == EffectRecipient::Agent(slot)
-                                            && matches!(
-                                                candidate.outcome,
-                                                EffectOutcome::Rule {
-                                                    rule: PipelineRule::SkipDefense
-                                                }
-                                            )
-                                    })
-                            })))
-            }
-            PipelineRule::ReplaceStunWithVeilVulnerability { .. } => {
-                direct_hit && kind != DamageType::TrueDamage && applies(owner)
-            }
-            PipelineRule::DisorderStunMultiplierFloor(_) => {
-                matches!(kind, DamageType::Disorder | DamageType::PolarityDisorder)
-                    && (applies(trigger) || applies(owner) || virtual_team)
-            }
-            PipelineRule::SelfRadiance => kind == DamageType::Radiance && applies(owner),
-        },
-        EffectOutcome::Damage { .. }
-        | EffectOutcome::StatDelta { .. }
-        | EffectOutcome::State { .. }
-        | EffectOutcome::EnergyGainBonus { .. } => false,
-    }
-}
-
 fn record_effect_dependencies<'a>(
     effect: &effects::Applied<'a>,
     read_stats: &mut BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage>,
     needed_states: &mut BTreeSet<(EffectRecipient, &'a StateTag)>,
 ) {
-    if let EffectPayload::StatConvert {
-        from_owner,
-        from,
-        from_stage,
-        subtract_pre_combat,
-        ..
-    } = &effect.entry.effect.payload
-        && let Some(recipient) = stat_owner_recipient(*from_owner, effect)
-    {
-        let stage = effects::read_stage_for_payload(*from_stage, &effect.entry.effect.payload);
-        record_read_stat(read_stats, recipient, stage, *from);
-        if *subtract_pre_combat {
-            let prior_stage =
-                effects::read_stage_for_payload(ReadStage::PreCombat, &effect.entry.effect.payload);
-            record_read_stat(read_stats, recipient, prior_stage, *from);
-        }
-    }
-    for &(recipient, stage, stat) in &effect.condition_deps.stats {
+    for &(recipient, stage, stat) in &effect.deps.stats {
         record_read_stat(read_stats, recipient, stage, stat);
     }
-    for &(recipient, tag) in &effect.condition_deps.states {
+    for &(recipient, tag) in &effect.deps.states {
         needed_states.insert((recipient, tag));
     }
 }
@@ -2298,7 +2024,6 @@ fn propagate_effect_dependencies<'a>(
     mut relevant: Vec<bool>,
     mut read_stats: BTreeMap<(EffectRecipient, StatKey), effects::PanelReadStage>,
     mut needed_states: BTreeSet<(EffectRecipient, &'a StateTag)>,
-    mut extra_match: impl FnMut(&effects::Applied<'a>) -> bool,
 ) {
     for (index, effect) in active.iter().enumerate() {
         if relevant[index] {
@@ -2321,7 +2046,7 @@ fn propagate_effect_dependencies<'a>(
                             .is_some_and(|&max_read| write_stage <= max_read)
                 }
                 EffectOutcome::State { tag } => needed_states.contains(&(effect.target, tag)),
-                _ => extra_match(effect),
+                _ => false,
             };
             if !hits {
                 continue;
@@ -2342,17 +2067,6 @@ fn propagate_effect_dependencies<'a>(
     }
 }
 
-fn collect_hit_effect_notices(trace: &mut TracePath, ctx: &SampleNoticeContext<'_>) {
-    propagate_effect_dependencies(
-        trace,
-        ctx.active,
-        vec![false; ctx.active.len()],
-        direct_read_stats(ctx),
-        BTreeSet::new(),
-        |effect| non_stat_effect_affects_hit(effect, ctx),
-    );
-}
-
 fn collect_triggered_damage_notices(
     trace: &mut TracePath,
     active: &[effects::Applied<'_>],
@@ -2364,6 +2078,5 @@ fn collect_triggered_damage_notices(
         fired_relevant,
         BTreeMap::new(),
         BTreeSet::new(),
-        |_| false,
     );
 }

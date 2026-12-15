@@ -4,7 +4,10 @@ use fairy_schema::{
     TimeCompensation,
 };
 
-use crate::direct::{self, Crit, Hit, Zones};
+use crate::{
+    direct::{self, Crit, Hit, Zones},
+    observe::{EvalObserver, RuleUsage, TurbulenceParamSources},
+};
 
 pub fn level_zone(level: u16) -> Result<f64> {
     ensure!(level > 0, "异常强度提供者等级必须大于零");
@@ -198,19 +201,38 @@ pub fn evaluate(
     segment: DamageSegment,
     remaining: Option<f64>,
 ) -> Result<Zones> {
+    evaluate_observed(hit, trigger, segment, remaining, &mut ())
+}
+
+pub(crate) fn evaluate_observed<O: EvalObserver>(
+    hit: Hit<'_>,
+    trigger: &StatSheet,
+    segment: DamageSegment,
+    remaining: Option<f64>,
+    obs: &mut O,
+) -> Result<Zones> {
     use StatKey::*;
+    let self_radiance = hit.kind == DamageType::Radiance && hit.rules.self_radiance;
     let radiance_penetration = if hit.kind == DamageType::Radiance {
-        trigger[PreCombatRadianceResistancePenetration]
+        obs.read_trigger(trigger, PreCombatRadianceResistancePenetration)
     } else {
         0.0
     };
-    let mut zones = direct::common_with_resistance_penetration(hit, true, radiance_penetration)?;
-    let damage_bonus = |key| trigger[key] + hit.enemy_stats[key];
-    zones.base = hit.stats[PreCombatAttack].max(0.0);
-    zones.proficiency = (hit.stats[PreCombatAnomalyProficiency] / 100.0).clamp(0.0, 10.0);
-    zones.anomaly_level = level_zone(hit.level)?;
+    let mut zones = direct::common_observed(hit, true, radiance_penetration, self_radiance, obs)?;
+    zones.base = obs.read_provider(hit.stats, PreCombatAttack).max(0.0);
+    let proficiency_raw = obs.read_provider(hit.stats, PreCombatAnomalyProficiency) / 100.0;
+    if self_radiance {
+        ensure!(hit.level > 0, "异常强度提供者等级必须大于零");
+        obs.use_rule(RuleUsage::SelfRadiance);
+        zones.proficiency = proficiency_raw.max(0.0);
+        zones.anomaly_level = 1.0 + f64::from(hit.level - 1) / 59.0;
+        zones.special_level = 1.0 + 0.025 * f64::from(hit.level);
+    } else {
+        zones.proficiency = obs.clamp_zone(proficiency_raw, [0.0, 10.0]);
+        zones.anomaly_level = level_zone(hit.level)?;
+    }
     let baseline = baselines(hit.element);
-    let (base, correction, additive, bonus, crit_rate, crit_damage) = match hit.kind {
+    let (base, correction, additive, bonus) = match hit.kind {
         DamageType::Anomaly => {
             let base = if segment.multiplier == 0.0 {
                 ordinary_baseline(hit.element).context("此元素须显式提供异常倍率")?
@@ -221,9 +243,7 @@ pub fn evaluate(
                 base,
                 PreCombatAnomalyMultiplierCorrection,
                 PreCombatAnomalyMultiplier,
-                damage_bonus(PreCombatAnomalyDamageBonus),
-                trigger[PreCombatAnomalyCritRate],
-                trigger[PreCombatAnomalyCritDamage],
+                obs.read_trigger_and_enemy(trigger, hit.enemy_stats, PreCombatAnomalyDamageBonus),
             )
         }
         DamageType::Disorder | DamageType::PolarityDisorder => {
@@ -243,7 +263,7 @@ pub fn evaluate(
                 "此元素缺少紊乱倍率表，请显式提供"
             );
             let mut compensation = segment.time_compensation.unwrap_or(default);
-            compensation.per_interval += trigger[PreCombatDisorderCompensation];
+            compensation.per_interval += obs.read_trigger(trigger, PreCombatDisorderCompensation);
             let base = if segment.multiplier == 0.0 {
                 base
             } else {
@@ -251,13 +271,15 @@ pub fn evaluate(
             };
             let mut base = timed_multiplier(base, compensation, remaining)?;
             let (correction, additive) = if hit.kind == DamageType::PolarityDisorder {
+                obs.mark_anomaly_attribution_policy();
                 let polarity = segment
                     .polarity
                     .context("极性紊乱缺少基础份额与精通附加倍率")?;
                 zones.base = zones.base
-                    * (base + trigger[PreCombatDisorderMultiplier]).max(0.0)
+                    * (base + obs.read_trigger(trigger, PreCombatDisorderMultiplier)).max(0.0)
                     * polarity.disorder_share
-                    + trigger[PreCombatAnomalyProficiency] * polarity.proficiency_multiplier;
+                    + obs.read_trigger(trigger, PreCombatAnomalyProficiency)
+                        * polarity.proficiency_multiplier;
                 base = 1.0;
                 (
                     PreCombatPolarityMultiplierCorrection,
@@ -273,19 +295,18 @@ pub fn evaluate(
                 base,
                 correction,
                 additive,
-                damage_bonus(PreCombatDisorderDamageBonus),
-                trigger[PreCombatDisorderCritRate],
-                trigger[PreCombatDisorderCritDamage],
+                obs.read_trigger_and_enemy(trigger, hit.enemy_stats, PreCombatDisorderDamageBonus),
             )
         }
         DamageType::AnomalyRelease => {
+            obs.mark_anomaly_attribution_policy();
             let base = if let Some(share) = segment.release_share {
                 let original = if segment.multiplier == 0.0 {
                     ordinary_baseline(hit.element).context("异放缺少对应异常原倍率")?
                 } else {
                     segment.multiplier
                 };
-                original * trigger[PreCombatAnomalyProficiency] / 10.0 * share
+                original * obs.read_trigger(trigger, PreCombatAnomalyProficiency) / 10.0 * share
             } else {
                 segment.multiplier
             };
@@ -293,121 +314,115 @@ pub fn evaluate(
                 base,
                 PreCombatAnomalyReleaseMultiplierCorrection,
                 PreCombatAnomalyReleaseMultiplier,
-                damage_bonus(PreCombatAnomalyDamageBonus)
-                    + damage_bonus(PreCombatAnomalyReleaseDamageBonus),
-                trigger[PreCombatAnomalyCritRate] + trigger[PreCombatAnomalyReleaseCritRate],
-                trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatAnomalyReleaseCritDamage],
+                obs.read_trigger_and_enemy(trigger, hit.enemy_stats, PreCombatAnomalyDamageBonus)
+                    + obs.read_trigger_and_enemy(
+                        trigger,
+                        hit.enemy_stats,
+                        PreCombatAnomalyReleaseDamageBonus,
+                    ),
             )
         }
         DamageType::Turbulence => {
             let (raw_base, mut compensation) = match segment.time_compensation {
-                Some(explicit) => (segment.multiplier, explicit),
+                Some(explicit) => {
+                    obs.record_turbulence_source(TurbulenceParamSources::explicit_all());
+                    (segment.multiplier, explicit)
+                }
                 None => {
                     let (default_base, default_comp) = turbulence_baseline(hit.element)
                         .context("乱流缺少对应元素倍率表，请显式提供时间补偿")?;
-                    let base = if segment.multiplier == 0.0 {
-                        default_base
+                    if segment.multiplier == 0.0 {
+                        obs.record_turbulence_source(TurbulenceParamSources::default_all());
+                        (default_base, default_comp)
                     } else {
-                        segment.multiplier
-                    };
-                    (base, default_comp)
+                        obs.record_turbulence_source(
+                            TurbulenceParamSources::explicit_base_default_compensation(),
+                        );
+                        (segment.multiplier, default_comp)
+                    }
                 }
             };
-            compensation.per_interval += trigger[PreCombatTurbulenceCompensation];
+            compensation.per_interval += obs.read_trigger(trigger, PreCombatTurbulenceCompensation);
             let base = timed_multiplier(raw_base, compensation, remaining)?;
             (
                 base,
                 PreCombatTurbulenceMultiplierCorrection,
                 PreCombatTurbulenceMultiplier,
-                damage_bonus(PreCombatAnomalyDamageBonus)
-                    + damage_bonus(PreCombatTurbulenceDamageBonus),
-                trigger[PreCombatAnomalyCritRate] + trigger[PreCombatTurbulenceCritRate],
-                trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatTurbulenceCritDamage],
+                obs.read_trigger_and_enemy(trigger, hit.enemy_stats, PreCombatAnomalyDamageBonus)
+                    + obs.read_trigger_and_enemy(
+                        trigger,
+                        hit.enemy_stats,
+                        PreCombatTurbulenceDamageBonus,
+                    ),
             )
         }
         DamageType::Radiance => {
-            zones.alteration = (1.0 + trigger[PreCombatAlterationCoefficient]).max(0.0)
-                * (1.0 + trigger[PreCombatAlterationCoefficientCorrection]).max(0.0)
-                * hit.rules.alteration;
-            if hit.rules.self_radiance {
-                zones.special_level = 1.0 + 0.025 * f64::from(hit.level);
-                zones.damage_bonus = 1.0;
-                zones.proficiency = (hit.stats[PreCombatAnomalyProficiency] / 100.0).max(0.0);
-                zones.anomaly_level = 1.0 + f64::from(hit.level - 1) / 59.0;
+            if hit.element != Element::Lumen {
+                obs.mark_radiance_non_lumen();
             }
-            zones.special *= (1.0 + trigger[PreCombatSpecialMultiplierCorrection]).max(0.0);
+            obs.use_rule(RuleUsage::AlterationMultiplier);
+            zones.alteration = (1.0 + obs.read_trigger(trigger, PreCombatAlterationCoefficient))
+                .max(0.0)
+                * (1.0 + obs.read_trigger(trigger, PreCombatAlterationCoefficientCorrection))
+                    .max(0.0)
+                * hit.rules.alteration;
+            zones.special *=
+                (1.0 + obs.read_trigger(trigger, PreCombatSpecialMultiplierCorrection)).max(0.0);
             (
                 segment.multiplier,
                 PreCombatRadianceMultiplierCorrection,
                 PreCombatRadianceMultiplier,
-                damage_bonus(PreCombatAnomalyDamageBonus)
-                    + damage_bonus(PreCombatRadianceDamageBonus),
-                trigger[PreCombatRadianceCritRate],
-                trigger[PreCombatRadianceCritDamage],
+                obs.read_trigger_and_enemy(trigger, hit.enemy_stats, PreCombatAnomalyDamageBonus)
+                    + obs.read_trigger_and_enemy(
+                        trigger,
+                        hit.enemy_stats,
+                        PreCombatRadianceDamageBonus,
+                    ),
             )
         }
         _ => bail!("此伤害类型不使用异常管线"),
     };
-    zones.multiplier = direct::multiplier(
+    zones.multiplier = direct::multiplier_observed(
         base,
-        trigger[additive],
-        trigger[correction],
+        obs.read_trigger(trigger, additive),
+        obs.read_trigger(trigger, correction),
         segment,
         hit.rules,
+        obs,
     );
-    zones.anomaly_bonus = (1.0 + bonus).clamp(0.0, 3.0);
+    zones.anomaly_bonus = obs.clamp_zone(1.0 + bonus, [0.0, 3.0]);
     if hit.rules.allow_anomaly_crit {
-        zones.crit = Crit::ordinary(crit_rate, crit_damage.clamp(0.0, 2.0));
+        obs.use_rule(RuleUsage::AllowAnomalyCrit);
+        let (crit_rate, crit_damage) = match hit.kind {
+            DamageType::Anomaly => (
+                obs.read_trigger(trigger, PreCombatAnomalyCritRate),
+                obs.read_trigger(trigger, PreCombatAnomalyCritDamage),
+            ),
+            DamageType::Disorder | DamageType::PolarityDisorder => (
+                obs.read_trigger(trigger, PreCombatDisorderCritRate),
+                obs.read_trigger(trigger, PreCombatDisorderCritDamage),
+            ),
+            DamageType::AnomalyRelease => (
+                obs.read_trigger(trigger, PreCombatAnomalyCritRate)
+                    + obs.read_trigger(trigger, PreCombatAnomalyReleaseCritRate),
+                obs.read_trigger(trigger, PreCombatAnomalyCritDamage)
+                    + obs.read_trigger(trigger, PreCombatAnomalyReleaseCritDamage),
+            ),
+            DamageType::Turbulence => (
+                obs.read_trigger(trigger, PreCombatAnomalyCritRate)
+                    + obs.read_trigger(trigger, PreCombatTurbulenceCritRate),
+                obs.read_trigger(trigger, PreCombatAnomalyCritDamage)
+                    + obs.read_trigger(trigger, PreCombatTurbulenceCritDamage),
+            ),
+            DamageType::Radiance => (
+                obs.read_trigger(trigger, PreCombatRadianceCritRate),
+                obs.read_trigger(trigger, PreCombatRadianceCritDamage),
+            ),
+            _ => unreachable!("handled above"),
+        };
+        zones.crit = Crit::ordinary(crit_rate, obs.clamp_zone(crit_damage, [0.0, 2.0]));
     }
     Ok(zones)
-}
-
-pub(crate) fn zone_bounds_clamped(hit: Hit<'_>, trigger: &StatSheet) -> bool {
-    use StatKey::*;
-    let radiance_penetration = if hit.kind == DamageType::Radiance {
-        trigger[PreCombatRadianceResistancePenetration]
-    } else {
-        0.0
-    };
-    let self_radiance = hit.kind == DamageType::Radiance && hit.rules.self_radiance;
-    if direct::common_zone_bounds_clamped(hit, true, radiance_penetration, self_radiance) {
-        return true;
-    }
-    if !self_radiance
-        && direct::exceeds_bounds(hit.stats[PreCombatAnomalyProficiency] / 100.0, [0.0, 10.0])
-    {
-        return true;
-    }
-    let damage_bonus = |key| trigger[key] + hit.enemy_stats[key];
-    let (bonus, crit_damage) = match hit.kind {
-        DamageType::Anomaly => (
-            damage_bonus(PreCombatAnomalyDamageBonus),
-            trigger[PreCombatAnomalyCritDamage],
-        ),
-        DamageType::Disorder | DamageType::PolarityDisorder => (
-            damage_bonus(PreCombatDisorderDamageBonus),
-            trigger[PreCombatDisorderCritDamage],
-        ),
-        DamageType::AnomalyRelease => (
-            damage_bonus(PreCombatAnomalyDamageBonus)
-                + damage_bonus(PreCombatAnomalyReleaseDamageBonus),
-            trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatAnomalyReleaseCritDamage],
-        ),
-        DamageType::Turbulence => (
-            damage_bonus(PreCombatAnomalyDamageBonus)
-                + damage_bonus(PreCombatTurbulenceDamageBonus),
-            trigger[PreCombatAnomalyCritDamage] + trigger[PreCombatTurbulenceCritDamage],
-        ),
-        DamageType::Radiance => (
-            damage_bonus(PreCombatAnomalyDamageBonus) + damage_bonus(PreCombatRadianceDamageBonus),
-            trigger[PreCombatRadianceCritDamage],
-        ),
-        _ => return false,
-    };
-    if direct::exceeds_bounds(1.0 + bonus, [0.0, 3.0]) {
-        return true;
-    }
-    hit.rules.allow_anomaly_crit && direct::exceeds_bounds(crit_damage, [0.0, 2.0])
 }
 
 #[cfg(test)]

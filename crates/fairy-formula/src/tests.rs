@@ -4057,3 +4057,350 @@ fn verification_notices_trace_triggered_damage_deps_with_explicit_radiance_sampl
     );
     Ok(())
 }
+
+#[test]
+fn formula_evaluation_and_notices_share_single_source_of_truth() -> Result<()> {
+    let registry = CustomRuleRegistry::standard();
+
+    // 1. SelfRadiance skips damage_bonus and [0, 10] proficiency clamp in the formula itself:
+    //    neither the over-cap damage_bonus/proficiency nor a NeedsVerify damage_bonus buff is blamed,
+    //    whereas non-self Radiance reads and clamps both.
+    let (rad_catalog, mut rad_input, mut rad_rules) = fixture(Element::Lumen, Element::Ice);
+    rad_rules.skills.push(bound_skill(
+        skill(
+            75,
+            DamageType::Radiance,
+            Element::Lumen,
+            DamageSegment {
+                multiplier: 1.8,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::VerifiedInGame,
+    ));
+    let mut overcap_dmg = stat(
+        "self_rad_overcap_dmg_nv",
+        CombatDirectDamageBonus,
+        10.0,
+        TargetScope::Team,
+    );
+    overcap_dmg.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut rad_input, First, overcap_dmg);
+    add(
+        &mut rad_input,
+        First,
+        effect(
+            "self_rad_rule",
+            EffectPayload::PipelineRule(PipelineRule::SelfRadiance),
+            TargetScope::SelfOnly,
+        ),
+    );
+    if let AgentBuild::Panel(panel) = &mut rad_input.team.first.build {
+        panel.stats[PreCombatAnomalyProficiency] = 1500.0;
+    }
+    rad_input.combo.hits[0].skill = EntityId(75);
+    rad_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    rad_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    let rad_engine = Engine {
+        catalog: &rad_catalog,
+        rules: &rad_rules,
+        registry: &registry,
+    };
+    let self_rad = rad_engine.evaluate_combo(&rad_input)?;
+    close(self_rad.hits[0].segments[0].zones.damage_bonus, 1.0);
+    close(self_rad.hits[0].segments[0].zones.proficiency, 15.0);
+    assert!(
+        self_rad.needs_verify.is_empty(),
+        "SelfRadiance must neither read damage_bonus nor clamp proficiency: {:?}",
+        self_rad.needs_verify
+    );
+    assert_eq!(self_rad.totals, rad_engine.evaluate_fast(&rad_input)?);
+
+    let mut normal_rad_input = rad_input.clone();
+    normal_rad_input.buffs.custom_buffs.remove(1);
+    let normal_rad = rad_engine.evaluate_combo(&normal_rad_input)?;
+    close(normal_rad.hits[0].segments[0].zones.damage_bonus, 6.0);
+    close(normal_rad.hits[0].segments[0].zones.proficiency, 10.0);
+    assert_eq!(
+        normal_rad.needs_verify,
+        BTreeSet::from([
+            "custom/self_rad_overcap_dmg_nv".to_owned(),
+            "policy/3.3_zone_bounds".to_owned(),
+        ])
+    );
+
+    // 2. Direct segment base_stat, TrueDamage enemy_hp_ratio, and zero-base daze/buildup gating
+    //    all record stat reads, rule usage, and zone clamps strictly on the executed branch.
+    let (catalog, mut input, mut rules) = fixture(Element::Fire, Element::Ice);
+    rules.skills.push(bound_skill(
+        skill(
+            76,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                base_stat: Some(PreCombatHp),
+                daze: 0.0,
+                buildup: 0.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            77,
+            DamageType::RegularDirect,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 1.0,
+                base_stat: Some(PreCombatHp),
+                daze: 1.0,
+                buildup: 50.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            78,
+            DamageType::TrueDamage,
+            Element::Fire,
+            DamageSegment {
+                fixed_base: 500.0,
+                enemy_hp_ratio: 0.0,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            79,
+            DamageType::TrueDamage,
+            Element::Fire,
+            DamageSegment {
+                fixed_base: 500.0,
+                enemy_hp_ratio: 0.1,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+    rules.skills.push(bound_skill(
+        skill(
+            80,
+            DamageType::Anomaly,
+            Element::Fire,
+            DamageSegment {
+                multiplier: 0.5,
+                ..Default::default()
+            },
+        ),
+        EvidenceLevel::Consensus,
+    ));
+
+    let mut atk_nv = stat(
+        "unused_atk_nv",
+        CombatDirectAttack,
+        500.0,
+        TargetScope::SelfOnly,
+    );
+    atk_nv.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, atk_nv);
+    add(
+        &mut input,
+        First,
+        stat(
+            "overcap_daze_bonus",
+            CombatDirectDazeBonus,
+            5.0,
+            TargetScope::SelfOnly,
+        ),
+    );
+    let mut buildup_res_nv = effect(
+        "fire_buildup_res_nv",
+        EffectPayload::ElementalBuildupResistanceReduction {
+            element: Some(Element::Fire),
+            amount: EffectAmount::Fixed(0.2),
+        },
+        TargetScope::Enemy,
+    );
+    buildup_res_nv.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, buildup_res_nv);
+    let mut enemy_hp_nv = stat("enemy_hp_nv", CombatDirectHp, 1000.0, TargetScope::Enemy);
+    enemy_hp_nv.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut input, First, enemy_hp_nv);
+
+    if let AgentBuild::Panel(panel) = &mut input.team.first.build {
+        panel.stats[PreCombatHp] = 10000.0;
+        panel.stats[PreCombatImpact] = 100.0;
+        panel.stats[PreCombatAnomalyMastery] = 400.0;
+    }
+
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // HP-scaling direct hit with zero daze/buildup: unused ATK, zero-base daze clamp,
+    // buildup mastery clamp, buildup resistance reduction, and enemy HP must stay silent.
+    let mut hp_zero_input = input.clone();
+    hp_zero_input.combo.hits[0].skill = EntityId(76);
+    let hp_zero_trace = engine.evaluate_combo(&hp_zero_input)?;
+    assert_eq!(hp_zero_trace.totals.daze, 0.0);
+    assert_eq!(hp_zero_trace.totals.buildup, 0.0);
+    assert!(
+        hp_zero_trace.needs_verify.is_empty(),
+        "{:?}",
+        hp_zero_trace.needs_verify
+    );
+
+    // Non-zero daze and buildup activate the exact same branches for output and notices.
+    let mut hp_active_input = input.clone();
+    hp_active_input.combo.hits[0].skill = EntityId(77);
+    let hp_active_trace = engine.evaluate_combo(&hp_active_input)?;
+    assert!(hp_active_trace.totals.daze > 0.0);
+    assert!(hp_active_trace.totals.buildup > 0.0);
+    assert_eq!(
+        hp_active_trace.needs_verify,
+        BTreeSet::from([
+            "custom/fire_buildup_res_nv".to_owned(),
+            "policy/3.3_zone_bounds".to_owned(),
+        ])
+    );
+
+    // TrueDamage with enemy_hp_ratio == 0 vs > 0.
+    let mut true_fixed_input = input.clone();
+    true_fixed_input.combo.hits[0].skill = EntityId(78);
+    assert!(
+        engine
+            .evaluate_combo(&true_fixed_input)?
+            .needs_verify
+            .is_empty()
+    );
+
+    let mut true_hp_input = input.clone();
+    true_hp_input.combo.hits[0].skill = EntityId(79);
+    assert_eq!(
+        engine.evaluate_combo(&true_hp_input)?.needs_verify,
+        BTreeSet::from(["custom/enemy_hp_nv".to_owned()])
+    );
+
+    // 3. Anomaly crit damage overcap & NeedsVerify stat are ignored when AllowAnomalyCrit is off,
+    //    and both engage together once AllowAnomalyCrit is enabled.
+    let mut anom_input = input;
+    anom_input.buffs.custom_buffs.clear();
+    let mut anom_cd_nv = stat(
+        "anom_overcap_cd_nv",
+        CombatDirectAnomalyCritDamage,
+        3.0,
+        TargetScope::SelfOnly,
+    );
+    anom_cd_nv.evidence = EvidenceLevel::NeedsVerify;
+    add(&mut anom_input, First, anom_cd_nv);
+    anom_input.combo.hits[0].skill = EntityId(80);
+    anom_input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    anom_input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    let anom_no_crit = engine.evaluate_combo(&anom_input)?;
+    assert!(
+        anom_no_crit.needs_verify.is_empty(),
+        "{:?}",
+        anom_no_crit.needs_verify
+    );
+
+    add(
+        &mut anom_input,
+        First,
+        effect(
+            "enable_anom_crit",
+            EffectPayload::PipelineRule(PipelineRule::AllowAnomalyCrit),
+            TargetScope::SelfOnly,
+        ),
+    );
+    let anom_with_crit = engine.evaluate_combo(&anom_input)?;
+    assert_eq!(
+        anom_with_crit.needs_verify,
+        BTreeSet::from([
+            "custom/anom_overcap_cd_nv".to_owned(),
+            "policy/3.3_zone_bounds".to_owned(),
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn multi_sample_radiance_accumulates_segments_in_exact_flat_order() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Lumen, Element::Ice);
+    let mut multi_seg = skill(
+        81,
+        DamageType::Radiance,
+        Element::Lumen,
+        DamageSegment {
+            multiplier: 1.0,
+            daze: 0.002,
+            ..Default::default()
+        },
+    );
+    multi_seg.segments.push(DamageSegment {
+        multiplier: 1.0,
+        daze: 0.001,
+        ..Default::default()
+    });
+    rules
+        .skills
+        .push(bound_skill(multi_seg, EvidenceLevel::VerifiedInGame));
+
+    if let AgentBuild::Panel(panel) = &mut input.team.first.build {
+        panel.stats[PreCombatImpact] = 100.0;
+    }
+    if let Some(second) = input.team.second.as_mut()
+        && let AgentBuild::Panel(panel) = &mut second.build
+    {
+        panel.stats[PreCombatImpact] = 100.0;
+    }
+    input.combo.hits[0].skill = EntityId(81);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    input.combo.hits[0].context.radiance_samples = vec![
+        RadianceSample {
+            provider: First,
+            element: Element::Lumen,
+            snapshot: None,
+        },
+        RadianceSample {
+            provider: Second,
+            element: Element::Ice,
+            snapshot: None,
+        },
+    ];
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    let fast = engine.evaluate_fast(&input)?;
+
+    // Flat left-to-right segment accumulation across both samples:
+    // (((0.0 + 0.2) + 0.1) + 0.2) + 0.1 == 0.6 (0x3fe3333333333333),
+    // whereas summing per-sample subtotals (0.30000000000000004 + 0.30000000000000004)
+    // would produce 0.6000000000000001 (0x3fe3333333333334).
+    let expected_daze = 0.6_f64;
+    assert_eq!(expected_daze.to_bits(), 0x3fe3_3333_3333_3333);
+    assert_eq!(trace.hits[0].segments.len(), 4);
+    assert_eq!(trace.totals.daze.to_bits(), expected_daze.to_bits());
+    assert_eq!(trace.hits[0].totals.daze.to_bits(), expected_daze.to_bits());
+    assert_eq!(fast.daze.to_bits(), expected_daze.to_bits());
+    let flat_damage = trace.hits[0]
+        .segments
+        .iter()
+        .fold(0.0_f64, |acc, seg| acc + seg.totals.damage);
+    assert_eq!(trace.totals.damage.to_bits(), flat_damage.to_bits());
+    assert_eq!(fast.damage.to_bits(), flat_damage.to_bits());
+    Ok(())
+}
