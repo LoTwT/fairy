@@ -1074,6 +1074,30 @@ describe('optimizer try-on, A/B baseline linkage, and cancel restore', () => {
     store.dismissLoadoutActionError()
     expect(store.loadoutActionError.value).toBeNull()
     expect(store.optimizeError.value).toBeNull()
+
+    // R16: in-flight runOptimize rejects undoLastLoadoutApply and preserves the newly generated optimize report
+    const okApplyForUndo = await store.applyOptimizedLoadout(row1.discs, row1.disc_ids, { rank: 1 })
+    expect(okApplyForUndo.ok).toBe(true)
+    expect(store.lastLoadoutUndo.value).not.toBeNull()
+
+    let finishSearchForR16!: (report: OptimizeReport) => void
+    optSpy.mockReturnValueOnce(new Promise<OptimizeReport>((resolve) => { finishSearchForR16 = resolve }))
+    store.optSlot.value = 'second'
+    const inflightOptForR16 = store.runOptimize()
+    expect(store.optimizing.value).toBe(true)
+
+    const blockedUndo = await store.undoLastLoadoutApply()
+    expect(blockedUndo.ok).toBe(false)
+    expect(blockedUndo.reason).toContain('求解中')
+    expect(store.loadoutActionError.value).toContain('求解中')
+    expect(store.undoingLoadout.value).toBe(false)
+
+    finishSearchForR16(mkReport(row2))
+    await inflightOptForR16
+    expect(store.optimizing.value).toBe(false)
+    expect(store.optimizeBinding.value?.slot).toBe('second')
+    expect(store.optimizeReport.value?.results[0].disc_ids).toEqual(row2.disc_ids)
+    expect(store.calcInput.value?.team.first.build.mode).toBe('disc')
   })
 })
 
@@ -1398,10 +1422,12 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
       // 1. Direct apply from 4pc Woodpecker (31000) with disc-set buff override `false` -> apply 4pc Puffer (31100) -> undo restores `false` (not undefined).
       const set31000 = catalog.drive_discs.find((d) => d.id === 31000)?.id ?? setA
       const set31100 = catalog.drive_discs.find((d) => d.id === 31100)?.id ?? setB
-      const woodpecker6 = makeSixInventoryDiscs('wasm-wp', [set31000, set31000, set31000, set31000, setB, setB], {
+      const setOther =
+        catalog.drive_discs.find((d) => d.id !== set31000 && d.id !== set31100)?.id ?? setB
+      const woodpecker6 = makeSixInventoryDiscs('wasm-wp', [set31000, set31000, set31000, set31000, setOther, setOther], {
         subCritDmg: 0.096,
       })
-      const puffer6 = makeSixInventoryDiscs('wasm-pf', [set31100, set31100, set31100, set31100, setB, setB], {
+      const puffer6 = makeSixInventoryDiscs('wasm-pf', [set31100, set31100, set31100, set31100, setOther, setOther], {
         subCritDmg: 0.192,
       })
       store.inventoryDiscs.value = [...woodpecker6, ...puffer6]
@@ -1467,7 +1493,41 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
       expect(store.calcInput.value?.team.first.training.level).toBe(55)
       expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
 
-      // R11: Disc mode with NO panel draft (import disc snapshot to clear panel draft) -> try on -> edit independent buff -> switch to panel mode MUST re-evaluate and use real pre-combat stats (NOT default 2950 sample panel)
+      // R14 (real WASM): original 4pc Woodpecker buff `false` -> try on same-set candidate & toggle to `true`
+      // (both before and after debounced live eval completes) -> switch to 4pc Puffer -> switch back to Woodpecker -> stays `true`,
+      // and cancel try-on ALSO retains `true`!
+      store.optFourPieceSetId.value = null
+      store.optTopK.value = 10
+      await store.runOptimize()
+      const allR14 = store.optimizeReport.value!.results
+      const wpCandR14 = allR14.find((r) => r.activated_sets[String(set31000)] === 4)
+      const pfCandR14 = allR14.find((r) => r.activated_sets[String(set31100)] === 4)
+      expect(wpCandR14).toBeDefined()
+      expect(pfCandR14).toBeDefined()
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(false)
+
+      // Path A: toggle without waiting for debounced live eval -> switch to Puffer -> switch back -> stays `true`
+      expect((await store.tryOnLoadout(wpCandR14!.discs, wpCandR14!.disc_ids, { rank: wpCandR14!.rank, activatedSets: wpCandR14!.activated_sets })).ok).toBe(true)
+      store.setBuffGroupEnabled(discBuffGroup!.id, true)
+      expect((await store.tryOnLoadout(pfCandR14!.discs, pfCandR14!.disc_ids, { rank: pfCandR14!.rank, activatedSets: pfCandR14!.activated_sets })).ok).toBe(true)
+      expect((await store.tryOnLoadout(wpCandR14!.discs, wpCandR14!.disc_ids, { rank: wpCandR14!.rank, activatedSets: wpCandR14!.activated_sets })).ok).toBe(true)
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(true)
+
+      // Path B: toggle back to `false` then `true` WITH debounced live eval completing -> switch to Puffer -> switch back & cancel -> both retain `true`
+      store.setBuffGroupEnabled(discBuffGroup!.id, false)
+      await vi.runAllTimersAsync()
+      store.setBuffGroupEnabled(discBuffGroup!.id, true)
+      await vi.runAllTimersAsync()
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(true)
+      expect((await store.tryOnLoadout(pfCandR14!.discs, pfCandR14!.disc_ids, { rank: pfCandR14!.rank, activatedSets: pfCandR14!.activated_sets })).ok).toBe(true)
+      expect((await store.tryOnLoadout(wpCandR14!.discs, wpCandR14!.disc_ids, { rank: wpCandR14!.rank, activatedSets: wpCandR14!.activated_sets })).ok).toBe(true)
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(true)
+
+      expect((await store.cancelTryOnLoadout()).ok).toBe(true)
+      expect(store.calcInput.value?.buffs.groups[discBuffGroup!.id]).toBe(true)
+
+      // R11 + R15 (real WASM): Disc mode with NO panel draft -> try on -> edit independent buff ->
+      // clicking "panel" TWICE consecutively while restore eval is in flight MUST NOT fall back to 2950 sample stats!
       const discSnapshotNoPanelDraft = store.buildSanitizedSnapshotJson()
       expect(discSnapshotNoPanelDraft).not.toBeNull()
       await store.importBuildSnapshotJson(discSnapshotNoPanelDraft!)
@@ -1482,7 +1542,12 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
       const nextToggleVal = !(store.calcInput.value?.buffs.groups[agentBuffGroup!.id] ?? agentBuffGroup!.default_enabled)
       store.setBuffGroupEnabled(agentBuffGroup!.id, nextToggleVal)
       await vi.runAllTimersAsync()
-      await store.updateSlotBuildMode('first', 'panel')
+
+      // Trigger two back-to-back panel mode switches before the first async restore eval resolves (R15!)
+      const firstSwitch = store.updateSlotBuildMode('first', 'panel')
+      const secondSwitch = store.updateSlotBuildMode('first', 'panel')
+      expect(secondSwitch).toBe(firstSwitch)
+      await Promise.all([firstSwitch, secondSwitch])
       await vi.runAllTimersAsync()
       expect(store.tryOnState.value).toBeNull()
       expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
@@ -1491,6 +1556,9 @@ describe.skipIf(!HAS_LOCAL_WASM_AND_BUNDLE)(
         const panelStats = store.calcInput.value.team.first.build.input.stats as NamedStatSheet
         expect(panelStats.pre_combat_attack).toBeCloseTo(realDiscAtk, 1)
       }
+      const autosaveAfterR15 = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!)
+      expect(autosaveAfterR15.workbench.sample_panel_slots.first).toBe(false)
+      expect(autosaveAfterR15.input.team.first.build.input.stats.pre_combat_attack).toBeCloseTo(realDiscAtk, 1)
 
       engine.free()
     })

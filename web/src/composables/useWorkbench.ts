@@ -228,6 +228,11 @@ export interface TryOnLoadoutState {
   activatedSets: Record<string, number>
   commitRevision: number
   userEditedDuringTryOn: boolean
+  userBuffOverrides: {
+    groups: Record<string, boolean>
+    entries: BuffControlOverride['entries']
+  }
+  lastEvaluatedBuffs: BuffControlOverride
   evaluatedBuffsFingerprint: string
   evaluatedEnemyFingerprint: string
   restorePoint: TryOnLoadoutRestorePoint
@@ -386,6 +391,7 @@ export function useWorkbench() {
   let tryOnInFlightCount = 0
   let applyLoadoutInFlightCount = 0
   let undoLoadoutInFlightCount = 0
+  const pendingPanelConvertPromises = new Map<AgentSlot, Promise<void>>()
   let importSeq = 0
   let inventoryDataEpoch = 0
   let inventoryRevision = 0
@@ -659,19 +665,58 @@ export function useWorkbench() {
     }
   }
 
+  function captureUserBuffEditsDuringTryOn(
+    active: TryOnLoadoutState,
+    currentBuffs: BuffControlOverride,
+  ): {
+    groups: Record<string, boolean>
+    entries: BuffControlOverride['entries']
+  } {
+    const nextGroups: Record<string, boolean> = { ...active.userBuffOverrides.groups }
+    const nextEntries: BuffControlOverride['entries'] = cloneJson(active.userBuffOverrides.entries)
+    const prevGroups = active.lastEvaluatedBuffs.groups
+    const prevEntries = active.lastEvaluatedBuffs.entries
+
+    for (const [key, val] of Object.entries(currentBuffs.groups)) {
+      if (!Object.prototype.hasOwnProperty.call(prevGroups, key) || prevGroups[key] !== val) {
+        nextGroups[key] = val
+      }
+    }
+    for (const [key, val] of Object.entries(currentBuffs.entries)) {
+      const prevVal = prevEntries[key]
+      if (!prevVal || canonicalLoadoutJson(prevVal) !== canonicalLoadoutJson(val)) {
+        nextEntries[key] = cloneJson(val)
+      }
+    }
+    return { groups: nextGroups, entries: nextEntries }
+  }
+
   function mergeRestoredBuffOverrides(
     currentBuffs: BuffControlOverride,
     originalBuffs: BuffControlOverride,
+    userOverrides?: {
+      groups: Record<string, boolean>
+      entries: BuffControlOverride['entries']
+    } | null,
   ): BuffControlOverride {
     const mergedEntries: BuffControlOverride['entries'] = {}
     for (const [entryKey, entryVal] of Object.entries(originalBuffs.entries)) {
       mergedEntries[entryKey] = cloneJson(entryVal)
     }
+    if (userOverrides) {
+      for (const [entryKey, entryVal] of Object.entries(userOverrides.entries)) {
+        mergedEntries[entryKey] = cloneJson(entryVal)
+      }
+    }
     for (const [entryKey, entryVal] of Object.entries(currentBuffs.entries)) {
       mergedEntries[entryKey] = cloneJson(entryVal)
     }
     return {
-      groups: { ...originalBuffs.groups, ...currentBuffs.groups },
+      groups: {
+        ...originalBuffs.groups,
+        ...(userOverrides?.groups ?? {}),
+        ...currentBuffs.groups,
+      },
       entries: mergedEntries,
       custom_buffs: cloneJson(currentBuffs.custom_buffs),
     }
@@ -686,6 +731,7 @@ export function useWorkbench() {
     ++tryOnSeq
     ++loadoutApplySeq
     ++loadoutUndoSeq
+    pendingPanelConvertPromises.clear()
     tryOnState.value = null
     lastLoadoutUndo.value = null
     loadoutActionError.value = null
@@ -697,8 +743,8 @@ export function useWorkbench() {
    * trackedEquippedDiscIds back into live state before clearing tryOnState, so no
    * structural change (or failed async preset rebuild) can ever leave uncommitted
    * try-on discs in `calcInput`. When `userEditedDuringTryOn` is true, merges
-   * `originalBuffs` under current user edits so engine-filtered original disc-set
-   * overrides are preserved alongside independent user edits.
+   * `originalBuffs` -> explicit `userBuffOverrides` -> `currentBuffs` so both original
+   * disc-set overrides and user edits survive engine filtering.
    */
   function restoreTryOnCommittedBuildToLive(): TryOnLoadoutState | null {
     const active = tryOnState.value
@@ -709,6 +755,7 @@ export function useWorkbench() {
     loadoutActionError.value = null
 
     if (calcInput.value) {
+      const mergedUserOverrides = captureUserBuffEditsDuringTryOn(active, calcInput.value.buffs)
       const liveBuild = getSlotBuild(restorePoint.slot)
       if (liveBuild && liveBuild.agent === restorePoint.agentId) {
         liveBuild.build = cloneJson(restorePoint.originalSlotBuild.build)
@@ -724,6 +771,7 @@ export function useWorkbench() {
         calcInput.value.buffs = mergeRestoredBuffOverrides(
           calcInput.value.buffs,
           restorePoint.originalBuffs,
+          mergedUserOverrides,
         )
       } else {
         if (canonicalLoadoutJson(calcInput.value.buffs) === active.evaluatedBuffsFingerprint) {
@@ -732,6 +780,7 @@ export function useWorkbench() {
           calcInput.value.buffs = mergeRestoredBuffOverrides(
             calcInput.value.buffs,
             restorePoint.originalBuffs,
+            mergedUserOverrides,
           )
         }
         if (canonicalLoadoutJson(calcInput.value.enemy) === active.evaluatedEnemyFingerprint) {
@@ -1402,12 +1451,27 @@ export function useWorkbench() {
     evalError.value = null
     clearToggleDiffs()
     try {
+      // Capture any explicit user buff edits during try-on BEFORE engine evaluation normalizes buffs
+      // so debounced live evals never lose user overrides when switching to another set later.
+      if (tryOnState.value !== null) {
+        const captured = captureUserBuffEditsDuringTryOn(tryOnState.value, calcInput.value.buffs)
+        tryOnState.value = {
+          ...tryOnState.value,
+          userBuffOverrides: captured,
+        }
+      }
       const snapshot = cloneJson(calcInput.value)
       const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
       const result = await engineClient.evaluateCombo(snapshot, boss)
       if (seq !== evalSeq || rev !== inputRevision.value) return
       calcInput.value.enemy = result.enemy
       calcInput.value.buffs = result.buffs
+      if (tryOnState.value !== null) {
+        tryOnState.value = {
+          ...tryOnState.value,
+          lastEvaluatedBuffs: cloneJson(result.buffs),
+        }
+      }
       trace.value = result.trace
       evaluatedRevision.value = rev
       if (activeTab.value === 'analysis') {
@@ -2065,56 +2129,71 @@ export function useWorkbench() {
     await refreshTeamComposition()
   }
 
-  async function convertDiscSlotToPanelAfterRestoreEval(
+  function convertDiscSlotToPanelAfterRestoreEval(
     slot: AgentSlot,
     expectedAgentId: number,
     startRev: number,
     startCalcInput: CalculationInput,
     startBundleEpoch: number,
     startSnapshotEpoch: number,
-  ) {
-    await runEvaluateNow()
-    if (
-      !calcInput.value ||
-      calcInput.value !== startCalcInput ||
-      inputRevision.value !== startRev ||
-      bundleEpoch !== startBundleEpoch ||
-      snapshotEpoch !== startSnapshotEpoch ||
-      !hasCurrentResult.value ||
-      !trace.value ||
-      tryOnState.value !== null
-    ) {
-      return
-    }
-    const liveBuild = getSlotBuild(slot)
-    if (!liveBuild || liveBuild.agent !== expectedAgentId || liveBuild.build.mode !== 'disc') {
-      return
-    }
-    const slotIdx = slot === 'first' ? 0 : slot === 'second' ? 1 : 2
-    const preSheet = trace.value.hits[0]?.panels.pre_combat.agents[slotIdx]
-    if (!preSheet) {
-      // Never fabricate default sample stats when real pre-combat panel is unavailable.
-      return
-    }
-    saveDraftForSlot(slot, liveBuild)
-    const equippedSetCounts = setCountsFromDiscs(liveBuild.build.input.discs)
-    liveBuild.build = {
-      mode: 'panel',
-      input: {
-        stats: snapshotDensePanelToNamed(preSheet),
-        equipped_set_counts: equippedSetCounts,
-      },
-    }
-    samplePanelSlots[slot] = false
-    scheduleEvaluate(80)
+  ): Promise<void> {
+    let task!: Promise<void>
+    task = (async () => {
+      try {
+        await runEvaluateNow()
+        if (
+          !calcInput.value ||
+          calcInput.value !== startCalcInput ||
+          inputRevision.value !== startRev ||
+          bundleEpoch !== startBundleEpoch ||
+          snapshotEpoch !== startSnapshotEpoch ||
+          !hasCurrentResult.value ||
+          !trace.value ||
+          tryOnState.value !== null
+        ) {
+          return
+        }
+        const liveBuild = getSlotBuild(slot)
+        if (!liveBuild || liveBuild.agent !== expectedAgentId || liveBuild.build.mode !== 'disc') {
+          return
+        }
+        const slotIdx = slot === 'first' ? 0 : slot === 'second' ? 1 : 2
+        const preSheet = trace.value.hits[0]?.panels.pre_combat.agents[slotIdx]
+        if (!preSheet) {
+          // Never fabricate default sample stats when real pre-combat panel is unavailable.
+          return
+        }
+        saveDraftForSlot(slot, liveBuild)
+        const equippedSetCounts = setCountsFromDiscs(liveBuild.build.input.discs)
+        liveBuild.build = {
+          mode: 'panel',
+          input: {
+            stats: snapshotDensePanelToNamed(preSheet),
+            equipped_set_counts: equippedSetCounts,
+          },
+        }
+        samplePanelSlots[slot] = false
+        scheduleEvaluate(80)
+      } finally {
+        if (pendingPanelConvertPromises.get(slot) === task) {
+          pendingPanelConvertPromises.delete(slot)
+        }
+      }
+    })()
+    pendingPanelConvertPromises.set(slot, task)
+    return task
   }
 
   function updateSlotBuildMode(slot: AgentSlot, mode: 'panel' | 'disc'): Promise<void> | void {
     if (!calcInput.value) return
-    let exitedTryOn = false
+    if (mode === 'panel') {
+      const existingPending = pendingPanelConvertPromises.get(slot)
+      if (existingPending) {
+        return existingPending
+      }
+    }
     let tryOnReusedTrace = true
     if (tryOnState.value !== null) {
-      exitedTryOn = true
       tryOnReusedTrace = restoreTryOnToCommittedSync()
       const restoredBuild = getSlotBuild(slot)
       if (!restoredBuild || restoredBuild.build.mode === mode) {
@@ -2129,12 +2208,10 @@ export function useWorkbench() {
 
     const existingDraft = slotBuildDrafts.get(draftKey(slot, build.agent))
     if (
-      exitedTryOn &&
-      !tryOnReusedTrace &&
       mode === 'panel' &&
       build.build.mode === 'disc' &&
       !existingDraft?.panel &&
-      trace.value === null
+      (trace.value === null || !hasCurrentResult.value)
     ) {
       if (bundleStatus.value === 'ready') {
         return convertDiscSlotToPanelAfterRestoreEval(
@@ -2862,10 +2939,16 @@ export function useWorkbench() {
     const startInventoryRev = inventoryRevision
     const startBundleInfo = bundleInfo.value
 
+    const capturedUserOverrides =
+      reusingRestorePoint && existingTryOn
+        ? captureUserBuffEditsDuringTryOn(existingTryOn, startCalcInput.buffs)
+        : { groups: {}, entries: {} }
     const editedBeforeSwitch = Boolean(
       reusingRestorePoint &&
         existingTryOn &&
         (existingTryOn.userEditedDuringTryOn ||
+          Object.keys(capturedUserOverrides.groups).length > 0 ||
+          Object.keys(capturedUserOverrides.entries).length > 0 ||
           startRev !== existingTryOn.commitRevision ||
           canonicalLoadoutJson(startCalcInput.buffs) !== existingTryOn.evaluatedBuffsFingerprint ||
           canonicalLoadoutJson(startCalcInput.enemy) !== existingTryOn.evaluatedEnemyFingerprint ||
@@ -2886,6 +2969,7 @@ export function useWorkbench() {
         candidateInput.buffs = mergeRestoredBuffOverrides(
           startCalcInput.buffs,
           restorePoint.originalBuffs,
+          capturedUserOverrides,
         )
       }
     }
@@ -2967,6 +3051,8 @@ export function useWorkbench() {
       activatedSets: nextActivatedSets,
       commitRevision: commitRev,
       userEditedDuringTryOn: editedBeforeSwitch,
+      userBuffOverrides: capturedUserOverrides,
+      lastEvaluatedBuffs: cloneJson(evalResult.buffs),
       evaluatedBuffsFingerprint: canonicalLoadoutJson(evalResult.buffs),
       evaluatedEnemyFingerprint: canonicalLoadoutJson(evalResult.enemy),
       restorePoint,
@@ -3132,10 +3218,16 @@ export function useWorkbench() {
     const candidateDiscIds = [...discIds] as LoadoutResult['disc_ids']
 
     const candidateInput = cloneJson(startCalcInput)
+    const capturedUserOverrides =
+      applyingFromTryOn && startTryOn
+        ? captureUserBuffEditsDuringTryOn(startTryOn, startCalcInput.buffs)
+        : null
     const userEditedTryOn = Boolean(
       applyingFromTryOn &&
         startTryOn &&
         (startTryOn.userEditedDuringTryOn ||
+          Object.keys(capturedUserOverrides?.groups ?? {}).length > 0 ||
+          Object.keys(capturedUserOverrides?.entries ?? {}).length > 0 ||
           startRev !== startTryOn.commitRevision ||
           canonicalLoadoutJson(startCalcInput.buffs) !== startTryOn.evaluatedBuffsFingerprint ||
           canonicalLoadoutJson(startCalcInput.enemy) !== startTryOn.evaluatedEnemyFingerprint),
@@ -3147,7 +3239,11 @@ export function useWorkbench() {
     const preApplyBuffs =
       applyingFromTryOn && startTryOn
         ? userEditedTryOn
-          ? mergeRestoredBuffOverrides(startCalcInput.buffs, startTryOn.restorePoint.originalBuffs)
+          ? mergeRestoredBuffOverrides(
+              startCalcInput.buffs,
+              startTryOn.restorePoint.originalBuffs,
+              capturedUserOverrides,
+            )
           : cloneJson(startTryOn.restorePoint.originalBuffs)
         : cloneJson(startCalcInput.buffs)
     if (applyingFromTryOn && startTryOn) {
@@ -3158,6 +3254,7 @@ export function useWorkbench() {
         candidateInput.buffs = mergeRestoredBuffOverrides(
           startCalcInput.buffs,
           startTryOn.restorePoint.originalBuffs,
+          capturedUserOverrides,
         )
       }
     }
@@ -3492,6 +3589,11 @@ export function useWorkbench() {
     }
     if (tryOnState.value !== null) {
       const reason = '请先退出试穿态后再撤销应用。'
+      loadoutActionError.value = reason
+      return { ok: false, reason }
+    }
+    if (optimizing.value) {
+      const reason = '背包配装正在求解中，请等待求解完成或中止后再撤销应用。'
       loadoutActionError.value = reason
       return { ok: false, reason }
     }

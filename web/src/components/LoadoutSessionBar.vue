@@ -128,7 +128,7 @@ async function handleUndoApply() {
           type="button"
           class="wb-btn h-8 px-3 text-xs"
           data-testid="loadout-undo-btn"
-          :disabled="store.undoingLoadout.value"
+          :disabled="store.undoingLoadout.value || store.optimizing.value"
           @click="handleUndoApply"
         >
           <Loader2
