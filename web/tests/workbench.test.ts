@@ -5317,3 +5317,100 @@ it('R7: stale corrupt-autosave warning from delayed initial boot does not overwr
   expect(store.hasCurrentResult.value).toBe(true)
   expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
 })
+
+it('R8: clearing autosave during loading still restores imported agent disc provenance after fallback default init', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104],
+  })
+  store.updateAgentLevel('first', 42)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+
+  const evalSpy = vi.spyOn(engineClient, 'evaluateCombo')
+  const baseEvalImpl = evalSpy.getMockImplementation()!
+  let releaseValidate!: () => void
+  evalSpy.mockImplementation(async (input, boss, options) => {
+    const res = await baseEvalImpl(input, boss, options)
+    if (options?.lane === 'snapshot-validate') {
+      await new Promise<void>((resolve) => {
+        releaseValidate = resolve
+      })
+    }
+    return res
+  })
+
+  const booting = useWorkbench()
+  const bootPromise = booting.bootBundle()
+  await vi.waitFor(() => expect(releaseValidate).toBeTypeOf('function'))
+  expect(booting.bundleStatus.value).toBe('loading')
+
+  await booting.clearAutosavedBuild()
+  releaseValidate()
+  await bootPromise
+
+  expect(booting.bundleStatus.value).toBe('ready')
+  expect(booting.calcInput.value!.team.first.training.level).toBe(60)
+  expect(booting.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(booting.snapshotError.value).toBeNull()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+})
+
+it('R9: first active edit after clearAutosavedBuild saves immediately even while delayed initial boot preset is still pending', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, '{corrupt')
+
+  const presetSpy = vi.spyOn(engineClient, 'buildPresetInput')
+  const basePresetImpl = presetSpy.getMockImplementation()!
+  let releaseBootPreset!: () => void
+  presetSpy.mockImplementationOnce(async (req) => {
+    const out = await basePresetImpl(req)
+    await new Promise<void>((resolve) => {
+      releaseBootPreset = resolve
+    })
+    return out
+  })
+
+  const store = useWorkbench()
+  const bootPromise = store.bootBundle()
+  await vi.waitFor(() => {
+    expect(store.bundleStatus.value).toBe('ready')
+    expect(releaseBootPreset).toBeTypeOf('function')
+  })
+
+  await store.clearAutosavedBuild()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+
+  // First active edit while delayed initial boot preset has not yet resolved
+  store.updateAgentLevel('first', 51)
+  await vi.advanceTimersByTimeAsync(150)
+  expect(store.hasCurrentResult.value).toBe(true)
+  const savedBeforeBootEnds = JSON.parse(
+    localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!,
+  ) as WorkbenchBuildSnapshot
+  expect(savedBeforeBootEnds.input.team.first.training.level).toBe(51)
+
+  releaseBootPreset()
+  await bootPromise
+
+  expect(store.snapshotError.value).toBeNull()
+  expect(store.calcInput.value!.team.first.training.level).toBe(51)
+  const savedAfterBootEnds = JSON.parse(
+    localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!,
+  ) as WorkbenchBuildSnapshot
+  expect(savedAfterBootEnds.input.team.first.training.level).toBe(51)
+})

@@ -402,6 +402,7 @@ export function useWorkbench() {
   let inventoryRevision = 0
   let autosaveSuspended = false
   let autosaveSuspensionToken = 0
+  let activeBootAutosaveSuspensionToken: number | null = null
   let autosaveClearSeq = 0
   let autosaveClearEpoch = 0
   let suppressAutosaveForRev: number | null = null
@@ -415,6 +416,9 @@ export function useWorkbench() {
   }
 
   function releaseAutosaveSuspension(token: number) {
+    if (activeBootAutosaveSuspensionToken === token) {
+      activeBootAutosaveSuspensionToken = null
+    }
     if (autosaveSuspensionToken === token) {
       autosaveSuspended = false
     }
@@ -1843,6 +1847,7 @@ export function useWorkbench() {
 
   async function initializeWorkbenchAfterBundle(info: ActiveBundleInfo, expectedBootSeq: number) {
     const mySuspensionToken = acquireAutosaveSuspension()
+    activeBootAutosaveSuspensionToken = mySuspensionToken
     if (evaluateDebounceTimer) {
       clearTimeout(evaluateDebounceTimer)
       evaluateDebounceTimer = null
@@ -1990,11 +1995,12 @@ export function useWorkbench() {
       selectedRotationId.value = 'auto'
       selectedTeamPresetId.value = 'none'
       comboMode.value = 'preset'
+      const presetAutosaveClearEpoch = autosaveClearEpoch
       await assembleFromPreset()
       if (
         expectedBootSeq !== bootSeq ||
         myBundleEpoch !== bundleEpoch ||
-        autosaveClearEpoch !== startAutosaveClearEpoch
+        autosaveClearEpoch !== presetAutosaveClearEpoch
       ) {
         return
       }
@@ -2002,7 +2008,7 @@ export function useWorkbench() {
       if (importedFirst) {
         applyAgentDiscProvenanceToSlot('first', calcInput.value.team.first)
       }
-      if (autosaveWarning) {
+      if (autosaveWarning && autosaveClearEpoch === startAutosaveClearEpoch) {
         snapshotError.value = autosaveWarning
       }
     } finally {
@@ -2110,6 +2116,10 @@ export function useWorkbench() {
       snapshotError.value = null
       showNotice('已清除本地自动保存构筑')
       return
+    }
+
+    if (activeBootAutosaveSuspensionToken !== null) {
+      releaseAutosaveSuspension(activeBootAutosaveSuspensionToken)
     }
 
     const myClearSeq = ++autosaveClearSeq
