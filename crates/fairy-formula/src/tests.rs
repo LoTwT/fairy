@@ -4330,3 +4330,77 @@ fn formula_evaluation_and_notices_share_single_source_of_truth() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn multi_sample_radiance_accumulates_segments_in_exact_flat_order() -> Result<()> {
+    let (catalog, mut input, mut rules) = fixture(Element::Lumen, Element::Ice);
+    let mut multi_seg = skill(
+        81,
+        DamageType::Radiance,
+        Element::Lumen,
+        DamageSegment {
+            multiplier: 1.0,
+            daze: 0.002,
+            ..Default::default()
+        },
+    );
+    multi_seg.segments.push(DamageSegment {
+        multiplier: 1.0,
+        daze: 0.001,
+        ..Default::default()
+    });
+    rules
+        .skills
+        .push(bound_skill(multi_seg, EvidenceLevel::VerifiedInGame));
+
+    if let AgentBuild::Panel(panel) = &mut input.team.first.build {
+        panel.stats[PreCombatImpact] = 100.0;
+    }
+    if let Some(second) = input.team.second.as_mut()
+        && let AgentBuild::Panel(panel) = &mut second.build
+    {
+        panel.stats[PreCombatImpact] = 100.0;
+    }
+    input.combo.hits[0].skill = EntityId(81);
+    input.combo.hits[0].attribution.anomaly_provider = Some(First);
+    input.combo.hits[0].attribution.anomaly_trigger = Some(First);
+    input.combo.hits[0].context.radiance_samples = vec![
+        RadianceSample {
+            provider: First,
+            element: Element::Lumen,
+            snapshot: None,
+        },
+        RadianceSample {
+            provider: Second,
+            element: Element::Ice,
+            snapshot: None,
+        },
+    ];
+
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+    let trace = engine.evaluate_combo(&input)?;
+    let fast = engine.evaluate_fast(&input)?;
+
+    // Flat left-to-right segment accumulation across both samples:
+    // (((0.0 + 0.2) + 0.1) + 0.2) + 0.1 == 0.6 (0x3fe3333333333333),
+    // whereas summing per-sample subtotals (0.30000000000000004 + 0.30000000000000004)
+    // would produce 0.6000000000000001 (0x3fe3333333333334).
+    let expected_daze = 0.6_f64;
+    assert_eq!(expected_daze.to_bits(), 0x3fe3_3333_3333_3333);
+    assert_eq!(trace.hits[0].segments.len(), 4);
+    assert_eq!(trace.totals.daze.to_bits(), expected_daze.to_bits());
+    assert_eq!(trace.hits[0].totals.daze.to_bits(), expected_daze.to_bits());
+    assert_eq!(fast.daze.to_bits(), expected_daze.to_bits());
+    let flat_damage = trace.hits[0]
+        .segments
+        .iter()
+        .fold(0.0_f64, |acc, seg| acc + seg.totals.damage);
+    assert_eq!(trace.totals.damage.to_bits(), flat_damage.to_bits());
+    assert_eq!(fast.damage.to_bits(), flat_damage.to_bits());
+    Ok(())
+}

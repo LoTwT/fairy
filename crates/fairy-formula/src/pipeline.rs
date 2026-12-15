@@ -1148,9 +1148,12 @@ impl Prepared<'_> {
             };
             if let Some(trace) = trace.as_deref_mut() {
                 let mut obs = HitObservation::default();
-                let (sample_totals, evaluated_count) =
-                    evaluate_sample_segments(&seg_inputs, &mut obs, Some(&mut segments))?;
-                totals.accumulate(sample_totals);
+                let evaluated_count = evaluate_sample_segments(
+                    &seg_inputs,
+                    &mut obs,
+                    &mut totals,
+                    Some(&mut segments),
+                )?;
                 if evaluated_count > 0 {
                     turbulence_sources.merge(obs.turbulence_sources);
                     let active_override_effects = if sample_event.is_some() {
@@ -1182,8 +1185,7 @@ impl Prepared<'_> {
                     );
                 }
             } else {
-                let (sample_totals, _) = evaluate_sample_segments(&seg_inputs, &mut (), None)?;
-                totals.accumulate(sample_totals);
+                evaluate_sample_segments(&seg_inputs, &mut (), &mut totals, None)?;
             }
             if trace.is_some()
                 && let (Some(sample), Some(resolution)) = (sample, &mut sample_resolution)
@@ -1304,12 +1306,12 @@ struct SampleSegmentInputs<'a> {
 fn evaluate_sample_segments<O: EvalObserver>(
     inputs: &SampleSegmentInputs<'_>,
     obs: &mut O,
+    totals: &mut FastPath,
     mut segments: Option<&mut Vec<SegmentTrace>>,
-) -> Result<(FastPath, usize)> {
+) -> Result<usize> {
     let kind = inputs.hit.kind;
     let sample_element = inputs.hit.element;
     let resistance_element = inputs.hit.resistance_element;
-    let mut totals = FastPath::default();
     let mut evaluated_count = 0usize;
     for (segment_index, &segment) in inputs.attack.skill.segments.iter().enumerate() {
         if segment
@@ -1431,7 +1433,7 @@ fn evaluate_sample_segments<O: EvalObserver>(
             });
         }
     }
-    Ok((totals, evaluated_count))
+    Ok(evaluated_count)
 }
 
 struct RuleSources {
