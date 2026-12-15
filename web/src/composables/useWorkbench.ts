@@ -403,6 +403,9 @@ export function useWorkbench() {
   let autosaveSuspended = false
   let autosaveSuspensionToken = 0
   let autosaveClearSeq = 0
+  let autosaveClearEpoch = 0
+  let suppressAutosaveForRev: number | null = null
+  let suppressAutosaveToken = 0
   const evaluatedRevision = ref(-1)
   const hasCurrentResult = computed(() => evaluatedRevision.value === inputRevision.value)
 
@@ -1655,6 +1658,7 @@ export function useWorkbench() {
   function persistAutosaveIfReady() {
     if (
       autosaveSuspended ||
+      suppressAutosaveForRev === inputRevision.value ||
       tryOnState.value !== null ||
       bundleStatus.value !== 'ready' ||
       !hasCurrentResult.value
@@ -1872,115 +1876,124 @@ export function useWorkbench() {
     // Try restoring autosaved snapshot for this bundle before default preset assembly so
     // initial loading never overwrites a previously saved valid build, while keeping
     // bundleStatus in 'loading' and guarding against concurrent edits.
+    const startAutosaveClearEpoch = autosaveClearEpoch
     const rawAutosave = loadAutosavedWorkbenchSnapshotRaw()
     let autosaveWarning: string | null = null
-    if (rawAutosave) {
-      try {
-        const parsed = parseWorkbenchSnapshot(rawAutosave, info, {
-          allowLegacyRawInput: false,
-          defaultCustomEnemy: createDefaultCustomEnemy(),
-        })
-        const candidateInput = cloneJson(parsed.snapshot.input)
-        const candidateBoss =
-          parsed.snapshot.workbench.enemy_ui_mode === 'boss'
-            ? parsed.snapshot.workbench.selected_boss_key
-            : undefined
-        const [result, preloadedFirstPresets] = await Promise.all([
-          engineClient.evaluateCombo(candidateInput, candidateBoss, {
-            lane: 'snapshot-validate',
-          }),
-          validatePresetRotationForSnapshot(parsed),
-        ])
-        if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
-        if (abortForNewerUserEdit()) return
-        verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, true)
-        bundleStatus.value = 'ready'
-        releaseAutosaveSuspension(mySuspensionToken)
-        await applyVerifiedSnapshot(parsed, result, {
-          persistAutosave: false,
-          bindingRestoreMode: 'autosave',
-          rawAutosave,
-          preloadedFirstPresets,
-        })
-        return
-      } catch (err) {
-        if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
-        if (abortForNewerUserEdit()) return
-        const msg = err instanceof Error ? err.message : String(err)
-        autosaveWarning = `本地自动保存的构筑快照未能恢复（${msg}），已回退至默认构筑。`
+    try {
+      if (rawAutosave) {
+        try {
+          const parsed = parseWorkbenchSnapshot(rawAutosave, info, {
+            allowLegacyRawInput: false,
+            defaultCustomEnemy: createDefaultCustomEnemy(),
+          })
+          const candidateInput = cloneJson(parsed.snapshot.input)
+          const candidateBoss =
+            parsed.snapshot.workbench.enemy_ui_mode === 'boss'
+              ? parsed.snapshot.workbench.selected_boss_key
+              : undefined
+          const [result, preloadedFirstPresets] = await Promise.all([
+            engineClient.evaluateCombo(candidateInput, candidateBoss, {
+              lane: 'snapshot-validate',
+            }),
+            validatePresetRotationForSnapshot(parsed),
+          ])
+          if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+          if (abortForNewerUserEdit()) return
+          if (autosaveClearEpoch === startAutosaveClearEpoch) {
+            verifyEvaluatedBuffOverrides(candidateInput, result.buffs, result.trace, true)
+            bundleStatus.value = 'ready'
+            releaseAutosaveSuspension(mySuspensionToken)
+            await applyVerifiedSnapshot(parsed, result, {
+              persistAutosave: false,
+              bindingRestoreMode: 'autosave',
+              rawAutosave,
+              preloadedFirstPresets,
+            })
+            return
+          }
+        } catch (err) {
+          if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+          if (abortForNewerUserEdit()) return
+          if (autosaveClearEpoch === startAutosaveClearEpoch) {
+            const msg = err instanceof Error ? err.message : String(err)
+            autosaveWarning = `本地自动保存的构筑快照未能恢复（${msg}），已回退至默认构筑。`
+          }
+        }
       }
-    }
 
-    const preferredField =
-      info.fields.presets.find((f) => f.mode === 'deadly_assault') ??
-      info.fields.presets[0] ??
-      null
-
-    if (!isBossKeyValidForBundle(selectedBossKey.value, info)) {
-      selectedBossKey.value = 'boss-70'
-    }
-
-    if (preferredField) {
-      enemyUiMode.value = 'field'
-      selectedFieldId.value = preferredField.id
-      const stage = preferredField.stages[0]
-      selectedStageId.value = stage?.id ?? ''
-      const defaultSelectable = stage?.buff_groups.find((b) => b.selectable)
-      selectedFieldBuffIds.value = defaultSelectable ? [defaultSelectable.short_id] : []
-    } else {
-      enemyUiMode.value = 'boss'
-      selectedBossKey.value = 'boss-70'
-      selectedFieldId.value = ''
-      selectedStageId.value = ''
-      selectedFieldBuffIds.value = []
-    }
-
-    const preferredAgentIds = [1091, 1381, 1371, 1431, 1241]
-    const importedFirst = importedAgents.value[0]
-    let firstBuild: AgentBuildInput
-    if (importedFirst) {
-      firstBuild = cloneJson(importedFirst.build)
-      samplePanelSlots.first = false
-    } else {
-      const pickedMeta =
-        preferredAgentIds
-          .map((id) => info.catalog.agents.find((a) => a.id === id))
-          .find((a): a is CatalogAgent => Boolean(a)) ??
-        info.catalog.agents[0] ??
+      const preferredField =
+        info.fields.presets.find((f) => f.mode === 'deadly_assault') ??
+        info.fields.presets[0] ??
         null
-      firstBuild = createDefaultPanelBuild(pickedMeta?.id ?? 1011, pickedMeta)
-      samplePanelSlots.first = true
-    }
 
-    calcInput.value = {
-      team: {
-        first: firstBuild,
-        second: null,
-        third: null,
-        bangboo: null,
-      },
-      enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
-      field: null,
-      combo: { hits: [] },
-      buffs: { groups: {}, entries: {}, custom_buffs: [] },
-      custom_skills: [],
-    }
+      if (!isBossKeyValidForBundle(selectedBossKey.value, info)) {
+        selectedBossKey.value = 'boss-70'
+      }
 
-    await ensureAgentPresets(firstBuild.agent)
-    if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
-    if (abortForNewerUserEdit()) return
-    bundleStatus.value = 'ready'
-    selectedRotationId.value = 'auto'
-    selectedTeamPresetId.value = 'none'
-    comboMode.value = 'preset'
-    await assembleFromPreset()
-    if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
-    releaseAutosaveSuspension(mySuspensionToken)
-    if (importedFirst) {
-      applyAgentDiscProvenanceToSlot('first', calcInput.value.team.first)
-    }
-    if (autosaveWarning) {
-      snapshotError.value = autosaveWarning
+      if (preferredField) {
+        enemyUiMode.value = 'field'
+        selectedFieldId.value = preferredField.id
+        const stage = preferredField.stages[0]
+        selectedStageId.value = stage?.id ?? ''
+        const defaultSelectable = stage?.buff_groups.find((b) => b.selectable)
+        selectedFieldBuffIds.value = defaultSelectable ? [defaultSelectable.short_id] : []
+      } else {
+        enemyUiMode.value = 'boss'
+        selectedBossKey.value = 'boss-70'
+        selectedFieldId.value = ''
+        selectedStageId.value = ''
+        selectedFieldBuffIds.value = []
+      }
+
+      const preferredAgentIds = [1091, 1381, 1371, 1431, 1241]
+      const importedFirst = importedAgents.value[0]
+      let firstBuild: AgentBuildInput
+      if (importedFirst) {
+        firstBuild = cloneJson(importedFirst.build)
+        samplePanelSlots.first = false
+      } else {
+        const pickedMeta =
+          preferredAgentIds
+            .map((id) => info.catalog.agents.find((a) => a.id === id))
+            .find((a): a is CatalogAgent => Boolean(a)) ??
+          info.catalog.agents[0] ??
+          null
+        firstBuild = createDefaultPanelBuild(pickedMeta?.id ?? 1011, pickedMeta)
+        samplePanelSlots.first = true
+      }
+
+      calcInput.value = {
+        team: {
+          first: firstBuild,
+          second: null,
+          third: null,
+          bangboo: null,
+        },
+        enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
+        field: null,
+        combo: { hits: [] },
+        buffs: { groups: {}, entries: {}, custom_buffs: [] },
+        custom_skills: [],
+      }
+
+      await ensureAgentPresets(firstBuild.agent)
+      if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+      if (abortForNewerUserEdit()) return
+      bundleStatus.value = 'ready'
+      selectedRotationId.value = 'auto'
+      selectedTeamPresetId.value = 'none'
+      comboMode.value = 'preset'
+      await assembleFromPreset()
+      if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+      releaseAutosaveSuspension(mySuspensionToken)
+      if (importedFirst) {
+        applyAgentDiscProvenanceToSlot('first', calcInput.value.team.first)
+      }
+      if (autosaveWarning) {
+        snapshotError.value = autosaveWarning
+      }
+    } finally {
+      releaseAutosaveSuspension(mySuspensionToken)
     }
   }
 
@@ -2051,55 +2064,45 @@ export function useWorkbench() {
   }
 
   async function clearAutosavedBuild() {
-    clearAutosavedWorkbenchSnapshotAndBindings()
+    const clearResult = clearAutosavedWorkbenchSnapshotAndBindings()
+    if (!clearResult.autosaveRemoved || !clearResult.bindingsRemoved) {
+      const errMsg = '清除本地自动保存构筑失败，请检查浏览器存储权限。'
+      snapshotError.value = errMsg
+      showNotice(errMsg)
+      return
+    }
+
+    ++autosaveClearEpoch
 
     const info = bundleInfo.value
     if (bundleStatus.value !== 'ready' || !info) {
       snapshotError.value = null
-      showNotice('已清除本地自动保存构筑（已保留导入角色与背包）')
+      showNotice('已清除本地自动保存构筑')
       return
     }
 
     const myClearSeq = ++autosaveClearSeq
     const myBootSeq = bootSeq
     const myBundleEpoch = bundleEpoch
-    const mySuspensionToken = acquireAutosaveSuspension()
+    const mySnapshotEpoch = snapshotEpoch
+    const myInventoryDataEpoch = inventoryDataEpoch
+    const startRev = inputRevision.value
+    const startCalcInput = calcInput.value
+    const startBundleInfo = info
 
-    if (evaluateDebounceTimer) {
-      clearTimeout(evaluateDebounceTimer)
-      evaluateDebounceTimer = null
-    }
-    ++evalSeq
-    ++presetSeq
-    ++analysisSeq
-    ++snapshotEpoch
-    ++snapshotImportSeq
-    ++discReplaceSeq
-    clearTryOnStateForFullReset()
-    const resetRev = bumpRevision()
-    trace.value = null
-    evalError.value = null
-    evaluating.value = false
-    analyzing.value = false
-    evaluatedRevision.value = -1
-    snapshotError.value = null
-    invalidateOptimization()
-    slotBuildDrafts.clear()
-    trackedEquippedDiscIds.clear()
-    explicitlyReplacedRecords.clear()
+    suppressAutosaveForRev = startRev
+    suppressAutosaveToken = myClearSeq
 
-    function handoffForNewerUserEdit(expectedRev: number): boolean {
-      if (inputRevision.value === expectedRev) return false
-      releaseAutosaveSuspension(mySuspensionToken)
-      if (calcInput.value && bundleStatus.value === 'ready') {
-        if (!hasCurrentResult.value && !evaluateDebounceTimer) {
-          void runEvaluateNow()
-        } else if (hasCurrentResult.value) {
-          persistAutosaveIfReady()
-        }
-      }
-      return true
-    }
+    const isStale = () =>
+      myClearSeq !== autosaveClearSeq ||
+      myBootSeq !== bootSeq ||
+      myBundleEpoch !== bundleEpoch ||
+      mySnapshotEpoch !== snapshotEpoch ||
+      myInventoryDataEpoch !== inventoryDataEpoch ||
+      startRev !== inputRevision.value ||
+      calcInput.value !== startCalcInput ||
+      bundleStatus.value !== 'ready' ||
+      bundleInfo.value !== startBundleInfo
 
     try {
       const preferredField =
@@ -2107,28 +2110,22 @@ export function useWorkbench() {
         info.fields.presets[0] ??
         null
 
-      selectedBossKey.value = 'boss-70'
-      customEnemy.value = createDefaultCustomEnemy()
-      if (preferredField) {
-        enemyUiMode.value = 'field'
-        selectedFieldId.value = preferredField.id
-        const stage = preferredField.stages[0]
-        selectedStageId.value = stage?.id ?? ''
-        const defaultSelectable = stage?.buff_groups.find((b) => b.selectable)
-        selectedFieldBuffIds.value = defaultSelectable ? [defaultSelectable.short_id] : []
-      } else {
-        enemyUiMode.value = 'boss'
-        selectedFieldId.value = ''
-        selectedStageId.value = ''
-        selectedFieldBuffIds.value = []
-      }
+      const defaultEnemyUiMode: EnemyUiMode = preferredField ? 'field' : 'boss'
+      const defaultFieldId = preferredField ? preferredField.id : ''
+      const defaultStage = preferredField ? (preferredField.stages[0] ?? null) : null
+      const defaultStageId = defaultStage?.id ?? ''
+      const defaultSelectable = defaultStage?.buff_groups.find((b) => b.selectable)
+      const defaultFieldBuffIds = defaultSelectable ? [defaultSelectable.short_id] : []
+      const defaultBossKey = 'boss-70'
+      const defaultCustomEnemy = createDefaultCustomEnemy()
 
       const preferredAgentIds = [1091, 1381, 1371, 1431, 1241]
       const importedFirst = importedAgents.value[0]
       let firstBuild: AgentBuildInput
+      let firstIsSamplePanel: boolean
       if (importedFirst) {
         firstBuild = cloneJson(importedFirst.build)
-        samplePanelSlots.first = false
+        firstIsSamplePanel = false
       } else {
         const pickedMeta =
           preferredAgentIds
@@ -2137,57 +2134,142 @@ export function useWorkbench() {
           info.catalog.agents[0] ??
           null
         firstBuild = createDefaultPanelBuild(pickedMeta?.id ?? 1011, pickedMeta)
-        samplePanelSlots.first = true
+        firstIsSamplePanel = true
       }
+
+      const req: PresetRequest = {
+        first: cloneJson(firstBuild),
+        second: null,
+        third: null,
+        bangboo: null,
+        rotation: 'auto',
+        team: null,
+      }
+      if (defaultEnemyUiMode === 'field' && preferredField && defaultStage) {
+        req.field = {
+          mode: 'preset',
+          input: {
+            id: preferredField.id,
+            overrides: {
+              stage: defaultStage.id,
+            },
+          },
+        }
+        req.field_buffs = [...defaultFieldBuffIds]
+        req.enemy = defaultStage.default_enemy ? 'stage' : 'boss-70'
+      } else {
+        req.field = null
+        req.field_buffs = []
+        req.enemy = defaultBossKey
+      }
+
+      // Off-state default build assembly & evaluation: never expose an incomplete empty-combo
+      // calcInput to concurrent user edits, and never claim recovery succeeded if assembly fails.
+      const output = await engineClient.buildPresetInput(req)
+      if (isStale()) return
+      if (output.input.combo.hits.length === 0) {
+        throw new Error('默认预设未返回有效排轴')
+      }
+
+      normalizePanelInputsInPlace(output.input)
+      if (defaultEnemyUiMode === 'field' && defaultStage) {
+        for (const buff of defaultStage.buff_groups) {
+          if (buff.selectable) {
+            output.input.buffs.groups[buff.group_id] = defaultFieldBuffIds.includes(buff.short_id)
+          }
+        }
+      }
+
+      const candidateBoss = defaultEnemyUiMode === 'boss' ? defaultBossKey : undefined
+      const [evalResult] = await Promise.all([
+        engineClient.evaluateCombo(cloneJson(output.input), candidateBoss, {
+          lane: 'clear-autosave-reset',
+        }),
+        ensureAgentPresets(output.input.team.first.agent),
+        output.input.team.second ? ensureAgentPresets(output.input.team.second.agent) : null,
+        output.input.team.third ? ensureAgentPresets(output.input.team.third.agent) : null,
+      ])
+      if (isStale()) return
+
+      // Atomic commit of the assembled & evaluated default build (without re-writing autosave).
+      if (evaluateDebounceTimer) {
+        clearTimeout(evaluateDebounceTimer)
+        evaluateDebounceTimer = null
+      }
+      ++evalSeq
+      ++presetSeq
+      ++analysisSeq
+      ++snapshotEpoch
+      ++snapshotImportSeq
+      ++discReplaceSeq
+      clearTryOnStateForFullReset()
+      invalidateOptimization()
+      slotBuildDrafts.clear()
+      trackedEquippedDiscIds.clear()
+      explicitlyReplacedRecords.clear()
+
+      const committedInput = cloneJson(output.input)
+      committedInput.enemy = cloneJson(evalResult.enemy)
+      committedInput.buffs = cloneJson(evalResult.buffs)
+      normalizePanelInputsInPlace(committedInput)
+
+      selectedBossKey.value = defaultBossKey
+      customEnemy.value = defaultCustomEnemy
+      enemyUiMode.value = defaultEnemyUiMode
+      selectedFieldId.value = defaultFieldId
+      selectedStageId.value = defaultStageId
+      selectedFieldBuffIds.value = [...defaultFieldBuffIds]
+
+      samplePanelSlots.first = firstIsSamplePanel
       samplePanelSlots.second = false
       samplePanelSlots.third = false
       activeSlot.value = 'first'
       analysisSlot.value = 'first'
       optSlot.value = 'first'
 
-      calcInput.value = {
-        team: {
-          first: firstBuild,
-          second: null,
-          third: null,
-          bangboo: null,
-        },
-        enemy: { mode: 'custom', input: createDefaultCustomEnemy() },
-        field: null,
-        combo: { hits: [] },
-        buffs: { groups: {}, entries: {}, custom_buffs: [] },
-        custom_skills: [],
-      }
-      selectedRotationId.value = 'auto'
-      selectedRotationMeta.value = null
-      selectedTeamPresetId.value = 'none'
       comboMode.value = 'preset'
-
-      await ensureAgentPresets(firstBuild.agent)
-      if (myBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch || myClearSeq !== autosaveClearSeq) {
-        return
+      selectedTeamPresetId.value = 'none'
+      selectedRotationId.value = output.rotation_id
+      selectedRotationMeta.value = {
+        id: output.rotation_id,
+        name: output.rotation_name,
+        description: output.description,
       }
-      if (handoffForNewerUserEdit(resetRev)) return
 
-      const revBeforePreset = inputRevision.value
-      await assembleFromPreset()
-      if (myBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch || myClearSeq !== autosaveClearSeq) {
-        return
-      }
-      if (handoffForNewerUserEdit(revBeforePreset + 1)) return
-
+      calcInput.value = committedInput
       if (
         importedFirst &&
-        calcInput.value &&
-        calcInput.value.team.first.agent === importedFirst.build.agent &&
-        calcInput.value.team.first.build.mode === 'disc'
+        committedInput.team.first.agent === importedFirst.build.agent &&
+        committedInput.team.first.build.mode === 'disc'
       ) {
-        applyAgentDiscProvenanceToSlot('first', calcInput.value.team.first)
+        applyAgentDiscProvenanceToSlot('first', committedInput.team.first)
       }
-      clearAutosavedWorkbenchSnapshotAndBindings()
+      saveDraftForSlot('first', committedInput.team.first)
+      if (committedInput.team.second) saveDraftForSlot('second', committedInput.team.second)
+      if (committedInput.team.third) saveDraftForSlot('third', committedInput.team.third)
+
+      const commitRev = bumpRevision()
+      trace.value = evalResult.trace
+      evalError.value = null
+      evaluating.value = false
+      analyzing.value = false
+      evaluatedRevision.value = commitRev
+      snapshotError.value = null
+
+      if (activeTab.value === 'analysis') {
+        void runAnalysis()
+      }
       showNotice('已清除本地自动保存构筑并恢复默认构筑（已保留导入角色与背包）')
+    } catch (err) {
+      if (err instanceof StaleRequestError || isStale()) return
+      const msg = err instanceof Error ? err.message : String(err)
+      const failMsg = `已清除本地自动保存构筑，但默认构筑恢复失败：${msg}`
+      snapshotError.value = failMsg
+      showNotice(failMsg)
     } finally {
-      releaseAutosaveSuspension(mySuspensionToken)
+      if (suppressAutosaveToken === myClearSeq) {
+        suppressAutosaveForRev = null
+      }
     }
   }
 

@@ -752,9 +752,27 @@ export function clearAutosavedWorkbenchSnapshot(): void {
   }
 }
 
-export function clearAutosavedWorkbenchSnapshotAndBindings(): void {
-  safeRemoveItem(AUTOSAVE_SNAPSHOT_KEY)
-  safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
+export interface ClearAutosavedResult {
+  autosaveRemoved: boolean
+  bindingsRemoved: boolean
+}
+
+export function clearAutosavedWorkbenchSnapshotAndBindings(): ClearAutosavedResult {
+  let autosaveRemoved = false
+  let bindingsRemoved = false
+  try {
+    localStorage.removeItem(AUTOSAVE_SNAPSHOT_KEY)
+    autosaveRemoved = true
+  } catch {
+    autosaveRemoved = false
+  }
+  try {
+    localStorage.removeItem(EQUIPPED_DISC_BINDINGS_KEY)
+    bindingsRemoved = true
+  } catch {
+    bindingsRemoved = false
+  }
+  return { autosaveRemoved, bindingsRemoved }
 }
 
 /**

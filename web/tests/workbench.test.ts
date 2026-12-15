@@ -5012,3 +5012,138 @@ it('clearAutosavedBuild clears only autosave & bindings, exits try-on/undo, pres
   expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
   expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
 })
+
+it('R1: concurrent edit to level 51 during clearAutosavedBuild preserves valid combo/field and autosaves', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  store.updateAgentLevel('first', 42)
+  await store.runEvaluateNow()
+  expect(store.calcInput.value!.combo.hits.length).toBeGreaterThan(0)
+  expect(store.calcInput.value!.field).not.toBeNull()
+
+  const realBuildPreset = engineClient.buildPresetInput.bind(engineClient)
+  let releasePreset!: () => void
+  vi.spyOn(engineClient, 'buildPresetInput').mockImplementationOnce(async (req) => {
+    const out = await realBuildPreset(req)
+    await new Promise<void>((resolve) => {
+      releasePreset = resolve
+    })
+    return out
+  })
+
+  const clearPromise = store.clearAutosavedBuild()
+  await vi.waitFor(() => {
+    expect(releasePreset).toBeTypeOf('function')
+  })
+
+  // Edit level to 51 while off-state default preset assembly is still pending
+  store.updateAgentLevel('first', 51)
+  releasePreset()
+  await clearPromise
+  await vi.advanceTimersByTimeAsync(150)
+
+  expect(store.calcInput.value!.team.first.training.level).toBe(51)
+  expect(store.calcInput.value!.combo.hits.length).toBeGreaterThan(0)
+  expect(store.calcInput.value!.field).not.toBeNull()
+  expect(store.hasCurrentResult.value).toBe(true)
+  const saved = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!) as WorkbenchBuildSnapshot
+  expect(saved.input.team.first.training.level).toBe(51)
+})
+
+it('R2: clearAutosavedBuild reports error and does not falsely claim success when removeItem throws SecurityError', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  store.updateAgentLevel('first', 42)
+  await store.runEvaluateNow()
+  const savedRaw = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!
+  expect(savedRaw).toBeTruthy()
+
+  const removeSpy = vi.spyOn(localStorage, 'removeItem').mockImplementation(() => {
+    const err = new Error('Storage access denied')
+    err.name = 'SecurityError'
+    throw err
+  })
+  await store.clearAutosavedBuild()
+  removeSpy.mockRestore()
+
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(savedRaw)
+  expect(store.snapshotError.value).toContain('清除本地自动保存构筑失败')
+  expect(store.statusNotice.value).toContain('清除本地自动保存构筑失败')
+  expect(store.statusNotice.value).not.toContain('已清除本地自动保存构筑')
+
+  const reloaded = useWorkbench()
+  await reloaded.bootBundle()
+  expect(reloaded.calcInput.value!.team.first.training.level).toBe(42)
+})
+
+it('R3: clearAutosavedBuild during loading invalidates in-flight autosave validation and falls back to default init', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  store.updateAgentLevel('first', 42)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+
+  const realEval = engineClient.evaluateCombo.bind(engineClient)
+  let releaseValidate!: () => void
+  vi.spyOn(engineClient, 'evaluateCombo').mockImplementation(async (input, boss, options) => {
+    const res = await realEval(input, boss, options)
+    if (options?.lane === 'snapshot-validate') {
+      await new Promise<void>((resolve) => {
+        releaseValidate = resolve
+      })
+    }
+    return res
+  })
+
+  const booting = useWorkbench()
+  const bootPromise = booting.bootBundle()
+  await vi.waitFor(() => {
+    expect(releaseValidate).toBeTypeOf('function')
+  })
+  expect(booting.bundleStatus.value).toBe('loading')
+
+  await booting.clearAutosavedBuild()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+
+  releaseValidate()
+  await bootPromise
+
+  expect(booting.bundleStatus.value).toBe('ready')
+  expect(booting.hasCurrentResult.value).toBe(true)
+  expect(booting.snapshotError.value).toBeNull()
+  expect(booting.calcInput.value!.team.first.training.level).toBe(60)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+})
+
+it('R4: clearAutosavedBuild reports recovery failure instead of success when default buildPresetInput throws', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  store.updateAgentLevel('first', 42)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+
+  vi.spyOn(engineClient, 'buildPresetInput').mockRejectedValueOnce(new Error('preset boom'))
+  await store.clearAutosavedBuild()
+
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+  expect(store.calcInput.value!.combo.hits.length).toBeGreaterThan(0)
+  expect(store.hasCurrentResult.value).toBe(true)
+  expect(store.snapshotError.value).toContain('已清除本地自动保存构筑，但默认构筑恢复失败：preset boom')
+  expect(store.statusNotice.value).toContain('默认构筑恢复失败')
+  expect(store.statusNotice.value).not.toContain('并恢复默认构筑')
+})
