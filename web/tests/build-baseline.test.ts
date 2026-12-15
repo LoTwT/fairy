@@ -642,7 +642,7 @@ describe('useBuildBaseline single-baseline A/B comparison', () => {
     store.updateBangboo(null)
     await vi.advanceTimersByTimeAsync(100)
     cmp = baseline.comparison.value
-    expect(cmp.status === 'ready')
+    expect(cmp.status).toBe('ready')
     if (cmp.status === 'ready') {
       expect(cmp.contextNotes).toContain('配队已变更（A：朱鸢 · 阿全 → B：朱鸢 · 无邦布）')
     }

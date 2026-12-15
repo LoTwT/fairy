@@ -379,7 +379,7 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
             @click="handleClearAll"
           >
             <Trash2 class="h-3.5 w-3.5" />
-            {{ confirmClear ? '确认清空本地数据' : '清空本地数据' }}
+            {{ confirmClear ? '确认清空导入数据（保留自动保存）' : '清空导入角色与背包' }}
           </button>
         </div>
 
