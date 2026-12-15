@@ -1227,7 +1227,7 @@ export function useWorkbench() {
       })
     } catch (err) {
       if (err instanceof StaleRequestError || myReplaceSeq !== discReplaceSeq) {
-        return failReplace('已有更新的换盘请求，已忽略较早请求。')
+        return { ok: false, reason: '已有更新的换盘请求，已忽略较早请求。' }
       }
       const msg = err instanceof Error ? err.message : String(err)
       return failReplace(`更换驱动盘后重算失败，已保持原装备：${msg}`)
@@ -1249,6 +1249,13 @@ export function useWorkbench() {
       !startBundleInfo ||
       bundleInfo.value !== startBundleInfo
     ) {
+      if (
+        myReplaceSeq !== discReplaceSeq ||
+        startBundleEpoch !== bundleEpoch ||
+        startSnapshotEpoch !== snapshotEpoch
+      ) {
+        return { ok: false, reason: '已有更新的操作，已忽略较早的换盘请求。' }
+      }
       return failReplace('已有更新的操作，已忽略较早的换盘请求。')
     }
 
@@ -1984,7 +1991,13 @@ export function useWorkbench() {
       selectedTeamPresetId.value = 'none'
       comboMode.value = 'preset'
       await assembleFromPreset()
-      if (expectedBootSeq !== bootSeq || myBundleEpoch !== bundleEpoch) return
+      if (
+        expectedBootSeq !== bootSeq ||
+        myBundleEpoch !== bundleEpoch ||
+        autosaveClearEpoch !== startAutosaveClearEpoch
+      ) {
+        return
+      }
       releaseAutosaveSuspension(mySuspensionToken)
       if (importedFirst) {
         applyAgentDiscProvenanceToSlot('first', calcInput.value.team.first)
@@ -2072,7 +2085,25 @@ export function useWorkbench() {
       return
     }
 
+    // Immediately invalidate pre-clear debounce timers and in-flight requests so none
+    // can commit or re-persist old state, while preserving concurrent handoff for new edits.
+    if (evaluateDebounceTimer) {
+      clearTimeout(evaluateDebounceTimer)
+      evaluateDebounceTimer = null
+    }
+    ++evalSeq
+    ++presetSeq
+    ++analysisSeq
+    ++snapshotEpoch
+    ++snapshotImportSeq
+    ++discReplaceSeq
+    ++tryOnSeq
+    ++loadoutApplySeq
+    ++loadoutUndoSeq
     ++autosaveClearEpoch
+    evaluating.value = false
+    analyzing.value = false
+    invalidateOptimization()
 
     const info = bundleInfo.value
     if (bundleStatus.value !== 'ready' || !info) {

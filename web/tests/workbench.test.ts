@@ -5147,3 +5147,173 @@ it('R4: clearAutosavedBuild reports recovery failure instead of success when def
   expect(store.statusNotice.value).toContain('默认构筑恢复失败')
   expect(store.statusNotice.value).not.toContain('并恢复默认构筑')
 })
+
+it('R5: clearAutosavedBuild immediately invalidates pre-clear replaceSlotDisc and selectRotationPreset requests', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const disc204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104, disc204],
+  })
+
+  // Path 1: in-flight replaceSlotDisc before clearAutosavedBuild -> rejected, no disc204 / no autosave
+  const evalSpy = vi.spyOn(engineClient, 'evaluateCombo')
+  const presetSpy = vi.spyOn(engineClient, 'buildPresetInput')
+  const baseEvalImpl = evalSpy.getMockImplementation()!
+  const basePresetImpl = presetSpy.getMockImplementation()!
+  let releaseReplaceEval!: () => void
+  let releaseClearPreset!: () => void
+  evalSpy.mockImplementation(async (input, boss, options) => {
+    const res = await baseEvalImpl(input, boss, options)
+    if (options?.lane === 'disc-replace') {
+      await new Promise<void>((resolve) => {
+        releaseReplaceEval = resolve
+      })
+    }
+    return res
+  })
+  presetSpy.mockImplementationOnce(async (req) => {
+    const out = await basePresetImpl(req)
+    await new Promise<void>((resolve) => {
+      releaseClearPreset = resolve
+    })
+    return out
+  })
+
+  const replacePromise = store.replaceSlotDisc('first', 3, disc204.id)
+  await vi.waitFor(() => expect(releaseReplaceEval).toBeTypeOf('function'))
+  const clearPromise1 = store.clearAutosavedBuild()
+  await vi.waitFor(() => expect(releaseClearPreset).toBeTypeOf('function'))
+
+  releaseReplaceEval()
+  expect((await replacePromise).ok).toBe(false)
+  releaseClearPreset()
+  await clearPromise1
+  evalSpy.mockImplementation(baseEvalImpl)
+
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(store.inventoryDiscs.value.find((d) => d.id === disc204.id)?.equipped_by).toBeNull()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+  expect(store.statusNotice.value).toContain('已清除本地自动保存构筑并恢复默认构筑')
+
+  // Path 2: level 42 + in-flight selectRotationPreset before clearAutosavedBuild -> preset discarded, resets to level 60
+  store.updateAgentLevel('first', 42)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+
+  let releaseRotationPreset!: () => void
+  let releaseClearPreset2!: () => void
+  presetSpy
+    .mockImplementationOnce(async (req) => {
+      const out = await basePresetImpl(req)
+      await new Promise<void>((resolve) => {
+        releaseRotationPreset = resolve
+      })
+      return out
+    })
+    .mockImplementationOnce(async (req) => {
+      const out = await basePresetImpl(req)
+      await new Promise<void>((resolve) => {
+        releaseClearPreset2 = resolve
+      })
+      return out
+    })
+
+  const rotPromise = store.selectRotationPreset('frost-burst')
+  await vi.waitFor(() => expect(releaseRotationPreset).toBeTypeOf('function'))
+  const clearPromise2 = store.clearAutosavedBuild()
+  await vi.waitFor(() => expect(releaseClearPreset2).toBeTypeOf('function'))
+
+  releaseRotationPreset()
+  await rotPromise
+  releaseClearPreset2()
+  await clearPromise2
+
+  expect(store.calcInput.value!.team.first.training.level).toBe(60)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(store.statusNotice.value).toContain('已清除本地自动保存构筑并恢复默认构筑')
+})
+
+it('R6: pending pre-clear debounce timer does not rewrite autosave after clearAutosavedBuild fails default recovery', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  store.updateAgentLevel('first', 42)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+
+  // Queue debounced level 43 edit, then clear BEFORE debounce fires while preset recovery fails
+  store.updateAgentLevel('first', 43)
+  vi.spyOn(engineClient, 'buildPresetInput').mockRejectedValueOnce(new Error('preset down'))
+  await store.clearAutosavedBuild()
+
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+  expect(store.snapshotError.value).toContain('默认构筑恢复失败：preset down')
+
+  // Advancing past the old 80ms debounce must NOT rewrite level 43 to disk
+  await vi.advanceTimersByTimeAsync(150)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+})
+
+it('R7: stale corrupt-autosave warning from delayed initial boot does not overwrite state after clearAutosavedBuild', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  localStorage.setItem(AUTOSAVE_SNAPSHOT_KEY, '{corrupt')
+
+  const realBuildPreset = engineClient.buildPresetInput.bind(engineClient)
+  let releaseBootPreset!: () => void
+  vi.spyOn(engineClient, 'buildPresetInput').mockImplementationOnce(async (req) => {
+    const out = await realBuildPreset(req)
+    await new Promise<void>((resolve) => {
+      releaseBootPreset = resolve
+    })
+    return out
+  })
+
+  const store = useWorkbench()
+  const bootPromise = store.bootBundle()
+  await vi.waitFor(() => {
+    expect(store.bundleStatus.value).toBe('ready')
+    expect(releaseBootPreset).toBeTypeOf('function')
+  })
+
+  await store.clearAutosavedBuild()
+  expect(store.snapshotError.value).toBeNull()
+  expect(store.statusNotice.value).toContain('已清除本地自动保存构筑并恢复默认构筑')
+
+  releaseBootPreset()
+  await bootPromise
+
+  expect(store.snapshotError.value).toBeNull()
+  expect(store.hasCurrentResult.value).toBe(true)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+})
