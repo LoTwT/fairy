@@ -1324,6 +1324,109 @@ describe('A1-strict applyOptimizedLoadout, strict ownership, and single-step und
     const undoAfterEdit = await store.undoLastLoadoutApply()
     expect(undoAfterEdit.ok).toBe(false)
   })
+
+  it('keeps try-on confirm apply valid when debounced live eval runs in flight (R17) and refuses default sample panel when slot preSheet is null (R18)', async () => {
+    const bundle = makeTestBundle()
+    const { store, evalSpy } = setupWorkbenchForLoadoutTests(bundle)
+    await store.runEvaluateNow()
+
+    const discs = makeSixInventoryDiscs('r17', [32700, 32700, 32700, 32700, 31000, 31000])
+    store.inventoryDiscs.value = discs
+    localStorage.setItem(INVENTORY_KEY, JSON.stringify(discs))
+    const row = makeCandidateRow(1, discs, 50000)
+    vi.spyOn(engineClient, 'optimize').mockResolvedValue({
+      baseline: null,
+      results: [row],
+      stats: {
+        input_discs: 6,
+        discs_after_filters: [1, 1, 1, 1, 1, 1],
+        discs_after_pruning: [1, 1, 1, 1, 1, 1],
+        set_buckets_evaluated: 1,
+        combinations_evaluated: 1,
+        combinations_rejected_by_stat_minimums: 0,
+        combinations_pruned_by_upper_bound: 0,
+        truncated: false,
+      },
+    })
+    await store.runOptimize()
+
+    // R17: try on -> edit buff -> immediately confirm apply -> debounced live eval completes while apply eval is in flight -> confirm succeeds!
+    expect((await store.tryOnLoadout(row.discs, row.disc_ids, { rank: 1 })).ok).toBe(true)
+    const startSessionId = store.tryOnState.value!.sessionId
+    const startCandidateKey = store.tryOnState.value!.candidateKey
+
+    store.setBuffGroupEnabled('first/test_buff', false)
+
+    // Hold the 'loadout-apply' evaluation while allowing the debounced live evaluation to complete first
+    const origImpl = evalSpy.getMockImplementation()!
+    let resolveApplyEval!: (val: Awaited<ReturnType<typeof engineClient.evaluateCombo>>) => void
+    evalSpy.mockImplementation(async (input, boss, options) => {
+      if (options?.lane === 'loadout-apply') {
+        const res = await origImpl(input, boss, options)
+        return await new Promise((resolve) => {
+          resolveApplyEval = () => resolve(res)
+        })
+      }
+      return origImpl(input, boss, options)
+    })
+
+    const confirmPromise = store.confirmTryOnLoadout()
+    // Fire the debounced live evaluation (80ms) while confirm apply is awaiting its lane evaluation
+    await vi.advanceTimersByTimeAsync(120)
+    expect(store.tryOnState.value?.sessionId).toBe(startSessionId)
+    expect(store.tryOnState.value?.candidateKey).toBe(startCandidateKey)
+
+    resolveApplyEval(undefined as never)
+    const confirmResult = await confirmPromise
+    evalSpy.mockImplementation(origImpl)
+    expect(confirmResult.ok).toBe(true)
+    expect(store.tryOnState.value).toBeNull()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('disc')
+    expect(store.calcInput.value?.buffs.groups['first/test_buff']).toBe(false)
+    expect(store.loadoutActionError.value).toBeNull()
+
+    // R18: slot 'second' in disc mode with no panel draft and null pre_combat.agents[1] ->
+    // clicking panel twice (async restore path + subsequent sync path) MUST stay in disc mode and NEVER write 2950 sample panel!
+    store.calcInput.value!.team.second = {
+      agent: 1011,
+      training: JSON.parse(JSON.stringify(store.calcInput.value!.team.first.training)),
+      engine: JSON.parse(JSON.stringify(store.calcInput.value!.team.first.engine)),
+      build: {
+        mode: 'disc',
+        input: { discs: makeSixInventoryDiscs('r18-sec', [31000, 31000, 31000, 31000, 32700, 32700]).map((d) => d.piece) as LoadoutResult['discs'] },
+      },
+    }
+    evalSpy.mockImplementation(async (input, boss, options) => {
+      const base = await origImpl(input, boss, options)
+      if (base.trace.hits[0]?.panels?.pre_combat?.agents) {
+        base.trace.hits[0].panels.pre_combat.agents[1] = null
+      }
+      return base
+    })
+    store.trace.value = null
+    // 1st click: hits async restore eval path -> preSheet for slot 1 is null -> stays in disc mode
+    await store.updateSlotBuildMode('second', 'panel')
+    expect(store.calcInput.value?.team.second?.build.mode).toBe('disc')
+    expect(store.samplePanelSlots.second).toBe(false)
+    expect(store.hasCurrentResult.value).toBe(true)
+    expect(store.statusNotice.value).toContain('有效战前面板')
+
+    // 2nd click: trace is non-null & hasCurrentResult is true (sync path) -> MUST STILL stay in disc mode & never write sample panel!
+    const autosaveBeforeSecondClick = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+    await store.updateSlotBuildMode('second', 'panel')
+    expect(store.statusNotice.value).toContain('有效战前面板')
+    await vi.runAllTimersAsync()
+    expect(store.calcInput.value?.team.second?.build.mode).toBe('disc')
+    expect(store.samplePanelSlots.second).toBe(false)
+    const autosaveAfterSecondClick = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)
+    if (autosaveAfterSecondClick) {
+      const parsed = JSON.parse(autosaveAfterSecondClick)
+      expect(parsed.workbench.sample_panel_slots.second).toBe(false)
+      expect(parsed.input.team.second.build.mode).toBe('disc')
+    } else {
+      expect(autosaveAfterSecondClick).toBe(autosaveBeforeSecondClick)
+    }
+  })
 })
 
 const LOCAL_BUNDLE_DIR = resolve(process.cwd(), '.local-bundle')

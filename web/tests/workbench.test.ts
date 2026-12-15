@@ -21,9 +21,11 @@ import {
   sanitizeLegacyEnkaDiscId,
   THEME_KEY,
 } from '../src/services/localStorageState'
+import { DENSE_STAT_INDEX, DENSE_STAT_SHEET_LENGTH } from '../src/constants/labels'
 import type {
   CalculationInput,
   DiscPiece,
+  HitTrace,
   InventoryDisc,
   OptimizeReport,
   PresetOutput,
@@ -319,11 +321,46 @@ function setupSnapshotMocks(bundle: ActiveBundleInfo) {
     const buffBonus = input.buffs.groups['first/custom_toggle'] === false ? 0.5 : 1
     const bossBonus = boss === 'boss-70-weak' ? 1.2 : 1
     const damage = (firstAtk + reps * 100) * buffBonus * bossBonus
+    const makeSlotSheet = (atk: number) => {
+      const sheet = new Array<number>(DENSE_STAT_SHEET_LENGTH).fill(0)
+      sheet[DENSE_STAT_INDEX.pre_combat_attack] = atk
+      sheet[DENSE_STAT_INDEX.pre_combat_crit_rate] = 0.75
+      sheet[DENSE_STAT_INDEX.pre_combat_crit_damage] = 1.5
+      return sheet
+    }
+    const panels = {
+      agents: [
+        makeSlotSheet(firstAtk || 2500),
+        input.team.second ? makeSlotSheet(2200) : null,
+        input.team.third ? makeSlotSheet(2100) : null,
+      ] as [number[] | null, number[] | null, number[] | null],
+      enemy: [],
+      bangboo: null,
+    }
+    const mockHit: HitTrace = {
+      skill: input.combo.hits[0]?.skill ?? 1091001,
+      name: '普攻',
+      attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+      damage_type: 'regular_direct',
+      element: 'frost',
+      source_effect: null,
+      delayed: false,
+      repetitions: 1,
+      totals: { damage, displayed_damage: damage, daze: 100, buildup: 50 },
+      segments: [],
+      panels: {
+        base: panels,
+        pre_combat: panels,
+        combat_before_conversion: panels,
+        final_panels: panels,
+      },
+      effects: [],
+    }
     return {
       enemy: input.enemy,
       buffs: input.buffs,
       trace: {
-        hits: [],
+        hits: [mockHit],
         buff_groups: [],
         needs_verify: [],
         policy: {},

@@ -219,6 +219,8 @@ export interface TryOnLoadoutRestorePoint {
 }
 
 export interface TryOnLoadoutState {
+  sessionId: number
+  candidateKey: string
   rank: number | null
   slot: AgentSlot
   agentId: number
@@ -386,6 +388,8 @@ export function useWorkbench() {
   let snapshotImportSeq = 0
   let discReplaceSeq = 0
   let tryOnSeq = 0
+  let tryOnSessionSeq = 0
+  let tryOnCandidateSeq = 0
   let loadoutApplySeq = 0
   let loadoutUndoSeq = 0
   let tryOnInFlightCount = 0
@@ -1453,12 +1457,12 @@ export function useWorkbench() {
     try {
       // Capture any explicit user buff edits during try-on BEFORE engine evaluation normalizes buffs
       // so debounced live evals never lose user overrides when switching to another set later.
+      // Mutate in place to keep tryOnState identity stable during in-flight confirm/apply.
       if (tryOnState.value !== null) {
-        const captured = captureUserBuffEditsDuringTryOn(tryOnState.value, calcInput.value.buffs)
-        tryOnState.value = {
-          ...tryOnState.value,
-          userBuffOverrides: captured,
-        }
+        tryOnState.value.userBuffOverrides = captureUserBuffEditsDuringTryOn(
+          tryOnState.value,
+          calcInput.value.buffs,
+        )
       }
       const snapshot = cloneJson(calcInput.value)
       const boss = enemyUiMode.value === 'boss' ? selectedBossKey.value : undefined
@@ -1467,10 +1471,7 @@ export function useWorkbench() {
       calcInput.value.enemy = result.enemy
       calcInput.value.buffs = result.buffs
       if (tryOnState.value !== null) {
-        tryOnState.value = {
-          ...tryOnState.value,
-          lastEvaluatedBuffs: cloneJson(result.buffs),
-        }
+        tryOnState.value.lastEvaluatedBuffs = cloneJson(result.buffs)
       }
       trace.value = result.trace
       evaluatedRevision.value = rev
@@ -2161,6 +2162,7 @@ export function useWorkbench() {
         const preSheet = trace.value.hits[0]?.panels.pre_combat.agents[slotIdx]
         if (!preSheet) {
           // Never fabricate default sample stats when real pre-combat panel is unavailable.
+          showNotice('当前计算结果缺少该槽位的有效战前面板，已保持驱动盘模式。')
           return
         }
         saveDraftForSlot(slot, liveBuild)
@@ -2226,6 +2228,16 @@ export function useWorkbench() {
       return
     }
 
+    if (mode === 'panel' && build.build.mode === 'disc' && !existingDraft?.panel) {
+      const slotIdx = slot === 'first' ? 0 : slot === 'second' ? 1 : 2
+      const preSheet = trace.value?.hits[0]?.panels.pre_combat.agents[slotIdx] ?? null
+      if (!preSheet) {
+        // Never fabricate default sample stats when real pre-combat panel is unavailable.
+        showNotice('当前计算结果缺少该槽位的有效战前面板，已保持驱动盘模式。')
+        return
+      }
+    }
+
     saveDraftForSlot(slot, build)
     const draft = slotBuildDrafts.get(draftKey(slot, build.agent))
 
@@ -2235,24 +2247,20 @@ export function useWorkbench() {
       } else {
         const slotIdx = slot === 'first' ? 0 : slot === 'second' ? 1 : 2
         const preSheet = trace.value?.hits[0]?.panels.pre_combat.agents[slotIdx]
-        const stats = preSheet
-          ? snapshotDensePanelToNamed(preSheet)
-          : cloneJson(
-              (createDefaultPanelBuild(build.agent, findAgentMeta(build.agent)).build as {
-                mode: 'panel'
-                input: PanelInput
-              }).input.stats,
-            )
+        if (!preSheet) {
+          showNotice('当前计算结果缺少该槽位的有效战前面板，已保持驱动盘模式。')
+          return
+        }
         const equippedSetCounts =
           build.build.mode === 'disc' ? setCountsFromDiscs(build.build.input.discs) : {}
         build.build = {
           mode: 'panel',
           input: {
-            stats,
+            stats: snapshotDensePanelToNamed(preSheet),
             equipped_set_counts: equippedSetCounts,
           },
         }
-        samplePanelSlots[slot] = !preSheet
+        samplePanelSlots[slot] = false
       }
     } else {
       if (draft?.disc) {
@@ -3038,10 +3046,15 @@ export function useWorkbench() {
 
     const nextDiscIds = [...discIds] as LoadoutResult['disc_ids']
     const nextActivatedSets = cloneJson(options?.activatedSets ?? matchedRow.activated_sets ?? {})
+    const nextSessionId =
+      reusingRestorePoint && existingTryOn ? existingTryOn.sessionId : ++tryOnSessionSeq
+    const nextCandidateKey = `${++tryOnCandidateSeq}:${nextDiscIds.join('|')}`
     const commitRev = bumpRevision({ internalTryOnTransition: true })
 
     // Set tryOnState BEFORE mutating reactive inputs so autosave stays strictly suppressed.
     tryOnState.value = {
+      sessionId: nextSessionId,
+      candidateKey: nextCandidateKey,
       rank: options?.rank ?? matchedRow.rank ?? null,
       slot: targetSlot,
       agentId: binding.agentId,
@@ -3211,6 +3224,8 @@ export function useWorkbench() {
     const startInventoryDataEpoch = inventoryDataEpoch
     const startInventoryRev = inventoryRevision
     const startBundleInfo = bundleInfo.value
+    const startTryOnSessionId = startTryOn?.sessionId ?? null
+    const startTryOnCandidateKey = startTryOn?.candidateKey ?? null
 
     const sanitizedCandidateDiscs = validation.resolvedDiscs.map((item) =>
       cloneSanitizedDiscPiece(item.piece),
@@ -3308,7 +3323,8 @@ export function useWorkbench() {
       startSnapshotEpoch !== snapshotEpoch ||
       startInventoryDataEpoch !== inventoryDataEpoch ||
       startInventoryRev !== inventoryRevision ||
-      tryOnState.value !== startTryOn ||
+      (tryOnState.value?.sessionId ?? null) !== startTryOnSessionId ||
+      (tryOnState.value?.candidateKey ?? null) !== startTryOnCandidateKey ||
       !calcInput.value ||
       bundleStatus.value !== 'ready' ||
       autosaveSuspended ||
