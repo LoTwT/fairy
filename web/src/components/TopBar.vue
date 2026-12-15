@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Moon,
   RefreshCw,
+  RotateCcw,
   Sun,
   Trash2,
   Upload,
@@ -18,6 +19,7 @@ const props = defineProps<{
 
 const menuOpen = ref(false)
 const confirmClearCache = ref(false)
+const confirmClearAutosave = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const triggerBtnRef = ref<HTMLButtonElement | null>(null)
@@ -25,6 +27,7 @@ const triggerBtnRef = ref<HTMLButtonElement | null>(null)
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false
   confirmClearCache.value = false
+  confirmClearAutosave.value = false
   if (restoreFocus) {
     triggerBtnRef.value?.focus()
   }
@@ -72,7 +75,18 @@ function handleRefresh() {
   void props.store.bootBundle(true)
 }
 
+function handleClearAutosave() {
+  confirmClearCache.value = false
+  if (!confirmClearAutosave.value) {
+    confirmClearAutosave.value = true
+    return
+  }
+  closeMenu()
+  void props.store.clearAutosavedBuild()
+}
+
 function handleClearCache() {
+  confirmClearAutosave.value = false
   if (!confirmClearCache.value) {
     confirmClearCache.value = true
     return
@@ -199,6 +213,17 @@ function handleClearCache() {
               >
                 <RefreshCw class="h-3.5 w-3.5" />
                 检查并拉取最新运行包
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                class="wb-btn w-full justify-start text-xs"
+                :class="confirmClearAutosave ? 'wb-btn-danger' : 'text-[var(--negative)]'"
+                :disabled="store.bundleStatus.value !== 'ready'"
+                @click="handleClearAutosave"
+              >
+                <RotateCcw class="h-3.5 w-3.5" />
+                {{ confirmClearAutosave ? '再次点击确认清除自动保存构筑' : '清除自动保存构筑' }}
               </button>
               <button
                 type="button"

@@ -4789,3 +4789,226 @@ it('R9-1: rejects disc replacement when localStorage read/write or property acce
   expect(reloaded.inventoryDiscs.value.find((d) => d.id === disc104.id)?.equipped_by).toBe(1091)
   expect(reloaded.inventoryDiscs.value.find((d) => d.id === disc204.id)?.equipped_by).toBeNull()
 })
+
+it('preserves existing AUTOSAVE_SNAPSHOT_KEY on mixed read SecurityError + inventory QuotaExceededError', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const disc104: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:104',
+    slot: 4,
+    equipped_by: 1091,
+    locked: false,
+    piece: JSON.parse(JSON.stringify(leadDiscs[3])) as DiscPiece,
+  }
+  const disc204: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [disc104, disc204],
+  })
+  store.updateAgentLevel('first', 48)
+  await store.runEvaluateNow()
+
+  const origAutosaveRaw = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!
+  const origInventoryRaw = localStorage.getItem(INVENTORY_KEY)!
+  expect(origAutosaveRaw).toBeTruthy()
+
+  // Only the FIRST getItem(AUTOSAVE_SNAPSHOT_KEY) throws SecurityError,
+  // setItem(AUTOSAVE_SNAPSHOT_KEY) is allowed to succeed, and setItem(INVENTORY_KEY) throws QuotaExceededError.
+  const realGetItem = localStorage.getItem.bind(localStorage)
+  const realSetItem = localStorage.setItem.bind(localStorage)
+  let failedFirstAutosaveRead = false
+  let autosaveSetCalls = 0
+  const getSpy = vi.spyOn(localStorage, 'getItem').mockImplementation((key: string) => {
+    if (key === AUTOSAVE_SNAPSHOT_KEY && !failedFirstAutosaveRead) {
+      failedFirstAutosaveRead = true
+      const err = new Error('Storage read denied')
+      err.name = 'SecurityError'
+      throw err
+    }
+    return realGetItem(key)
+  })
+  const setSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+    if (key === AUTOSAVE_SNAPSHOT_KEY) {
+      autosaveSetCalls += 1
+      realSetItem(key, value)
+      return
+    }
+    if (key === INVENTORY_KEY) {
+      const err = new Error('Storage quota exceeded')
+      err.name = 'QuotaExceededError'
+      throw err
+    }
+    realSetItem(key, value)
+  })
+
+  const res = await store.replaceSlotDisc('first', 3, disc204.id)
+  getSpy.mockRestore()
+  setSpy.mockRestore()
+
+  expect(res.ok).toBe(false)
+  expect(autosaveSetCalls).toBe(0)
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(origAutosaveRaw)
+  expect(localStorage.getItem(INVENTORY_KEY)).toBe(origInventoryRaw)
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+
+  // Refresh restores original saved level (48) and disc104 (level 15) intact
+  const reloaded = useWorkbench()
+  await reloaded.bootBundle()
+  expect(reloaded.calcInput.value?.team.first.training.level).toBe(48)
+  expect(reloaded.calcInput.value?.team.first.build.mode).toBe('disc')
+  if (reloaded.calcInput.value?.team.first.build.mode === 'disc') {
+    expect(reloaded.calcInput.value.team.first.build.input.discs[3]?.level).toBe(15)
+  }
+  expect(reloaded.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+})
+
+it('clearAutosavedBuild clears only autosave & bindings, exits try-on/undo, preserves imported data, and resumes autosave on next edit', async () => {
+  const bundle = makeTestBundle()
+  setupSnapshotMocks(bundle)
+  const store = useWorkbench()
+  await store.bootBundle()
+
+  const leadDiscs = makeSixDiscs(32700)
+  const equippedInventory: InventoryDisc[] = leadDiscs.map((piece, idx) => ({
+    id: `enka:acct-aaaaaaaaaaaa:${101 + idx}`,
+    slot: idx + 1,
+    equipped_by: 1091,
+    locked: true,
+    piece: JSON.parse(JSON.stringify(piece)) as DiscPiece,
+  }))
+  const altSlot4: InventoryDisc = {
+    id: 'enka:acct-aaaaaaaaaaaa:204',
+    slot: 4,
+    equipped_by: null,
+    locked: false,
+    piece: {
+      set: 31000,
+      level: 12,
+      rank: 4,
+      main_stat: { stat: 'pre_combat_crit_damage', value: 0.48 },
+      sub_stats: [{ stat: 'pre_combat_crit_rate', value: 0.048 }],
+    },
+  }
+  await importAndEquipSlots(store, {
+    agents: [{ slot: 'first', name: '星见雅', agentId: 1091, discs: leadDiscs }],
+    inventory: [...equippedInventory, altSlot4],
+  })
+
+  // Customize build (level 42 + teammate 1011) so autosave differs clearly from default
+  store.updateAgentLevel('first', 42)
+  await store.selectAgentForSlot('second', 1011)
+  await store.runEvaluateNow()
+
+  const agentsBefore = localStorage.getItem(AGENTS_KEY)!
+  const provenanceBefore = localStorage.getItem(AGENT_DISC_IDS_KEY)!
+  const inventoryBefore = localStorage.getItem(INVENTORY_KEY)!
+  const themeBefore = localStorage.getItem(THEME_KEY)!
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).not.toBeNull()
+
+  // Enter active try-on state before clearing autosaved build
+  const candidateDiscIds = [
+    equippedInventory[0].id,
+    equippedInventory[1].id,
+    equippedInventory[2].id,
+    altSlot4.id,
+    equippedInventory[4].id,
+    equippedInventory[5].id,
+  ] as [string, string, string, string, string, string]
+  const candidateDiscs = [
+    leadDiscs[0],
+    leadDiscs[1],
+    leadDiscs[2],
+    altSlot4.piece,
+    leadDiscs[4],
+    leadDiscs[5],
+  ] as [DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece, DiscPiece]
+  const mockOptReport: OptimizeReport = {
+    baseline: { damage: 10000, displayed_damage: 10000, daze: 100, buildup: 50 },
+    results: [
+      {
+        rank: 1,
+        disc_ids: candidateDiscIds,
+        discs: candidateDiscs,
+        activated_sets: { '32700': 4 },
+        totals: { damage: 12000, displayed_damage: 12000, daze: 100, buildup: 50 },
+        objective_value: 12000,
+        delta_vs_baseline: 2000,
+        relative_vs_baseline_percent: 20,
+        target_pre_combat_stats: [],
+      },
+    ],
+    stats: {
+      input_discs: 7,
+      discs_after_filters: [1, 1, 1, 2, 1, 1],
+      discs_after_pruning: [1, 1, 1, 2, 1, 1],
+      set_buckets_evaluated: 1,
+      combinations_evaluated: 2,
+      combinations_rejected_by_stat_minimums: 0,
+      combinations_pruned_by_upper_bound: 0,
+      truncated: false,
+    },
+  }
+  vi.spyOn(engineClient, 'optimize').mockResolvedValue(mockOptReport)
+  await store.runOptimize()
+  expect((await store.tryOnLoadout(candidateDiscs, candidateDiscIds, { rank: 1 })).ok).toBe(true)
+  expect(store.tryOnState.value).not.toBeNull()
+
+  // Clear autosaved build during try-on: exits try-on, resets to default build, keeps imported data & theme
+  await store.clearAutosavedBuild()
+
+  expect(store.tryOnState.value).toBeNull()
+  expect(store.lastLoadoutUndo.value).toBeNull()
+  expect(store.hasCurrentResult.value).toBe(true)
+  expect(store.calcInput.value?.team.first.training.level).toBe(60)
+  expect(store.calcInput.value?.team.second).toBeNull()
+  expect(store.statusNotice.value).toContain('已保留导入角色与背包')
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+  expect(localStorage.getItem(AGENTS_KEY)).toBe(agentsBefore)
+  expect(localStorage.getItem(AGENT_DISC_IDS_KEY)).toBe(provenanceBefore)
+  expect(localStorage.getItem(INVENTORY_KEY)).toBe(inventoryBefore)
+  expect(localStorage.getItem(THEME_KEY)).toBe(themeBefore)
+  expect(store.importedAgents.value).toHaveLength(1)
+  expect(store.inventoryDiscs.value).toHaveLength(7)
+
+  // Refresh does NOT restore old autosaved build (level 42 / teammate 1011) and keeps imported data
+  const refreshed = useWorkbench()
+  await refreshed.bootBundle()
+  expect(refreshed.calcInput.value?.team.first.training.level).toBe(60)
+  expect(refreshed.calcInput.value?.team.second).toBeNull()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(refreshed.importedAgents.value).toHaveLength(1)
+  expect(refreshed.inventoryDiscs.value).toHaveLength(7)
+
+  // Next active user edit resumes autosave cleanly
+  refreshed.updateAgentLevel('first', 55)
+  await refreshed.runEvaluateNow()
+  const nextSaved = JSON.parse(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!) as WorkbenchBuildSnapshot
+  expect(nextSaved.input.team.first.training.level).toBe(55)
+
+  // Also verify clearing during active lastLoadoutUndo clears undo state & autosave keys
+  await refreshed.runOptimize()
+  expect((await refreshed.applyOptimizedLoadout(candidateDiscs, candidateDiscIds, { rank: 1 })).ok).toBe(true)
+  expect(refreshed.lastLoadoutUndo.value).not.toBeNull()
+  await refreshed.clearAutosavedBuild()
+  expect(refreshed.lastLoadoutUndo.value).toBeNull()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBeNull()
+  expect(localStorage.getItem(EQUIPPED_DISC_BINDINGS_KEY)).toBeNull()
+})

@@ -47,7 +47,7 @@ interface PersistedAgentDiscProvenancePayload {
 }
 
 export type AutosaveCommitDiskState = 'empty' | 'has-data' | 'unreadable'
-export type AutosaveCommitFailureStage = 'none' | 'autosave' | 'inventory' | 'bindings'
+export type AutosaveCommitFailureStage = 'none' | 'read' | 'autosave' | 'inventory' | 'bindings'
 
 export interface AutosaveCommitResult {
   diskState: AutosaveCommitDiskState
@@ -416,6 +416,9 @@ export function migratePersistedEquippedDiscBindingsPrefix(
 /**
  * Commit AUTOSAVE_SNAPSHOT_KEY together with optional pending INVENTORY_KEY and digest-bound
  * EQUIPPED_DISC_BINDINGS_KEY.
+ * - If INVENTORY is also being committed and disk state cannot be read: abort BEFORE touching
+ *   AUTOSAVE_SNAPSHOT_KEY (`failureStage: 'read'`) so a subsequent INVENTORY write failure can
+ *   never roll back onto a missing `prevAutosaveRaw` and delete an existing saved snapshot.
  * - If AUTOSAVE fails: neither INVENTORY nor BINDINGS is touched (previous committed state intact).
  * - If INVENTORY fails: AUTOSAVE is rolled back to its previous string (or BINDINGS removed on double failure).
  * - If BINDINGS fails: BINDINGS is removed (conservative degrade; stale previous bindings never survive).
@@ -443,6 +446,16 @@ export function commitAutosaveSnapshotAndBindings(params: {
     diskState = hasAnyKey ? 'has-data' : 'empty'
   } catch {
     diskState = 'unreadable'
+  }
+
+  if (inventoryToCommit !== null && diskState === 'unreadable') {
+    return {
+      diskState,
+      autosaveSaved: false,
+      inventorySaved: false,
+      bindingsSaved: false,
+      failureStage: 'read',
+    }
   }
 
   try {
@@ -737,6 +750,11 @@ export function clearAutosavedWorkbenchSnapshot(): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+export function clearAutosavedWorkbenchSnapshotAndBindings(): void {
+  safeRemoveItem(AUTOSAVE_SNAPSHOT_KEY)
+  safeRemoveItem(EQUIPPED_DISC_BINDINGS_KEY)
 }
 
 /**
