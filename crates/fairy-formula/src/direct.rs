@@ -4,6 +4,8 @@ use fairy_schema::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::observe::{BOUND_EPSILON, EvalObserver, RuleUsage, exceeds_bounds};
+
 const LEVEL_DEFENSE: [u16; 60] = [
     50, 54, 58, 62, 66, 71, 76, 82, 88, 94, 100, 107, 114, 121, 129, 137, 145, 153, 162, 172, 181,
     191, 201, 211, 222, 233, 245, 256, 268, 281, 293, 306, 319, 333, 347, 361, 375, 390, 405, 421,
@@ -259,14 +261,8 @@ pub struct Hit<'a> {
     pub policy: &'a FormulaPolicy,
 }
 
-const BOUND_EPSILON: f64 = 1e-12;
-
 fn bounded(value: f64, [low, high]: [f64; 2]) -> f64 {
     value.clamp(low, high)
-}
-
-pub(crate) fn exceeds_bounds(value: f64, [low, high]: [f64; 2]) -> bool {
-    value < low - BOUND_EPSILON || value > high + BOUND_EPSILON
 }
 
 pub fn damage_bonus_stat(element: Element) -> StatKey {
@@ -283,38 +279,42 @@ pub fn damage_bonus_stat(element: Element) -> StatKey {
     }
 }
 
-fn element_bonus(element: Element, stats: &StatSheet) -> f64 {
-    stats[damage_bonus_stat(element)]
-}
-
 pub fn common(hit: Hit<'_>, indirect: bool) -> Result<Zones> {
-    common_with_resistance_penetration(hit, indirect, 0.0)
+    common_observed(hit, indirect, 0.0, false, &mut ())
 }
 
-pub(crate) fn common_with_resistance_penetration(
+pub(crate) fn common_observed<O: EvalObserver>(
     hit: Hit<'_>,
     indirect: bool,
     extra_penetration: f64,
+    skip_damage_bonus: bool,
+    obs: &mut O,
 ) -> Result<Zones> {
     use StatKey::*;
     let stats = hit.stats;
     let enemy = hit.enemy;
     let target = hit.enemy_stats;
-    let both = |key| stats[key] + target[key];
-    let defense = if hit.rules.skip_defense || hit.kind == DamageType::Sheer {
+    let defense = if hit.kind == DamageType::Sheer {
+        1.0
+    } else if hit.rules.skip_defense {
+        obs.use_rule(RuleUsage::SkipDefense);
         1.0
     } else {
         let level = defense_level_basis(hit.level)?;
-        let penetration = both(PreCombatPenetrationRate).clamp(0.0, hit.policy.penetration_cap);
-        let effective_defense = (target[PreCombatDefense]
-            * (1.0 + target[PreCombatDefensePercent]
-                - both(PreCombatDefenseReduction)
-                - both(PreCombatDefenseIgnore)
+        let raw_penetration = obs.read_both(stats, target, PreCombatPenetrationRate);
+        let penetration = obs.clamp_zone(raw_penetration, [0.0, hit.policy.penetration_cap]);
+        if indirect {
+            obs.use_rule(RuleUsage::AnomalyTriggerDefenseIgnore);
+        }
+        let effective_defense = (obs.read_enemy(target, PreCombatDefense)
+            * (1.0 + obs.read_enemy(target, PreCombatDefensePercent)
+                - obs.read_both(stats, target, PreCombatDefenseReduction)
+                - obs.read_both(stats, target, PreCombatDefenseIgnore)
                 - hit.rules.anomaly_trigger_defense_ignore)
                 .max(0.0)
             * (1.0 - penetration)
-            - stats[PreCombatPenetration])
-            .max(0.0);
+            - obs.read_provider(stats, PreCombatPenetration))
+        .max(0.0);
         level / (level + effective_defense)
     };
     let (path_vulnerability, path_reduction, path_base) = if indirect {
@@ -331,20 +331,24 @@ pub(crate) fn common_with_resistance_penetration(
         )
     };
     let base_stun = if let Some(cap) = hit.rules.veil_vulnerability_bonus_cap {
+        obs.use_rule(RuleUsage::VeilVulnerability);
         let enemy_stun_bonus = enemy.stunned_multiplier - 1.0
-            + target[PreCombatGlobalStunVulnerability]
-            + target[PreCombatStunnedVulnerability];
+            + obs.read_enemy(target, PreCombatGlobalStunVulnerability)
+            + obs.read_enemy(target, PreCombatStunnedVulnerability);
         1.0 + enemy_stun_bonus.clamp(0.0, cap)
     } else if hit.stunned {
-        bounded(
-            enemy.stunned_multiplier
-                + both(PreCombatGlobalStunVulnerability)
-                + both(PreCombatStunnedVulnerability),
-            hit.policy.stunned_bounds,
-        )
+        let raw_stun = enemy.stunned_multiplier
+            + obs.read_both(stats, target, PreCombatGlobalStunVulnerability)
+            + obs.read_both(stats, target, PreCombatStunnedVulnerability);
+        obs.clamp_zone(raw_stun, hit.policy.stunned_bounds)
     } else {
+        let raw = enemy.unstunned_multiplier
+            + obs.read_both(stats, target, PreCombatGlobalStunVulnerability);
+        if exceeds_bounds(raw, hit.policy.unstunned_bounds) {
+            obs.mark_zone_clamped();
+        }
         bounded(
-            enemy.unstunned_multiplier + both(PreCombatGlobalStunVulnerability) - 1.0,
+            raw - 1.0,
             [
                 hit.policy.unstunned_bounds[0] - 1.0,
                 hit.policy.unstunned_bounds[1] - 1.0,
@@ -352,10 +356,11 @@ pub(crate) fn common_with_resistance_penetration(
         ) + 1.0
     };
     let stun = if let Some(floor) = hit.rules.disorder_stun_multiplier_floor {
+        obs.use_rule(RuleUsage::DisorderStunFloor);
         if hit.stunned {
-            bounded(base_stun.max(floor), hit.policy.stunned_bounds)
+            obs.clamp_zone(base_stun.max(floor), hit.policy.stunned_bounds)
         } else {
-            bounded(base_stun + (floor - 1.0), hit.policy.unstunned_bounds)
+            obs.clamp_zone(base_stun + (floor - 1.0), hit.policy.unstunned_bounds)
         }
     } else {
         base_stun
@@ -371,35 +376,50 @@ pub(crate) fn common_with_resistance_penetration(
                 .then_some(-0.2)
         })
         .unwrap_or(0.0);
-    let damage_penalty = if indirect {
-        0.0
+    let damage_bonus = if skip_damage_bonus {
+        1.0
     } else {
-        stats[PreCombatDamagePenalty]
+        let damage_penalty = if indirect {
+            0.0
+        } else {
+            let penalty = obs.read_provider(stats, PreCombatDamagePenalty);
+            if penalty.abs() > BOUND_EPSILON {
+                obs.mark_imbue_or_damage_penalty();
+            }
+            penalty
+        };
+        let raw_damage_bonus = 1.0
+            + obs.read_both(stats, target, PreCombatDamageBonus)
+            + obs.read_provider(stats, damage_bonus_stat(hit.element))
+            - damage_penalty;
+        obs.clamp_zone(raw_damage_bonus, [0.0, hit.policy.general_damage_cap])
     };
+    if indirect {
+        obs.use_rule(RuleUsage::AnomalyTriggerResistancePenetration);
+    }
+    let raw_resistance = 1.0 - resistance - obs.read_enemy(target, PreCombatDamageResistance)
+        + obs.read_both(stats, target, PreCombatResistanceReduction)
+        + obs.read_provider(stats, PreCombatResistancePenetration)
+        + hit.rules.anomaly_trigger_resistance_penetration
+        + extra_penetration;
+    let resistance_zone = obs.clamp_zone(raw_resistance, hit.policy.resistance_bounds);
+    let raw_vulnerability = enemy.damage_taken
+        + path_base
+        + obs.read_both(stats, target, PreCombatVulnerability)
+        + obs.read_both(stats, target, path_vulnerability)
+        - obs.read_both(stats, target, PreCombatDamageReduction)
+        - obs.read_both(stats, target, path_reduction);
+    let vulnerability = obs.clamp_zone(raw_vulnerability, hit.policy.vulnerability_bounds);
+    obs.use_rule(RuleUsage::SpecialMultiplier);
+    let special =
+        (1.0 + obs.read_provider(stats, PreCombatSpecialMultiplier)).max(0.0) * hit.rules.special;
     Ok(Zones {
-        damage_bonus: (1.0 + both(PreCombatDamageBonus) + element_bonus(hit.element, stats)
-            - damage_penalty)
-            .clamp(0.0, hit.policy.general_damage_cap),
+        damage_bonus,
         defense,
-        resistance: bounded(
-            1.0 - resistance - target[PreCombatDamageResistance]
-                + both(PreCombatResistanceReduction)
-                + stats[PreCombatResistancePenetration]
-                + hit.rules.anomaly_trigger_resistance_penetration
-                + extra_penetration,
-            hit.policy.resistance_bounds,
-        ),
-        vulnerability: bounded(
-            enemy.damage_taken
-                + path_base
-                + both(PreCombatVulnerability)
-                + both(path_vulnerability)
-                - both(PreCombatDamageReduction)
-                - both(path_reduction),
-            hit.policy.vulnerability_bounds,
-        ),
+        resistance: resistance_zone,
+        vulnerability,
         stun,
-        special: (1.0 + stats[PreCombatSpecialMultiplier]).max(0.0) * hit.rules.special,
+        special,
         ..Zones::default()
     })
 }
@@ -411,6 +431,18 @@ pub fn multiplier(
     segment: DamageSegment,
     rules: Rules,
 ) -> f64 {
+    multiplier_observed(base, additive, correction, segment, rules, &mut ())
+}
+
+pub(crate) fn multiplier_observed<O: EvalObserver>(
+    base: f64,
+    additive: f64,
+    correction: f64,
+    segment: DamageSegment,
+    rules: Rules,
+    obs: &mut O,
+) -> f64 {
+    obs.use_rule(RuleUsage::SkillCorrectionMultiplier);
     (base + additive).max(0.0)
         * (1.0 + correction).max(0.0)
         * segment.multiplier_correction.unwrap_or(1.0)
@@ -427,55 +459,86 @@ pub fn evaluate_segment(
     training_level: u8,
     segment_index: usize,
 ) -> Result<Zones> {
+    evaluate_segment_observed(hit, segment, training_level, segment_index, &mut ())
+}
+
+pub(crate) fn evaluate_segment_observed<O: EvalObserver>(
+    hit: Hit<'_>,
+    segment: DamageSegment,
+    training_level: u8,
+    segment_index: usize,
+    obs: &mut O,
+) -> Result<Zones> {
     use StatKey::*;
     let stats = hit.stats;
     if hit.kind == DamageType::TrueDamage {
+        let enemy_hp_term = if segment.enemy_hp_ratio != 0.0 {
+            obs.read_enemy(hit.enemy_stats, PreCombatHp) * segment.enemy_hp_ratio
+        } else {
+            0.0
+        };
         return Ok(Zones {
-            base: segment.fixed_base + hit.enemy_stats[PreCombatHp] * segment.enemy_hp_ratio,
+            base: segment.fixed_base + enemy_hp_term,
             ..Zones::default()
         });
     }
-    let mut zones = common(hit, false)?;
-    zones.base = if let Some(stat) = segment.base_stat {
-        stats[stat]
-    } else {
-        match hit.kind {
-            DamageType::Sheer => stats[PreCombatSheerForce],
-            DamageType::Sharpen => stats[PreCombatDefense],
-            _ => stats[PreCombatAttack],
-        }
-    }
-    .max(0.0);
+    let mut zones = common_observed(hit, false, 0.0, false, obs)?;
+    let base_stat = segment.base_stat.unwrap_or(match hit.kind {
+        DamageType::Sheer => PreCombatSheerForce,
+        DamageType::Sharpen => PreCombatDefense,
+        _ => PreCombatAttack,
+    });
+    zones.base = obs.read_provider(stats, base_stat).max(0.0);
     let additive = if segment.finalization {
-        stats[PreCombatFinalizationMultiplier]
+        obs.read_provider(stats, PreCombatFinalizationMultiplier)
     } else {
-        stats[PreCombatDirectMultiplier] + hit.rules.segment_direct_multiplier(segment_index)
+        obs.use_segment_direct_multiplier(segment_index);
+        obs.read_provider(stats, PreCombatDirectMultiplier)
+            + hit.rules.segment_direct_multiplier(segment_index)
     };
     let base = segment.multiplier + segment.growth * f64::from(training_level - 1);
-    zones.multiplier = multiplier(
+    zones.multiplier = multiplier_observed(
         base,
         additive,
-        stats[PreCombatDirectMultiplierCorrection],
+        obs.read_provider(stats, PreCombatDirectMultiplierCorrection),
         segment,
         hit.rules,
+        obs,
     );
-    zones.imbue = (1.0 + stats[PreCombatImbueDamageBonus]).max(0.0) * hit.rules.imbue;
+    obs.use_rule(RuleUsage::ImbueMultiplier);
+    let imbue_bonus = obs.read_provider(stats, PreCombatImbueDamageBonus);
+    if imbue_bonus.abs() > BOUND_EPSILON || (hit.rules.imbue - 1.0).abs() > BOUND_EPSILON {
+        obs.mark_imbue_or_damage_penalty();
+    }
+    zones.imbue = (1.0 + imbue_bonus).max(0.0) * hit.rules.imbue;
+    let raw_crit_rate = obs.read_provider(stats, PreCombatCritRate);
     let crit_rate = if hit.rules.force_critical {
-        stats[PreCombatCritRate].max(1.0)
+        obs.use_rule(RuleUsage::ForceCritical);
+        raw_crit_rate.max(1.0)
     } else {
-        stats[PreCombatCritRate]
+        raw_crit_rate
     };
     if hit.kind == DamageType::Sharpen {
-        let damage = stats[PreCombatSharpCritDamage].max(0.0);
+        if crit_rate < -BOUND_EPSILON
+            || ((hit.policy.sharpen_crit_cap - 2.0).abs() > BOUND_EPSILON
+                && exceeds_bounds(crit_rate, [0.0, hit.policy.sharpen_crit_cap]))
+        {
+            obs.mark_zone_clamped();
+        }
+        let damage = obs.read_provider(stats, PreCombatSharpCritDamage).max(0.0);
         zones.crit = Crit::sharpen(crit_rate, damage, hit.policy.sharpen_crit_cap);
-        zones.sharpen = (1.0 + stats[PreCombatSharpenDamageBonus]).max(0.0) * hit.rules.sharpen;
+        obs.use_rule(RuleUsage::SharpenMultiplier);
+        zones.sharpen = (1.0 + obs.read_provider(stats, PreCombatSharpenDamageBonus)).max(0.0)
+            * hit.rules.sharpen;
     } else {
-        zones.crit = Crit::ordinary(
-            crit_rate,
-            stats[PreCombatCritDamage].clamp(0.0, hit.policy.ordinary_crit_damage_cap),
-        );
+        let raw_crit_damage = obs.read_provider(stats, PreCombatCritDamage);
+        let crit_damage =
+            obs.clamp_zone(raw_crit_damage, [0.0, hit.policy.ordinary_crit_damage_cap]);
+        zones.crit = Crit::ordinary(crit_rate, crit_damage);
         if hit.kind == DamageType::Sheer {
-            zones.sheer = (1.0 + stats[PreCombatSheerDamageBonus]).max(0.0) * hit.rules.sheer;
+            obs.use_rule(RuleUsage::SheerMultiplier);
+            zones.sheer = (1.0 + obs.read_provider(stats, PreCombatSheerDamageBonus)).max(0.0)
+                * hit.rules.sheer;
         }
     }
     Ok(zones)
@@ -492,201 +555,68 @@ pub fn is_direct(kind: DamageType) -> bool {
 }
 
 pub fn daze(hit: Hit<'_>, base: f64) -> f64 {
+    daze_observed(hit, base, &mut ())
+}
+
+pub(crate) fn daze_observed<O: EvalObserver>(hit: Hit<'_>, base: f64, obs: &mut O) -> f64 {
     use StatKey::*;
+    if base <= 0.0 {
+        return 0.0;
+    }
     let resistance = hit
         .enemy
         .daze_resistance
         .get(&hit.resistance_element)
         .copied()
         .unwrap_or(0.0)
-        + hit.enemy_stats[PreCombatDazeResistance];
-    hit.stats[PreCombatImpact].max(0.0)
+        + obs.read_enemy(hit.enemy_stats, PreCombatDazeResistance);
+    let raw_daze_bonus = 1.0 + obs.read_provider(hit.stats, PreCombatDazeBonus);
+    let daze_bonus = obs.clamp_zone(raw_daze_bonus, [0.0, 4.0]);
+    let raw_daze_vulnerability = 1.0 + obs.read_enemy(hit.enemy_stats, PreCombatDazeVulnerability);
+    let daze_vulnerability = obs.clamp_zone(raw_daze_vulnerability, [0.0, 4.0]);
+    obs.read_provider(hit.stats, PreCombatImpact).max(0.0)
         * base
         * (1.0 - resistance).max(0.0)
-        * (1.0 + hit.stats[PreCombatDazeBonus]).clamp(0.0, 4.0)
-        * (1.0 + hit.enemy_stats[PreCombatDazeVulnerability]).clamp(0.0, 4.0)
+        * daze_bonus
+        * daze_vulnerability
 }
 
 pub fn buildup(hit: Hit<'_>, base: f64) -> f64 {
-    buildup_with_elemental_reduction(hit, base, 0.0)
+    buildup_observed(hit, base, 0.0, &mut ())
 }
 
-pub(crate) fn buildup_with_elemental_reduction(
+pub(crate) fn buildup_observed<O: EvalObserver>(
     hit: Hit<'_>,
     base: f64,
     elemental_resistance_reduction: f64,
+    obs: &mut O,
 ) -> f64 {
     use StatKey::*;
+    if base <= 0.0 {
+        return 0.0;
+    }
     let resistance = hit
         .enemy
         .anomaly_resistance
         .get(&hit.resistance_element)
         .copied()
         .unwrap_or(0.0)
-        + hit.enemy_stats[PreCombatAnomalyBuildupResistance]
-        - hit.enemy_stats[PreCombatAnomalyBuildupResistanceReduction]
+        + obs.read_enemy(hit.enemy_stats, PreCombatAnomalyBuildupResistance)
+        - obs.read_enemy(hit.enemy_stats, PreCombatAnomalyBuildupResistanceReduction)
         - elemental_resistance_reduction;
-    base * (hit.stats[PreCombatAnomalyMastery].floor() / 100.0).clamp(0.0, 3.0)
+    let raw_mastery = obs
+        .read_provider(hit.stats, PreCombatAnomalyMastery)
+        .floor()
+        / 100.0;
+    let mastery = obs.clamp_zone(raw_mastery, [0.0, 3.0]);
+    base * mastery
         * (1.0
-            + hit.stats[PreCombatAnomalyBuildupRate]
-            + hit.stats[PreCombatAnomalyBuildup]
-            + hit.enemy_stats[PreCombatAnomalyBuildupRate]
-            + hit.enemy_stats[PreCombatAnomalyBuildup])
-            .max(0.0)
+            + obs.read_provider(hit.stats, PreCombatAnomalyBuildupRate)
+            + obs.read_provider(hit.stats, PreCombatAnomalyBuildup)
+            + obs.read_enemy(hit.enemy_stats, PreCombatAnomalyBuildupRate)
+            + obs.read_enemy(hit.enemy_stats, PreCombatAnomalyBuildup))
+        .max(0.0)
         * (1.0 - resistance).max(0.0)
-}
-
-pub(crate) fn common_zone_bounds_clamped(
-    hit: Hit<'_>,
-    indirect: bool,
-    extra_penetration: f64,
-    ignore_damage_bonus: bool,
-) -> bool {
-    use StatKey::*;
-    let stats = hit.stats;
-    let enemy = hit.enemy;
-    let target = hit.enemy_stats;
-    let both = |key| stats[key] + target[key];
-    if !hit.rules.skip_defense
-        && hit.kind != DamageType::Sheer
-        && exceeds_bounds(
-            both(PreCombatPenetrationRate),
-            [0.0, hit.policy.penetration_cap],
-        )
-    {
-        return true;
-    }
-    let (path_vulnerability, path_reduction, path_base) = if indirect {
-        (
-            PreCombatIndirectVulnerability,
-            PreCombatIndirectDamageReduction,
-            enemy.indirect_damage_taken,
-        )
-    } else {
-        (
-            PreCombatDirectVulnerability,
-            PreCombatDirectDamageReduction,
-            enemy.direct_damage_taken,
-        )
-    };
-    let (base_stun, stun_clamped) = if let Some(cap) = hit.rules.veil_vulnerability_bonus_cap {
-        let enemy_stun_bonus = enemy.stunned_multiplier - 1.0
-            + target[PreCombatGlobalStunVulnerability]
-            + target[PreCombatStunnedVulnerability];
-        (1.0 + enemy_stun_bonus.clamp(0.0, cap), false)
-    } else if hit.stunned {
-        let raw = enemy.stunned_multiplier
-            + both(PreCombatGlobalStunVulnerability)
-            + both(PreCombatStunnedVulnerability);
-        (
-            bounded(raw, hit.policy.stunned_bounds),
-            exceeds_bounds(raw, hit.policy.stunned_bounds),
-        )
-    } else {
-        let raw = enemy.unstunned_multiplier + both(PreCombatGlobalStunVulnerability);
-        (
-            bounded(
-                raw - 1.0,
-                [
-                    hit.policy.unstunned_bounds[0] - 1.0,
-                    hit.policy.unstunned_bounds[1] - 1.0,
-                ],
-            ) + 1.0,
-            exceeds_bounds(raw, hit.policy.unstunned_bounds),
-        )
-    };
-    if stun_clamped {
-        return true;
-    }
-    if let Some(floor) = hit.rules.disorder_stun_multiplier_floor {
-        let clamped = if hit.stunned {
-            exceeds_bounds(base_stun.max(floor), hit.policy.stunned_bounds)
-        } else {
-            exceeds_bounds(base_stun + (floor - 1.0), hit.policy.unstunned_bounds)
-        };
-        if clamped {
-            return true;
-        }
-    }
-    if !ignore_damage_bonus {
-        let damage_penalty = if indirect {
-            0.0
-        } else {
-            stats[PreCombatDamagePenalty]
-        };
-        let raw_damage_bonus =
-            1.0 + both(PreCombatDamageBonus) + element_bonus(hit.element, stats) - damage_penalty;
-        if exceeds_bounds(raw_damage_bonus, [0.0, hit.policy.general_damage_cap]) {
-            return true;
-        }
-    }
-    let resistance = enemy
-        .damage_resistance
-        .get(&hit.resistance_element)
-        .copied()
-        .or_else(|| {
-            enemy
-                .weakness
-                .contains(&hit.resistance_element)
-                .then_some(-0.2)
-        })
-        .unwrap_or(0.0);
-    let raw_resistance = 1.0 - resistance - target[PreCombatDamageResistance]
-        + both(PreCombatResistanceReduction)
-        + stats[PreCombatResistancePenetration]
-        + hit.rules.anomaly_trigger_resistance_penetration
-        + extra_penetration;
-    if exceeds_bounds(raw_resistance, hit.policy.resistance_bounds) {
-        return true;
-    }
-    let raw_vulnerability =
-        enemy.damage_taken + path_base + both(PreCombatVulnerability) + both(path_vulnerability)
-            - both(PreCombatDamageReduction)
-            - both(path_reduction);
-    exceeds_bounds(raw_vulnerability, hit.policy.vulnerability_bounds)
-}
-
-pub(crate) fn segment_zone_bounds_clamped(hit: Hit<'_>) -> bool {
-    use StatKey::*;
-    if hit.kind == DamageType::TrueDamage {
-        return false;
-    }
-    if common_zone_bounds_clamped(hit, false, 0.0, false) {
-        return true;
-    }
-    let crit_rate = if hit.rules.force_critical {
-        hit.stats[PreCombatCritRate].max(1.0)
-    } else {
-        hit.stats[PreCombatCritRate]
-    };
-    if hit.kind == DamageType::Sharpen {
-        crit_rate < -BOUND_EPSILON
-            || ((hit.policy.sharpen_crit_cap - 2.0).abs() > BOUND_EPSILON
-                && exceeds_bounds(crit_rate, [0.0, hit.policy.sharpen_crit_cap]))
-    } else {
-        exceeds_bounds(
-            hit.stats[PreCombatCritDamage],
-            [0.0, hit.policy.ordinary_crit_damage_cap],
-        )
-    }
-}
-
-pub(crate) fn daze_zone_bounds_clamped(hit: Hit<'_>, base: f64) -> bool {
-    use StatKey::*;
-    base > 0.0
-        && (exceeds_bounds(1.0 + hit.stats[PreCombatDazeBonus], [0.0, 4.0])
-            || exceeds_bounds(
-                1.0 + hit.enemy_stats[PreCombatDazeVulnerability],
-                [0.0, 4.0],
-            ))
-}
-
-pub(crate) fn buildup_zone_bounds_clamped(hit: Hit<'_>, base: f64) -> bool {
-    base > 0.0
-        && exceeds_bounds(
-            hit.stats[StatKey::PreCombatAnomalyMastery].floor() / 100.0,
-            [0.0, 3.0],
-        )
 }
 
 #[cfg(test)]
