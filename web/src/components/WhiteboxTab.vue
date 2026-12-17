@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { AlertTriangle, ChevronDown, ChevronRight, Info, Sparkles } from 'lucide-vue-next'
 import type { WorkbenchStore } from '../composables/useWorkbench'
+import { useIsMobileViewport } from '../composables/useViewport'
 import {
   DAMAGE_TYPE_LABELS,
   ELEMENT_META,
@@ -10,7 +11,6 @@ import {
   formatNumber,
   formatPercent,
   formatSignedPercent,
-  SLOT_LABELS,
 } from '../constants/labels'
 import {
   describeVerificationBanner,
@@ -18,12 +18,14 @@ import {
   summarizeEvidenceCounts,
   type DisplayVerificationNotice,
 } from '../constants/verificationNotices'
-import type { DamageType, HitTrace, SegmentTrace } from '../types/fairy'
+import type { DamageType, HitTrace } from '../types/fairy'
+import WhiteboxHitDetails from './WhiteboxHitDetails.vue'
 
 const props = defineProps<{
   store: WorkbenchStore
 }>()
 
+const isMobile = useIsMobileViewport()
 const expandedHits = reactive<Record<number, boolean>>({})
 const needsVerifyExpanded = ref(false)
 
@@ -95,74 +97,6 @@ function hitShare(hit: HitTrace): number {
   return hit.totals.damage / totalDamage.value
 }
 
-function critExpected(segment: SegmentTrace): number {
-  return segment.zones.crit.reduce((acc, branch) => acc + branch.probability * branch.multiplier, 0)
-}
-
-function formatCritBranches(hit: HitTrace, segment: SegmentTrace): string {
-  const branches = segment.zones.crit
-  if (hit.damage_type === 'sharpen') {
-    const labels = ['未暴', '一次锐暴', '二次锐暴']
-    return branches
-      .map((b, i) => ({ label: labels[i] ?? `分支${i}`, b }))
-      .filter(({ b }) => b.probability > 0.0001)
-      .map(({ label, b }) => `${label} ${(b.probability * 100).toFixed(1)}% (${b.multiplier.toFixed(2)}×)`)
-      .join(' · ')
-  }
-  const labels = ['未暴', '暴击', '二段暴击']
-  return branches
-    .map((b, i) => ({ label: labels[i] ?? `分支${i}`, b }))
-    .filter(({ b }) => b.probability > 0.0001)
-    .map(({ label, b }) => `${label} ${(b.probability * 100).toFixed(1)}% (${b.multiplier.toFixed(2)}×)`)
-    .join(' · ')
-}
-
-function activeZoneEntries(
-  hit: HitTrace,
-  segment: SegmentTrace,
-): Array<{ label: string; value: string; note?: string }> {
-  const z = segment.zones
-  const critExp = critExpected(segment)
-  const list: Array<{ label: string; value: string; note?: string }> = [
-    { label: '基础区', value: formatNumber(z.base, 2) },
-    { label: '倍率区', value: formatPercent(z.multiplier, 1) },
-    { label: '增伤区', value: `${z.damage_bonus.toFixed(4)}×` },
-    {
-      label: hit.damage_type === 'sharpen' ? '锐暴期望' : '双暴期望',
-      value: `${critExp.toFixed(4)}×`,
-      note: formatCritBranches(hit, segment),
-    },
-    { label: '防御区', value: `${z.defense.toFixed(4)}×` },
-    { label: '抗性区', value: `${z.resistance.toFixed(4)}×` },
-    { label: '易伤区', value: `${z.vulnerability.toFixed(4)}×` },
-    { label: '失衡区', value: `${z.stun.toFixed(4)}×` },
-    { label: '特殊乘区', value: `${z.special.toFixed(4)}×` },
-    { label: '附魔/注能区', value: `${z.imbue.toFixed(4)}×` },
-  ]
-  if (Math.abs(z.sheer - 1) > 1e-6) {
-    list.push({ label: '贯穿增伤区', value: `${z.sheer.toFixed(4)}×` })
-  }
-  if (Math.abs(z.sharpen - 1) > 1e-6) {
-    list.push({ label: '锐化增伤区', value: `${z.sharpen.toFixed(4)}×` })
-  }
-  if (Math.abs(z.proficiency - 1) > 1e-6) {
-    list.push({ label: '异常精通区', value: `${z.proficiency.toFixed(4)}×` })
-  }
-  if (Math.abs(z.anomaly_level - 1) > 1e-6) {
-    list.push({ label: '异常等级区', value: `${z.anomaly_level.toFixed(4)}×` })
-  }
-  if (Math.abs(z.anomaly_bonus - 1) > 1e-6) {
-    list.push({ label: '异常增伤区', value: `${z.anomaly_bonus.toFixed(4)}×` })
-  }
-  if (Math.abs(z.alteration - 1) > 1e-6) {
-    list.push({ label: '异变系数区', value: `${z.alteration.toFixed(4)}×` })
-  }
-  if (Math.abs(z.special_level - 1) > 1e-6) {
-    list.push({ label: '特殊等级区', value: `${z.special_level.toFixed(4)}×` })
-  }
-  return list
-}
-
 const VERIFICATION_NOTICES_PANEL_ID = 'whitebox-verification-notices-panel'
 
 function hitDetailRowId(index: number): string {
@@ -230,7 +164,7 @@ function toggleExpand(index: number) {
     >
       <button
         type="button"
-        class="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+        class="flex min-h-9 w-full flex-wrap items-center justify-between gap-2 text-left md:min-h-0"
         :aria-expanded="needsVerifyExpanded"
         :aria-controls="VERIFICATION_NOTICES_PANEL_ID"
         @click="needsVerifyExpanded = !needsVerifyExpanded"
@@ -319,7 +253,7 @@ function toggleExpand(index: number) {
           逐招式伤害占比与十乘区白盒
         </h3>
         <span class="text-xs text-[var(--text-muted)]">
-          点击任意招式行展开各段乘区精确数值
+          {{ isMobile ? '展开招式卡片查看各段乘区精确数值' : '点击任意招式行展开各段乘区精确数值' }}
         </span>
       </div>
 
@@ -341,7 +275,10 @@ function toggleExpand(index: number) {
         />
       </div>
 
-      <div class="overflow-x-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+      <div
+        v-if="!isMobile"
+        class="overflow-x-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      >
         <table class="w-full min-w-[640px] border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
@@ -423,75 +360,120 @@ function toggleExpand(index: number) {
                 class="border-b border-[var(--border-default)] bg-[var(--bg-elevated)]"
               >
                 <td colspan="6" class="px-4 py-3">
-                  <div class="space-y-3">
-                    <!-- Radiance samples summary if present -->
-                    <div
-                      v-if="hit.radiance_samples && hit.radiance_samples.length > 0"
-                      class="flex flex-wrap items-center gap-2 border-b border-[var(--border-subtle)] pb-2 text-[11px]"
-                    >
-                      <span class="font-semibold text-[var(--text-primary)]">耀变采样来源：</span>
-                      <span
-                        v-for="(sample, rIdx) in hit.radiance_samples"
-                        :key="rIdx"
-                        class="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)]"
-                      >
-                        <span
-                          class="inline-block h-1.5 w-1.5 rounded-full"
-                          :style="{ backgroundColor: ELEMENT_META[sample.element].colorVar }"
-                        />
-                        {{ SLOT_LABELS[sample.provider] }} · {{ ELEMENT_META[sample.element].label }}
-                        <span class="font-mono-num text-[var(--text-muted)]">
-                          (段 {{ sample.segment_start + 1 }}–{{ sample.segment_end }})
-                        </span>
-                      </span>
-                    </div>
-
-                    <div
-                      v-for="(seg, sIdx) in hit.segments"
-                      :key="sIdx"
-                      class="space-y-2 border-b border-[var(--border-subtle)] pb-3 last:border-b-0 last:pb-0"
-                    >
-                      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span class="font-semibold text-[var(--text-primary)]">
-                          第 {{ sIdx + 1 }} 段
-                          <span class="ml-1 font-normal text-[var(--text-muted)]">
-                            ({{ ELEMENT_META[seg.element].label }})
-                          </span>
-                        </span>
-                        <span class="font-mono-num text-[var(--text-secondary)]">
-                          单次期望 {{ formatNumber(seg.totals.damage, 2) }} · 跳字
-                          {{ formatNumber(seg.totals.displayed_damage, 1) }}
-                        </span>
-                      </div>
-
-                      <dl
-                        class="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 xl:grid-cols-5"
-                      >
-                        <div
-                          v-for="zone in activeZoneEntries(hit, seg)"
-                          :key="zone.label"
-                          class="flex flex-col border-b border-[var(--border-subtle)] pb-1.5"
-                        >
-                          <dt class="text-[11px] text-[var(--text-muted)]">{{ zone.label }}</dt>
-                          <dd class="font-mono-num mt-0.5 text-xs font-semibold text-[var(--text-primary)]">
-                            {{ zone.value }}
-                          </dd>
-                          <dd
-                            v-if="zone.note"
-                            class="font-mono-num mt-0.5 text-[10px] leading-snug text-[var(--text-secondary)]"
-                            :title="zone.note"
-                          >
-                            {{ zone.note }}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  </div>
+                  <WhiteboxHitDetails :hit="hit" />
                 </td>
               </tr>
             </template>
           </tbody>
         </table>
+      </div>
+
+      <div v-else class="space-y-3" data-testid="whitebox-hits-mobile-cards">
+        <article
+          v-for="(hit, idx) in trace.hits"
+          :key="`${hit.skill}-${idx}`"
+          class="overflow-hidden rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+        >
+          <div class="space-y-2.5 p-3">
+            <!-- Name + path/element/repetitions -->
+            <div class="space-y-1">
+              <div class="flex items-start gap-2">
+                <span
+                  aria-hidden="true"
+                  class="mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                  :style="{ backgroundColor: barColor(idx) }"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="min-w-0 text-[13px] font-semibold leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                      {{ hit.name }}
+                    </span>
+                    <span
+                      v-if="hit.delayed"
+                      class="shrink-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
+                    >
+                      延迟
+                    </span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        class="inline-block h-2 w-2 rounded-full"
+                        :style="{ backgroundColor: ELEMENT_META[hit.element].colorVar }"
+                      />
+                      <span>{{ DAMAGE_TYPE_LABELS[hit.damage_type] }}</span>
+                    </span>
+                    <span class="font-mono-num text-[var(--text-muted)]">×{{ hit.repetitions }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Core expected damage + share -->
+            <div class="space-y-1.5">
+              <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <span class="font-mono-num min-w-0 text-base font-bold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                    {{ formatNumber(hit.totals.damage, 1) }}
+                  </span>
+                  <span class="shrink-0 text-[11px] text-[var(--text-muted)]">期望伤害</span>
+                </div>
+                <span class="font-mono-num min-w-0 text-sm font-semibold text-[var(--accent)] [overflow-wrap:anywhere]">
+                  {{ formatPercent(hitShare(hit), 1) }}
+                </span>
+              </div>
+
+              <!-- Compact inline share bar -->
+              <div
+                class="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]"
+                aria-hidden="true"
+              >
+                <div
+                  class="h-full rounded-full"
+                  :style="{
+                    width: `${hitShare(hit) > 0 ? Math.max(2, Math.min(100, hitShare(hit) * 100)) : 0}%`,
+                    backgroundColor: barColor(idx),
+                  }"
+                />
+              </div>
+            </div>
+
+            <!-- Daze / buildup summary + expand action -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+              <span class="font-mono-num min-w-0 text-[11px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
+                失衡 {{ formatNumber(hit.totals.daze, 0) }} · 积蓄 {{ formatNumber(hit.totals.buildup, 0) }}
+              </span>
+              <button
+                type="button"
+                class="wb-btn min-h-9 shrink-0 px-3 text-xs"
+                :aria-expanded="Boolean(expandedHits[idx])"
+                :aria-controls="hitDetailRowId(idx)"
+                @click="toggleExpand(idx)"
+              >
+                <ChevronDown
+                  v-if="expandedHits[idx]"
+                  aria-hidden="true"
+                  class="h-3.5 w-3.5 text-[var(--accent)]"
+                />
+                <ChevronRight
+                  v-else
+                  aria-hidden="true"
+                  class="h-3.5 w-3.5 text-[var(--text-muted)]"
+                />
+                <span>{{ expandedHits[idx] ? '收起乘区' : '展开乘区' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="expandedHits[idx]"
+            :id="hitDetailRowId(idx)"
+            class="border-t border-[var(--border-default)] bg-[var(--bg-elevated)] p-3"
+          >
+            <WhiteboxHitDetails :hit="hit" />
+          </div>
+        </article>
       </div>
     </section>
 
@@ -509,7 +491,7 @@ function toggleExpand(index: number) {
 
         <button
           type="button"
-          class="wb-btn h-8 text-xs"
+          class="wb-btn min-h-9 text-xs md:min-h-0 md:h-8"
           :disabled="store.batchDiffRunning.value || availableBuffGroups.length === 0"
           @click="store.evaluateAllAvailableGroupDiffs()"
         >
@@ -527,7 +509,10 @@ function toggleExpand(index: number) {
         <span>单 Buff 测算失败：{{ store.toggleDiffError.value }}</span>
       </div>
 
-      <div class="overflow-x-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+      <div
+        v-if="!isMobile"
+        class="overflow-x-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      >
         <table class="w-full min-w-[540px] border-collapse text-left text-xs">
           <thead>
             <tr class="border-b border-[var(--border-default)] text-[11px] text-[var(--text-muted)]">
@@ -604,6 +589,77 @@ function toggleExpand(index: number) {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div v-else class="space-y-2.5" data-testid="whitebox-buff-diffs-mobile-cards">
+        <article
+          v-for="group in availableBuffGroups"
+          :key="group.id"
+          :title="group.id"
+          class="space-y-2.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <span class="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere]">
+              {{ formatBuffGroupTitle(group) }}
+            </span>
+            <span
+              class="shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px]"
+              :class="
+                group.entries.some((e) => e.control.enabled)
+                  ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
+                  : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+              "
+            >
+              {{ group.entries.some((e) => e.control.enabled) ? '已启用' : '未启用' }}
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="font-mono-num flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <template v-if="store.toggleDiffs[group.id]">
+                  <span
+                    class="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]"
+                    :class="
+                      store.toggleDiffs[group.id].delta.damage > 0
+                        ? 'text-[var(--positive)]'
+                        : store.toggleDiffs[group.id].delta.damage < 0
+                          ? 'text-[var(--negative)]'
+                          : 'text-[var(--text-muted)]'
+                    "
+                  >
+                    {{ store.toggleDiffs[group.id].delta.damage > 0 ? '+' : '' }}{{ formatNumber(store.toggleDiffs[group.id].delta.damage, 1) }}
+                  </span>
+                  <span
+                    class="min-w-0 text-xs font-semibold [overflow-wrap:anywhere]"
+                    :class="
+                      (store.toggleDiffs[group.id].relative_damage_percent ?? 0) > 0
+                        ? 'text-[var(--positive)]'
+                        : 'text-[var(--text-secondary)]'
+                    "
+                  >
+                    {{ formatSignedPercent(store.toggleDiffs[group.id].relative_damage_percent, 2) }}
+                  </span>
+                </template>
+                <span v-else class="text-xs text-[var(--text-muted)]">
+                  Δ 伤害 — · 相对提升 —
+                </span>
+              </div>
+              <div class="text-[11px] text-[var(--text-muted)]">
+                开启 vs 关闭 Δ 伤害 · 相对提升
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="wb-btn min-h-9 shrink-0 px-3 text-xs"
+              :disabled="store.toggleDiffLoading[group.id]"
+              @click="store.evaluateGroupDiff(group.id)"
+            >
+              {{ store.toggleDiffLoading[group.id] ? '测算中...' : '测算差值' }}
+            </button>
+          </div>
+        </article>
       </div>
     </section>
   </div>

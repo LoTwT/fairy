@@ -2,13 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
   Eye,
   Loader2,
-  Lock,
   Play,
   Plus,
   RotateCcw,
@@ -17,12 +15,12 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import type { WorkbenchStore } from '../composables/useWorkbench'
+import { useIsMobileViewport } from '../composables/useViewport'
 import {
   formatCompactDamage,
   formatNumber,
   formatPercent,
   formatSignedPercent,
-  formatStatLabel,
   formatStatShort,
   formatStatValue,
   OBJECTIVE_LABELS,
@@ -33,14 +31,17 @@ import {
 } from '../constants/labels'
 import type { LoadoutDiffReport } from '../services/optimizerLoadout'
 import type { AgentSlot, LoadoutResult, OptimizeObjective, StatKey } from '../types/fairy'
+import OptimizerRowDiffPanel from './OptimizerRowDiffPanel.vue'
 
 const props = defineProps<{
   store: WorkbenchStore
+  initialExpandedRanks?: number[]
 }>()
 
+const isMobile = useIsMobileViewport()
 const previewSlotFilter = ref<number>(0)
 const previewExpanded = ref(false)
-const expandedRanks = ref<Set<number>>(new Set())
+const expandedRanks = ref<Set<number>>(new Set(props.initialExpandedRanks ?? []))
 
 watch(
   () => props.store.optimizeReport.value,
@@ -154,17 +155,8 @@ function getRowDiff(row: LoadoutResult): LoadoutDiffReport | null {
   return expandedDiffsByRank.value.get(row.rank) ?? null
 }
 
-function discRankLabel(rank: number): string {
-  if (rank === 4) return 'S'
-  if (rank === 3) return 'A'
-  if (rank === 2) return 'B'
-  return '?'
-}
-
-function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
-  if (status === 'unchanged') return '保持不变'
-  if (status === 'replaced') return '替换'
-  return '新装配'
+function optimizerDiffPanelId(rank: number): string {
+  return `optimizer-diff-panel-${rank}`
 }
 
 async function handleTryOnRow(row: LoadoutResult) {
@@ -274,14 +266,14 @@ function handleTwoPieceSetChange(event: Event) {
           <button
             v-if="store.inventoryDiscs.value.length > 0"
             type="button"
-            class="wb-btn h-8 text-xs"
+            class="wb-btn min-h-9 text-xs md:min-h-0 md:h-8"
             @click="previewExpanded = !previewExpanded"
           >
             {{ previewExpanded ? '收起背包列表' : '查看背包明细' }}
           </button>
           <button
             type="button"
-            class="wb-btn h-8 text-xs"
+            class="wb-btn min-h-9 text-xs md:min-h-0 md:h-8"
             @click="store.importModalOpen.value = true"
           >
             <Upload class="h-3.5 w-3.5" />
@@ -296,7 +288,7 @@ function handleTwoPieceSetChange(event: Event) {
           v-for="(count, idx) in slotCounts"
           :key="idx"
           type="button"
-          class="flex items-center justify-between rounded-[6px] border px-2.5 py-1.5 text-xs transition-colors"
+          class="flex min-h-9 items-center justify-between rounded-[6px] border px-2.5 py-1.5 text-xs transition-colors md:min-h-0"
           :class="
             previewExpanded && previewSlotFilter === idx + 1
               ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
@@ -330,7 +322,7 @@ function handleTwoPieceSetChange(event: Event) {
           <button
             v-if="previewSlotFilter !== 0"
             type="button"
-            class="text-[var(--accent)] hover:underline"
+            class="min-h-9 px-1 text-[var(--accent)] hover:underline md:min-h-0 md:px-0"
             @click="previewSlotFilter = 0"
           >
             查看全部
@@ -481,7 +473,7 @@ function handleTwoPieceSetChange(event: Event) {
               v-for="stat in SLOT_MAIN_STAT_OPTIONS[slotNum]"
               :key="stat"
               type="button"
-              class="rounded-[5px] border px-2 py-0.5 transition-colors"
+              class="min-h-9 rounded-[5px] border px-2.5 py-1 transition-colors md:min-h-0 md:px-2 md:py-0.5"
               :class="
                 isMainStatSelected(slotNum, stat)
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
@@ -499,7 +491,7 @@ function handleTwoPieceSetChange(event: Event) {
       <div class="space-y-2 border-t border-[var(--border-subtle)] pt-3">
         <div class="flex items-center justify-between">
           <span class="text-[11px] text-[var(--text-muted)]">面板下限门槛约束</span>
-          <button type="button" class="wb-btn h-7 px-2 text-xs" @click="addStatMinimum">
+          <button type="button" class="wb-btn min-h-9 px-2.5 text-xs md:min-h-0 md:h-7 md:px-2" @click="addStatMinimum">
             <Plus class="h-3.5 w-3.5" />
             添加下限门槛
           </button>
@@ -540,7 +532,7 @@ function handleTwoPieceSetChange(event: Event) {
 
             <button
               type="button"
-              class="wb-btn wb-btn-ghost h-8 w-7 p-0 text-[var(--negative)]"
+              class="wb-btn wb-btn-ghost min-h-9 w-9 p-0 text-[var(--negative)] md:min-h-0 md:h-8 md:w-7"
               aria-label="删除下限约束"
               @click="removeStatMinimum(idx)"
             >
@@ -640,7 +632,7 @@ function handleTwoPieceSetChange(event: Event) {
       </div>
 
       <div
-        v-else
+        v-else-if="!isMobile"
         class="overflow-x-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
       >
         <table class="w-full min-w-[760px] border-collapse text-left text-xs">
@@ -667,6 +659,7 @@ function handleTwoPieceSetChange(event: Event) {
                       type="button"
                       class="wb-btn wb-btn-ghost h-7 w-7 shrink-0 p-0"
                       :aria-expanded="isRankExpanded(row.rank)"
+                      :aria-controls="optimizerDiffPanelId(row.rank)"
                       :aria-label="
                         isRankExpanded(row.rank)
                           ? `收起方案 #${row.rank} 逐件差异`
@@ -791,296 +784,207 @@ function handleTwoPieceSetChange(event: Event) {
               <!-- Per-slot (1..6) diff expansion against committed baseline -->
               <tr
                 v-if="isRankExpanded(row.rank)"
+                :id="optimizerDiffPanelId(row.rank)"
                 class="border-b border-[var(--border-default)] bg-[var(--bg-elevated)]"
                 :data-testid="`optimizer-diff-panel-${row.rank}`"
               >
                 <td colspan="6" class="p-4">
-                  <template v-if="getRowDiff(row)">
-                    <div class="space-y-3">
-                      <!-- Diff header: summary counts + activated set comparison -->
-                      <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div class="flex flex-wrap items-center gap-2 text-xs">
-                          <span class="font-semibold text-[var(--text-primary)]">
-                            {{
-                              store.tryOnState.value
-                                ? '逐件差异（对照试穿前已提交构筑）'
-                                : '逐件差异（对照当前构筑）'
-                            }}
-                          </span>
-                          <span class="font-mono-num text-[var(--text-secondary)]">
-                            替换 {{ getRowDiff(row)!.replacedCount }} · 新装配
-                            {{ getRowDiff(row)!.newCount }} · 保持不变
-                            {{ getRowDiff(row)!.unchangedCount }}
-                          </span>
-                          <span
-                            v-if="getRowDiff(row)!.previousMode === 'panel'"
-                            class="rounded-[4px] bg-[var(--bg-active)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                          >
-                            当前为手填面板，将切换为装备模式
-                          </span>
-                        </div>
-
-                        <div
-                          class="flex flex-wrap items-center gap-2 text-xs"
-                          data-testid="diff-set-comparison"
-                        >
-                          <span class="text-[var(--text-muted)]">套装：</span>
-                          <div class="flex flex-wrap items-center gap-1">
-                            <template v-if="getRowDiff(row)!.setComparison.previous.length > 0">
-                              <span
-                                v-for="entry in getRowDiff(row)!.setComparison.previous"
-                                :key="`prev-${entry.setId}`"
-                                class="rounded-[4px] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                              >
-                                {{ entry.setName }} ×{{ entry.count }}
-                              </span>
-                            </template>
-                            <span v-else class="text-[11px] text-[var(--text-muted)]">无激活套装</span>
-                          </div>
-                          <ArrowRight
-                            class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
-                            aria-hidden="true"
-                          />
-                          <div class="flex flex-wrap items-center gap-1">
-                            <template v-if="getRowDiff(row)!.setComparison.candidate.length > 0">
-                              <span
-                                v-for="entry in getRowDiff(row)!.setComparison.candidate"
-                                :key="`cand-${entry.setId}`"
-                                class="rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium"
-                                :class="
-                                  getRowDiff(row)!.setComparison.changed
-                                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                                    : 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                                "
-                              >
-                                {{ entry.setName }} ×{{ entry.count }}
-                              </span>
-                            </template>
-                            <span v-else class="text-[11px] text-[var(--text-muted)]">无激活套装</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        v-if="getRowDiff(row)!.hasCrossAccountConflict"
-                        role="alert"
-                        class="flex items-start gap-2 rounded-[6px] border border-[var(--negative)] bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]"
-                        data-testid="diff-cross-account-warning"
-                      >
-                        <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          方案包含已确认归属其他账号同角色的驱动盘，仅支持试穿预览，禁止跨账号抢占应用。
-                        </span>
-                      </div>
-
-                      <!-- 1..6 per-slot comparison grid -->
-                      <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                        <div
-                          v-for="slotDiff in getRowDiff(row)!.slots"
-                          :key="slotDiff.discSlot"
-                          class="space-y-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-xs"
-                          :data-testid="`diff-slot-${slotDiff.discSlot}`"
-                          :data-slot-status="slotDiff.status"
-                        >
-                          <div class="flex items-center justify-between gap-2">
-                            <span class="font-mono-num font-semibold text-[var(--text-primary)]">
-                              {{ slotDiff.discSlot }} 号位
-                            </span>
-                            <span
-                              class="rounded-[4px] px-2 py-0.5 text-[11px] font-medium"
-                              :class="
-                                slotDiff.status === 'unchanged'
-                                  ? 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                                  : slotDiff.status === 'replaced'
-                                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                                    : 'bg-[var(--positive-soft)] text-[var(--positive)]'
-                              "
-                            >
-                              {{ slotStatusLabel(slotDiff.status) }}
-                            </span>
-                          </div>
-
-                          <!-- Unchanged: single clean disc summary -->
-                          <template v-if="slotDiff.status === 'unchanged'">
-                            <div class="space-y-1.5">
-                              <div class="flex flex-wrap items-center gap-1.5">
-                                <span class="font-medium text-[var(--text-primary)]">
-                                  {{ slotDiff.candidate.setName }}
-                                </span>
-                                <span
-                                  class="font-mono-num rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                                >
-                                  {{ discRankLabel(slotDiff.candidate.piece.rank) }} +{{
-                                    slotDiff.candidate.piece.level
-                                  }}
-                                </span>
-                                <span
-                                  v-if="slotDiff.candidate.locked"
-                                  class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                                  data-testid="diff-locked-badge"
-                                >
-                                  <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
-                                  已锁定
-                                </span>
-                              </div>
-                              <div class="flex items-baseline justify-between gap-2">
-                                <span class="text-[var(--text-muted)]">主词条</span>
-                                <span class="font-mono-num font-medium text-[var(--text-primary)]">
-                                  {{ formatStatLabel(slotDiff.candidate.piece.main_stat.stat) }}
-                                  {{
-                                    formatStatValue(
-                                      slotDiff.candidate.piece.main_stat.stat,
-                                      slotDiff.candidate.piece.main_stat.value,
-                                    )
-                                  }}
-                                </span>
-                              </div>
-                              <div
-                                v-if="slotDiff.candidate.piece.sub_stats.length > 0"
-                                class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-secondary)]"
-                              >
-                                <div
-                                  v-for="(sub, subIdx) in slotDiff.candidate.piece.sub_stats"
-                                  :key="subIdx"
-                                  class="flex items-baseline justify-between gap-1"
-                                >
-                                  <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                                  <span class="font-mono-num shrink-0 text-[var(--text-primary)]">
-                                    {{ formatStatValue(sub.stat, sub.value) }}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          </template>
-
-                          <!-- Replaced or New: show previous vs candidate -->
-                          <template v-else>
-                            <div class="space-y-1">
-                              <div class="text-[11px] text-[var(--text-muted)]">原装备</div>
-                              <template v-if="slotDiff.previous">
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                  <span class="text-[var(--text-secondary)]">
-                                    {{ slotDiff.previous.setName }}
-                                  </span>
-                                  <span
-                                    class="font-mono-num rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
-                                  >
-                                    {{ discRankLabel(slotDiff.previous.piece.rank) }} +{{
-                                      slotDiff.previous.piece.level
-                                    }}
-                                  </span>
-                                  <span
-                                    v-if="slotDiff.previous.locked"
-                                    class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
-                                    data-testid="diff-previous-locked-badge"
-                                  >
-                                    <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
-                                    已锁定
-                                  </span>
-                                </div>
-                                <div class="font-mono-num text-[11px] text-[var(--text-secondary)]">
-                                  {{ formatStatLabel(slotDiff.previous.piece.main_stat.stat) }}
-                                  {{
-                                    formatStatValue(
-                                      slotDiff.previous.piece.main_stat.stat,
-                                      slotDiff.previous.piece.main_stat.value,
-                                    )
-                                  }}
-                                </div>
-                                <div
-                                  v-if="slotDiff.previous.piece.sub_stats.length > 0"
-                                  class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]"
-                                >
-                                  <div
-                                    v-for="(sub, subIdx) in slotDiff.previous.piece.sub_stats"
-                                    :key="subIdx"
-                                    class="flex items-baseline justify-between gap-1"
-                                  >
-                                    <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                                    <span class="font-mono-num shrink-0">
-                                      {{ formatStatValue(sub.stat, sub.value) }}
-                                    </span>
-                                  </div>
-                                </div>
-                              </template>
-                              <div v-else class="text-[11px] text-[var(--text-muted)]">
-                                {{
-                                  getRowDiff(row)!.previousMode === 'panel'
-                                    ? '无（手填面板模式）'
-                                    : '未装备（空槽）'
-                                }}
-                              </div>
-                            </div>
-
-                            <div class="space-y-1 border-t border-[var(--border-subtle)] pt-2">
-                              <div class="text-[11px] font-medium text-[var(--accent)]">候选盘</div>
-                              <div class="flex flex-wrap items-center gap-1.5">
-                                <span class="font-medium text-[var(--text-primary)]">
-                                  {{ slotDiff.candidate.setName }}
-                                </span>
-                                <span
-                                  class="font-mono-num rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                                >
-                                  {{ discRankLabel(slotDiff.candidate.piece.rank) }} +{{
-                                    slotDiff.candidate.piece.level
-                                  }}
-                                </span>
-                                <span
-                                  v-if="slotDiff.candidate.locked"
-                                  class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
-                                  data-testid="diff-locked-badge"
-                                >
-                                  <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
-                                  已锁定
-                                </span>
-                              </div>
-                              <div class="font-mono-num font-semibold text-[var(--accent)]">
-                                {{ formatStatLabel(slotDiff.candidate.piece.main_stat.stat) }}
-                                {{
-                                  formatStatValue(
-                                    slotDiff.candidate.piece.main_stat.stat,
-                                    slotDiff.candidate.piece.main_stat.value,
-                                  )
-                                }}
-                              </div>
-                              <div
-                                v-if="slotDiff.candidate.piece.sub_stats.length > 0"
-                                class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-secondary)]"
-                              >
-                                <div
-                                  v-for="(sub, subIdx) in slotDiff.candidate.piece.sub_stats"
-                                  :key="subIdx"
-                                  class="flex items-baseline justify-between gap-1"
-                                >
-                                  <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                                  <span class="font-mono-num shrink-0 text-[var(--text-primary)]">
-                                    {{ formatStatValue(sub.stat, sub.value) }}
-                                  </span>
-                                </div>
-                              </div>
-                              <div
-                                v-if="slotDiff.ownershipNotice"
-                                class="pt-1 text-[11px] font-medium"
-                                :class="
-                                  slotDiff.ownershipNotice.blocksApply
-                                    ? 'text-[var(--negative)]'
-                                    : 'text-[var(--warning)]'
-                                "
-                                data-testid="diff-ownership-notice"
-                              >
-                                {{ slotDiff.ownershipNotice.label }}
-                              </div>
-                            </div>
-                          </template>
-                        </div>
-                      </div>
-                    </div>
-                  </template>
+                  <OptimizerRowDiffPanel
+                    v-if="getRowDiff(row)"
+                    :diff="getRowDiff(row)!"
+                    :has-active-try-on="Boolean(store.tryOnState.value)"
+                  />
                 </td>
               </tr>
             </template>
           </tbody>
         </table>
+      </div>
+
+      <div v-else class="space-y-3" data-testid="optimizer-results-mobile-cards">
+        <article
+          v-for="row in store.optimizeReport.value.results"
+          :key="row.rank"
+          class="overflow-hidden rounded-[10px] border transition-colors"
+          :class="
+            isRowTryingOn(row)
+              ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+              : 'border-[var(--border-default)] bg-[var(--bg-surface)]'
+          "
+          :data-testid="`optimizer-row-${row.rank}`"
+        >
+          <div class="space-y-3 p-3">
+            <!-- Header: Rank + Try-on badge + Objective value & delta -->
+            <div class="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span class="font-mono-num text-sm font-bold text-[var(--accent)]">
+                  #{{ row.rank }}
+                </span>
+                <span
+                  v-if="isRowTryingOn(row)"
+                  class="rounded-[4px] bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent-ink)]"
+                  data-testid="optimizer-row-tryon-badge"
+                >
+                  试穿中
+                </span>
+              </div>
+
+              <div class="max-w-full min-w-0 text-right">
+                <div class="font-mono-num min-w-0 text-base font-bold leading-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {{ formatCompactDamage(row.objective_value) }}
+                </div>
+                <div
+                  class="font-mono-num mt-0.5 min-w-0 text-xs font-semibold [overflow-wrap:anywhere]"
+                  :class="
+                    (row.relative_vs_baseline_percent ?? 0) > 0
+                      ? 'text-[var(--positive)]'
+                      : (row.relative_vs_baseline_percent ?? 0) < 0
+                        ? 'text-[var(--negative)]'
+                        : 'text-[var(--text-muted)]'
+                  "
+                >
+                  {{ formatSignedPercent(row.relative_vs_baseline_percent, 2) }}
+                </div>
+              </div>
+            </div>
+
+            <!-- Activated sets & 4/5/6 main stats summary -->
+            <div class="min-w-0 space-y-1.5">
+              <div class="flex min-w-0 flex-wrap gap-1">
+                <span
+                  v-for="(cnt, setId) in row.activated_sets"
+                  :key="setId"
+                  class="max-w-full min-w-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]"
+                >
+                  {{ setName(setId) }} ×{{ cnt }}
+                </span>
+              </div>
+              <div class="font-mono-num min-w-0 text-[11px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
+                4:{{ formatStatShort(row.discs[3].main_stat.stat) }} ·
+                5:{{ formatStatShort(row.discs[4].main_stat.stat) }} ·
+                6:{{ formatStatShort(row.discs[5].main_stat.stat) }}
+              </div>
+            </div>
+
+            <!-- Compact 2-column pre-combat stats -->
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">局外攻击</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {{ formatNumber(readDenseStat(row.target_pre_combat_stats, 'pre_combat_attack'), 0) }}
+                </dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">暴击率</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {{ formatPercent(readDenseStat(row.target_pre_combat_stats, 'pre_combat_crit_rate'), 1) }}
+                </dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">暴击伤害</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {{ formatPercent(readDenseStat(row.target_pre_combat_stats, 'pre_combat_crit_damage'), 1) }}
+                </dd>
+              </div>
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">异常精通</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                  {{ formatNumber(readDenseStat(row.target_pre_combat_stats, 'pre_combat_anomaly_proficiency'), 0) }}
+                </dd>
+              </div>
+            </dl>
+
+            <!-- Action bar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5">
+              <button
+                type="button"
+                class="wb-btn min-h-9 shrink-0 px-2.5 text-xs"
+                :aria-expanded="isRankExpanded(row.rank)"
+                :aria-controls="optimizerDiffPanelId(row.rank)"
+                :aria-label="
+                  isRankExpanded(row.rank)
+                    ? `收起方案 #${row.rank} 逐件差异`
+                    : `展开方案 #${row.rank} 逐件差异`
+                "
+                :data-testid="`optimizer-expand-diff-btn-${row.rank}`"
+                @click="toggleExpandRank(row.rank)"
+              >
+                <ChevronDown
+                  v-if="isRankExpanded(row.rank)"
+                  class="h-3.5 w-3.5 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                <ChevronRight
+                  v-else
+                  class="h-3.5 w-3.5 text-[var(--text-muted)]"
+                  aria-hidden="true"
+                />
+                <span>逐件差异</span>
+              </button>
+
+              <div class="flex flex-wrap items-center justify-end gap-1.5">
+                <template v-if="isRowTryingOn(row)">
+                  <button
+                    type="button"
+                    class="wb-btn wb-btn-primary min-h-9 px-3 text-xs"
+                    :data-testid="`optimizer-confirm-apply-btn-${row.rank}`"
+                    :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
+                    @click="handleApplyRow(row)"
+                  >
+                    <Check class="h-3.5 w-3.5" aria-hidden="true" />
+                    确认应用
+                  </button>
+                  <button
+                    type="button"
+                    class="wb-btn min-h-9 px-3 text-xs"
+                    :data-testid="`optimizer-cancel-tryon-btn-${row.rank}`"
+                    :disabled="store.applyingLoadout.value || store.tryOnPending.value"
+                    @click="handleCancelTryOn"
+                  >
+                    <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+                    撤销试穿
+                  </button>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="wb-btn min-h-9 px-3 text-xs"
+                    :data-testid="`optimizer-tryon-btn-${row.rank}`"
+                    :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
+                    @click="handleTryOnRow(row)"
+                  >
+                    <Eye class="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    试穿
+                  </button>
+                  <button
+                    type="button"
+                    class="wb-btn min-h-9 px-3 text-xs"
+                    :data-testid="`optimizer-apply-btn-${row.rank}`"
+                    :disabled="hardBindingBlocked || store.optimizing.value || store.applyingLoadout.value || store.tryOnPending.value"
+                    @click="handleApplyRow(row)"
+                  >
+                    <Check class="h-3.5 w-3.5 text-[var(--positive)]" aria-hidden="true" />
+                    应用
+                  </button>
+                </template>
+              </div>
+            </div>
+          </div>
+
+          <!-- Per-slot (1..6) diff expansion against committed baseline -->
+          <div
+            v-if="isRankExpanded(row.rank)"
+            :id="optimizerDiffPanelId(row.rank)"
+            class="border-t border-[var(--border-default)] bg-[var(--bg-elevated)] p-3"
+            :data-testid="`optimizer-diff-panel-${row.rank}`"
+          >
+            <OptimizerRowDiffPanel
+              v-if="getRowDiff(row)"
+              :diff="getRowDiff(row)!"
+              :has-active-try-on="Boolean(store.tryOnState.value)"
+            />
+          </div>
+        </article>
       </div>
     </section>
   </div>
