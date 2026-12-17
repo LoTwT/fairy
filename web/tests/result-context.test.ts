@@ -19,9 +19,11 @@ import type {
 import {
   CONFIG_SECTION_IDS,
   CONFIG_SECTION_JUMP_LABELS,
+  DESKTOP_LAYOUT_MEDIA_QUERY,
   formatResultContextSummary,
   resolveResultSyncStatus,
   resolveScrollBehavior,
+  shouldSwitchToMobileConfigPane,
   type ResultContextInput,
 } from '../src/utils/resultContext'
 
@@ -268,7 +270,9 @@ describe('resultContext formatting helpers', () => {
     const panelSummary = formatResultContextSummary(makeBaseContextInput())
     expect(panelSummary?.team.value).toBe('仪玄 / 卢西娅 / 耀嘉音')
     expect(panelSummary?.team.meta).toBe('手填面板')
-    expect(panelSummary?.team.ariaLabel).toBe(CONFIG_SECTION_JUMP_LABELS.team)
+    expect(panelSummary?.team.ariaLabel).toBe(
+      `队伍：仪玄 / 卢西娅 / 耀嘉音（手填面板），${CONFIG_SECTION_JUMP_LABELS.team}`,
+    )
 
     const samplePanelSummary = formatResultContextSummary(
       makeBaseContextInput({ samplePanelFirst: true }),
@@ -466,9 +470,39 @@ describe('resultContext formatting helpers', () => {
     ).toMatchObject({ state: 'stale', label: '待更新' })
   })
 
-  it('respects prefers-reduced-motion when choosing scroll behavior', () => {
+  it('respects prefers-reduced-motion and switches to mobile config pane whenever layout is below lg or target is hidden', () => {
     expect(resolveScrollBehavior(true)).toBe('auto')
     expect(resolveScrollBehavior(false)).toBe('smooth')
+    expect(DESKTOP_LAYOUT_MEDIA_QUERY).toBe('(min-width: 64rem)')
+
+    expect(
+      shouldSwitchToMobileConfigPane({
+        mobilePane: 'results',
+        isDesktopLayout: false,
+        targetHidden: false,
+      }),
+    ).toBe(true)
+    expect(
+      shouldSwitchToMobileConfigPane({
+        mobilePane: 'results',
+        isDesktopLayout: true,
+        targetHidden: true,
+      }),
+    ).toBe(true)
+    expect(
+      shouldSwitchToMobileConfigPane({
+        mobilePane: 'results',
+        isDesktopLayout: true,
+        targetHidden: false,
+      }),
+    ).toBe(false)
+    expect(
+      shouldSwitchToMobileConfigPane({
+        mobilePane: 'config',
+        isDesktopLayout: false,
+        targetHidden: true,
+      }),
+    ).toBe(false)
   })
 })
 
@@ -489,13 +523,13 @@ describe('ResultContextBar and App SSR semantic contracts', () => {
     expect(html).toContain('aria-label="当前计算上下文"')
     expect(html).toContain('data-testid="result-context-bar"')
     expect(html).toContain(
-      `type="button" data-testid="context-jump-team" aria-label="${CONFIG_SECTION_JUMP_LABELS.team}"`,
+      `type="button" data-testid="context-jump-team" aria-label="队伍：仪玄 / 卢西娅 / 耀嘉音（手填面板），${CONFIG_SECTION_JUMP_LABELS.team}"`,
     )
     expect(html).toContain(
-      `type="button" data-testid="context-jump-combo" aria-label="${CONFIG_SECTION_JUMP_LABELS.combo}"`,
+      `type="button" data-testid="context-jump-combo" aria-label="排轴：失衡爆发循环（2 招），${CONFIG_SECTION_JUMP_LABELS.combo}"`,
     )
     expect(html).toContain(
-      `type="button" data-testid="context-jump-enemy" aria-label="${CONFIG_SECTION_JUMP_LABELS.enemy}"`,
+      `type="button" data-testid="context-jump-enemy" aria-label="场地：危局 · 牲鬼·布林格 · 增益：急攻强化，${CONFIG_SECTION_JUMP_LABELS.enemy}"`,
     )
     expect(html).toContain('仪玄 / 卢西娅 / 耀嘉音')
     expect(html).toContain('失衡爆发循环')
@@ -525,6 +559,8 @@ describe('ResultContextBar and App SSR semantic contracts', () => {
         expect(html).toContain(`id="${CONFIG_SECTION_IDS.team}" tabindex="-1"`)
         expect(html).toContain(`id="${CONFIG_SECTION_IDS.enemy}" tabindex="-1"`)
         expect(html).toContain(`id="${CONFIG_SECTION_IDS.combo}" tabindex="-1"`)
+        expect(html).toContain('focus-visible:outline-solid')
+        expect(html).not.toContain('focus:outline-none')
         expect(html).toContain('--wb-mobile-bar-height')
       }
     } finally {

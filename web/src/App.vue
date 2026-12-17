@@ -19,19 +19,22 @@ import { formatCompactDamage } from './constants/labels'
 import { measureStickyOffsetPx, resolveHorizontalTabKeyIndex } from './utils/a11y'
 import {
   CONFIG_SECTION_IDS,
+  DESKTOP_LAYOUT_MEDIA_QUERY,
   resolveScrollBehavior,
+  shouldSwitchToMobileConfigPane,
   type ConfigSectionKey,
 } from './utils/resultContext'
 
 const MOBILE_BAR_HEIGHT_CSS_VAR = '--wb-mobile-bar-height'
 const CONFIG_SECTION_CONTAINER_CLASS =
-  'scroll-mt-[calc(var(--wb-topbar-height,56px)+var(--wb-mobile-bar-height,56px)+8px)] p-4 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] lg:scroll-mt-[calc(var(--wb-topbar-height,56px)+12px)]'
+  'scroll-mt-[calc(var(--wb-topbar-height,56px)+var(--wb-mobile-bar-height,56px)+8px)] p-4 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] lg:scroll-mt-[calc(var(--wb-topbar-height,56px)+12px)]'
 
 const store = useWorkbench()
 const baseline = useBuildBaseline(store)
 const mobilePane = ref<'config' | 'results'>('results')
 const resultTabRefs: Array<HTMLButtonElement | null> = []
 const mobileStickyBarRef = ref<HTMLElement | null>(null)
+const configAsideRef = ref<HTMLElement | null>(null)
 const teamSectionRef = ref<HTMLElement | null>(null)
 const enemySectionRef = ref<HTMLElement | null>(null)
 const comboSectionRef = ref<HTMLElement | null>(null)
@@ -82,13 +85,39 @@ function getConfigSectionElement(section: ConfigSectionKey): HTMLElement | null 
   return comboSectionRef.value
 }
 
-async function jumpToConfigSection(section: ConfigSectionKey) {
-  const isNarrowViewport =
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 1023px)').matches
-      : true
+function isElementRenderedHidden(el: HTMLElement | null): boolean {
+  if (!el) return false
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const style = window.getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      return true
+    }
+  }
+  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+    return true
+  }
+  return false
+}
 
-  if (isNarrowViewport && mobilePane.value === 'results') {
+async function jumpToConfigSection(section: ConfigSectionKey) {
+  const isDesktopLayout =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(DESKTOP_LAYOUT_MEDIA_QUERY).matches
+      : false
+
+  const initialTarget =
+    getConfigSectionElement(section) ??
+    (typeof document !== 'undefined' ? document.getElementById(CONFIG_SECTION_IDS[section]) : null)
+  const targetHidden =
+    isElementRenderedHidden(configAsideRef.value) || isElementRenderedHidden(initialTarget)
+
+  if (
+    shouldSwitchToMobileConfigPane({
+      mobilePane: mobilePane.value,
+      isDesktopLayout,
+      targetHidden,
+    })
+  ) {
     mobilePane.value = 'config'
     await nextTick()
   }
@@ -211,6 +240,7 @@ onBeforeUnmount(() => {
           >
             <!-- Left Configuration Column -->
             <aside
+              ref="configAsideRef"
               class="border-b border-[var(--border-default)] bg-[var(--bg-surface)] lg:block lg:min-h-[calc(100vh-var(--wb-topbar-height,56px))] lg:border-b-0 lg:border-r"
               :class="mobilePane === 'config' ? 'block' : 'hidden'"
               aria-label="计算参数配置栏"

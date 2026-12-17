@@ -109,13 +109,14 @@ function formatTeamSegment(input: ResultContextInput, calcInput: CalculationInpu
         ? '示例面板'
         : '手填面板'
 
+  const title = `队伍：${value}（${meta}）`
   return {
     section: 'team',
     prefix: '队伍',
     value,
     meta,
-    title: `队伍：${value}（${meta}）`,
-    ariaLabel: CONFIG_SECTION_JUMP_LABELS.team,
+    title,
+    ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.team}`,
   }
 }
 
@@ -124,13 +125,14 @@ function formatComboSegment(input: ResultContextInput, calcInput: CalculationInp
 
   if (input.comboMode === 'custom') {
     const value = `自定义排轴（${hitCount} 条招式）`
+    const title = `排轴：${value}`
     return {
       section: 'combo',
       prefix: '排轴',
       value,
       meta: null,
-      title: `排轴：${value}`,
-      ariaLabel: CONFIG_SECTION_JUMP_LABELS.combo,
+      title,
+      ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.combo}`,
     }
   }
 
@@ -154,7 +156,7 @@ function formatComboSegment(input: ResultContextInput, calcInput: CalculationInp
     value: rotationName,
     meta,
     title,
-    ariaLabel: CONFIG_SECTION_JUMP_LABELS.combo,
+    ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.combo}`,
   }
 }
 
@@ -215,7 +217,7 @@ function formatEnemySegment(input: ResultContextInput, calcInput: CalculationInp
         value,
         meta,
         title,
-        ariaLabel: CONFIG_SECTION_JUMP_LABELS.enemy,
+        ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.enemy}`,
       }
     }
 
@@ -224,38 +226,41 @@ function formatEnemySegment(input: ResultContextInput, calcInput: CalculationInp
         ? formatCustomEnemyText(calcInput.enemy.input)
         : formatBossLabel(calcInput.enemy.input.id || input.selectedBossKey, input.bossPresets)
 
+    const fallbackTitle = `场地：${fallbackValue}`
     return {
       section: 'enemy',
       prefix: '场地',
       value: fallbackValue,
       meta: null,
-      title: `敌人与场地：${fallbackValue}`,
-      ariaLabel: CONFIG_SECTION_JUMP_LABELS.enemy,
+      title: fallbackTitle,
+      ariaLabel: `${fallbackTitle}，${CONFIG_SECTION_JUMP_LABELS.enemy}`,
     }
   }
 
   if (input.enemyUiMode === 'boss') {
     const value = formatBossLabel(input.selectedBossKey, input.bossPresets)
+    const title = `敌人：${value}`
     return {
       section: 'enemy',
       prefix: '敌人',
       value,
       meta: null,
-      title: `敌人：${value}`,
-      ariaLabel: CONFIG_SECTION_JUMP_LABELS.enemy,
+      title,
+      ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.enemy}`,
     }
   }
 
   const effectiveEnemy =
     calcInput.enemy.mode === 'custom' ? calcInput.enemy.input : input.customEnemy
   const value = formatCustomEnemyText(effectiveEnemy)
+  const title = `敌人：${value}`
   return {
     section: 'enemy',
     prefix: '敌人',
     value,
     meta: null,
-    title: `敌人：${value}`,
-    ariaLabel: CONFIG_SECTION_JUMP_LABELS.enemy,
+    title,
+    ariaLabel: `${title}，${CONFIG_SECTION_JUMP_LABELS.enemy}`,
   }
 }
 
@@ -341,6 +346,17 @@ export function extractResultContextInput(store: WorkbenchStore): ResultContextI
     hasCurrentResult: store.hasCurrentResult.value,
     hasTrace: store.trace.value !== null,
   }
+}
+
+export const DESKTOP_LAYOUT_MEDIA_QUERY = '(min-width: 64rem)'
+
+export function shouldSwitchToMobileConfigPane(options: {
+  mobilePane: 'config' | 'results'
+  isDesktopLayout: boolean
+  targetHidden: boolean
+}): boolean {
+  if (options.mobilePane !== 'results') return false
+  return !options.isDesktopLayout || options.targetHidden
 }
 
 export function resolveScrollBehavior(prefersReducedMotion: boolean): ScrollBehavior {
