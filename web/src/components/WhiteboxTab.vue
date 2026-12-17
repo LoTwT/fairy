@@ -384,13 +384,13 @@ function toggleExpand(index: number) {
                   :style="{ backgroundColor: barColor(idx) }"
                 />
                 <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="break-words text-[13px] font-semibold leading-snug text-[var(--text-primary)]">
+                  <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="min-w-0 text-[13px] font-semibold leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere]">
                       {{ hit.name }}
                     </span>
                     <span
                       v-if="hit.delayed"
-                      class="rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
+                      class="shrink-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
                     >
                       延迟
                     </span>
@@ -412,14 +412,14 @@ function toggleExpand(index: number) {
 
             <!-- Core expected damage + share -->
             <div class="space-y-1.5">
-              <div class="flex items-baseline justify-between gap-2">
-                <div class="flex items-baseline gap-1.5">
-                  <span class="font-mono-num text-base font-bold tracking-tight text-[var(--text-primary)]">
+              <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <span class="font-mono-num min-w-0 text-base font-bold tracking-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
                     {{ formatNumber(hit.totals.damage, 1) }}
                   </span>
-                  <span class="text-[11px] text-[var(--text-muted)]">期望伤害</span>
+                  <span class="shrink-0 text-[11px] text-[var(--text-muted)]">期望伤害</span>
                 </div>
-                <span class="font-mono-num text-sm font-semibold text-[var(--accent)]">
+                <span class="font-mono-num min-w-0 text-sm font-semibold text-[var(--accent)] [overflow-wrap:anywhere]">
                   {{ formatPercent(hitShare(hit), 1) }}
                 </span>
               </div>
@@ -441,7 +441,7 @@ function toggleExpand(index: number) {
 
             <!-- Daze / buildup summary + expand action -->
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-              <span class="font-mono-num text-[11px] text-[var(--text-muted)]">
+              <span class="font-mono-num min-w-0 text-[11px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
                 失衡 {{ formatNumber(hit.totals.daze, 0) }} · 积蓄 {{ formatNumber(hit.totals.buildup, 0) }}
               </span>
               <button
@@ -599,7 +599,7 @@ function toggleExpand(index: number) {
           class="space-y-2.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3"
         >
           <div class="flex items-start justify-between gap-2">
-            <span class="min-w-0 flex-1 break-words text-[13px] font-medium leading-snug text-[var(--text-primary)]">
+            <span class="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[var(--text-primary)] [overflow-wrap:anywhere]">
               {{ formatBuffGroupTitle(group) }}
             </span>
             <span
@@ -619,7 +619,7 @@ function toggleExpand(index: number) {
               <div class="font-mono-num flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <template v-if="store.toggleDiffs[group.id]">
                   <span
-                    class="text-sm font-semibold"
+                    class="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]"
                     :class="
                       store.toggleDiffs[group.id].delta.damage > 0
                         ? 'text-[var(--positive)]'
@@ -631,7 +631,7 @@ function toggleExpand(index: number) {
                     {{ store.toggleDiffs[group.id].delta.damage > 0 ? '+' : '' }}{{ formatNumber(store.toggleDiffs[group.id].delta.damage, 1) }}
                   </span>
                   <span
-                    class="text-xs font-semibold"
+                    class="min-w-0 text-xs font-semibold [overflow-wrap:anywhere]"
                     :class="
                       (store.toggleDiffs[group.id].relative_damage_percent ?? 0) > 0
                         ? 'text-[var(--positive)]'

@@ -91,7 +91,7 @@ function activeZoneEntries(
       <span
         v-for="(sample, rIdx) in hit.radiance_samples"
         :key="rIdx"
-        class="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)]"
+        class="inline-flex max-w-full min-w-0 flex-wrap items-center gap-1 rounded-[4px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[var(--text-secondary)] [overflow-wrap:anywhere]"
       >
         <span
           class="inline-block h-1.5 w-1.5 rounded-full"
@@ -110,13 +110,13 @@ function activeZoneEntries(
       class="space-y-2 border-b border-[var(--border-subtle)] pb-3 last:border-b-0 last:pb-0"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <span class="font-semibold text-[var(--text-primary)]">
+        <span class="min-w-0 font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
           第 {{ sIdx + 1 }} 段
           <span class="ml-1 font-normal text-[var(--text-muted)]">
             ({{ ELEMENT_META[seg.element].label }})
           </span>
         </span>
-        <span class="font-mono-num text-[var(--text-secondary)]">
+        <span class="font-mono-num min-w-0 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
           单次期望 {{ formatNumber(seg.totals.damage, 2) }} · 跳字
           {{ formatNumber(seg.totals.displayed_damage, 1) }}
         </span>
@@ -128,13 +128,13 @@ function activeZoneEntries(
           :key="zone.label"
           class="flex min-w-0 flex-col border-b border-[var(--border-subtle)] pb-1.5"
         >
-          <dt class="text-[11px] text-[var(--text-muted)]">{{ zone.label }}</dt>
-          <dd class="font-mono-num mt-0.5 text-xs font-semibold text-[var(--text-primary)]">
+          <dt class="min-w-0 text-[11px] text-[var(--text-muted)] [overflow-wrap:anywhere]">{{ zone.label }}</dt>
+          <dd class="font-mono-num mt-0.5 min-w-0 text-xs font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
             {{ zone.value }}
           </dd>
           <dd
             v-if="zone.note"
-            class="font-mono-num mt-0.5 break-words text-[10px] leading-snug text-[var(--text-secondary)]"
+            class="font-mono-num mt-0.5 min-w-0 text-[10px] leading-snug text-[var(--text-secondary)] [overflow-wrap:anywhere]"
             :title="zone.note"
           >
             {{ zone.note }}

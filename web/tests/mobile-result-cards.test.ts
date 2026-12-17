@@ -6,7 +6,7 @@ import OptimizerTab from '../src/components/OptimizerTab.vue'
 import WhiteboxHitDetails from '../src/components/WhiteboxHitDetails.vue'
 import WhiteboxTab from '../src/components/WhiteboxTab.vue'
 import {
-  MOBILE_VIEWPORT_MEDIA_QUERY,
+  DESKTOP_MD_MEDIA_QUERY,
   resolveMediaQueryMatches,
   subscribeMediaQuery,
   useIsMobileViewport,
@@ -52,14 +52,48 @@ function assertUniqueAttrValues(html: string, attr: 'id' | 'data-testid') {
   expect(duplicates, `duplicate ${attr} values found`).toEqual([])
 }
 
-function stubMobileMatchMedia(matches: boolean) {
+function stubMobileMatchMedia(isMobile: boolean) {
   vi.stubGlobal('window', {
     matchMedia: (query: string) => ({
-      matches: query === MOBILE_VIEWPORT_MEDIA_QUERY ? matches : false,
+      matches: query === '(min-width: 48rem)' ? !isMobile : false,
       addEventListener: () => {},
       removeEventListener: () => {},
     }),
   })
+}
+
+function assertUniqueScopedTestIds(html: string) {
+  const PANEL_SCOPED_TEST_IDS = new Set([
+    'diff-set-comparison',
+    'diff-cross-account-warning',
+    'diff-slot-1',
+    'diff-slot-2',
+    'diff-slot-3',
+    'diff-slot-4',
+    'diff-slot-5',
+    'diff-slot-6',
+    'diff-locked-badge',
+    'diff-previous-locked-badge',
+    'diff-ownership-notice',
+  ])
+  const values = extractAttrValues(html, 'data-testid').filter(
+    (id) => !PANEL_SCOPED_TEST_IDS.has(id),
+  )
+  const seen = new Set<string>()
+  const duplicates: string[] = []
+  for (const value of values) {
+    if (seen.has(value)) duplicates.push(value)
+    seen.add(value)
+  }
+  expect(duplicates, 'duplicate row/panel/action data-testid values found').toEqual([])
+}
+
+function extractDiffPanelChunk(html: string, rank: number): string {
+  const marker = `data-testid="optimizer-diff-panel-${rank}"`
+  const start = html.indexOf(marker)
+  expect(start, `missing ${marker}`).toBeGreaterThan(-1)
+  const nextRow = html.indexOf(`data-testid="optimizer-row-${rank + 1}"`, start + marker.length)
+  return nextRow === -1 ? html.slice(start) : html.slice(start, nextRow)
 }
 
 function makeEmptyPanelTrace(): PanelTrace {
@@ -503,17 +537,29 @@ afterEach(() => {
 })
 
 describe('useViewport composable', () => {
-  it('safely falls back to desktop (false) when window or matchMedia is unavailable', () => {
-    expect(resolveMediaQueryMatches(MOBILE_VIEWPORT_MEDIA_QUERY)).toBe(false)
-    vi.stubGlobal('window', {})
-    expect(resolveMediaQueryMatches(MOBILE_VIEWPORT_MEDIA_QUERY)).toBe(false)
+  it('aligns strictly with Tailwind md breakpoint (min-width: 48rem) and falls back to desktop (false) when window or matchMedia is unavailable', () => {
+    expect(DESKTOP_MD_MEDIA_QUERY).toBe('(min-width: 48rem)')
 
-    const sub = subscribeMediaQuery(MOBILE_VIEWPORT_MEDIA_QUERY, () => {})
-    expect(sub.matches).toBe(false)
+    // SSR / no window -> useIsMobileViewport must safely fall back to desktop (false)
+    expect(resolveMediaQueryMatches('(min-width: 48rem)', null, true)).toBe(true)
+    const ssrScope = effectScope()
+    const ssrIsMobile = ssrScope.run(() => useIsMobileViewport())!
+    expect(ssrIsMobile.value).toBe(false)
+    ssrScope.stop()
+
+    // Window without matchMedia -> still falls back to desktop (false)
+    vi.stubGlobal('window', {})
+    const noMatchMediaScope = effectScope()
+    const noMatchMediaIsMobile = noMatchMediaScope.run(() => useIsMobileViewport())!
+    expect(noMatchMediaIsMobile.value).toBe(false)
+    noMatchMediaScope.stop()
+
+    const sub = subscribeMediaQuery('(min-width: 48rem)', () => {}, null, true)
+    expect(sub.matches).toBe(true)
     expect(() => sub.stop()).not.toThrow()
   })
 
-  it('tracks matchMedia changes with addEventListener and unsubscribes on scope dispose', () => {
+  it('tracks complementary (min-width: 48rem) changes with addEventListener and unsubscribes on scope dispose', () => {
     const listeners = new Set<MediaQueryListener>()
     const addEventListener = vi.fn((_type: 'change', fn: MediaQueryListener) => {
       listeners.add(fn)
@@ -521,8 +567,9 @@ describe('useViewport composable', () => {
     const removeEventListener = vi.fn((_type: 'change', fn: MediaQueryListener) => {
       listeners.delete(fn)
     })
+    // Below 48rem -> min-width: 48rem matches=false -> mobile=true
     const mql: MediaQueryListLike = {
-      matches: true,
+      matches: false,
       addEventListener,
       removeEventListener,
     }
@@ -531,16 +578,18 @@ describe('useViewport composable', () => {
     const scope = effectScope()
     const isMobile = scope.run(() => useIsMobileViewport(matchMedia))!
 
-    expect(matchMedia).toHaveBeenCalledWith(MOBILE_VIEWPORT_MEDIA_QUERY)
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 48rem)')
     expect(isMobile.value).toBe(true)
     expect(addEventListener).toHaveBeenCalledTimes(1)
 
-    mql.matches = false
-    for (const fn of listeners) fn({ matches: false })
-    expect(isMobile.value).toBe(false)
-
+    // At/above 48rem -> min-width: 48rem matches=true -> mobile=false
     mql.matches = true
     for (const fn of listeners) fn({ matches: true })
+    expect(isMobile.value).toBe(false)
+
+    // Back below 48rem -> mobile=true
+    mql.matches = false
+    for (const fn of listeners) fn({ matches: false })
     expect(isMobile.value).toBe(true)
 
     scope.stop()
@@ -557,19 +606,19 @@ describe('useViewport composable', () => {
       listeners.delete(fn)
     })
     const mql: MediaQueryListLike = {
-      matches: false,
+      matches: true,
       addListener,
       removeListener,
     }
     const onChange = vi.fn()
-    const sub = subscribeMediaQuery(MOBILE_VIEWPORT_MEDIA_QUERY, onChange, () => mql)
+    const sub = subscribeMediaQuery('(min-width: 48rem)', onChange, () => mql)
 
-    expect(sub.matches).toBe(false)
+    expect(sub.matches).toBe(true)
     expect(addListener).toHaveBeenCalledTimes(1)
 
-    mql.matches = true
+    mql.matches = false
     for (const fn of listeners) fn()
-    expect(onChange).toHaveBeenCalledWith(true)
+    expect(onChange).toHaveBeenCalledWith(false)
 
     sub.stop()
     sub.stop()
@@ -745,5 +794,48 @@ describe('OptimizerTab desktop vs mobile single-branch rendering', () => {
     expect(blockedHtml).toMatch(/data-testid="optimizer-apply-btn-2"[^>]*disabled/)
     // Cancel try-on stays enabled even when hardBindingBlocked is true
     expect(blockedHtml).not.toMatch(/data-testid="optimizer-cancel-tryon-btn-1"[^>]*disabled/)
+  })
+
+  it('keeps global id, row/panel/action data-testid, and per-panel diff-slot uniqueness when ranks #1 and #2 are expanded simultaneously', async () => {
+    for (const isMobile of [false, true]) {
+      stubMobileMatchMedia(isMobile)
+      const store = makeReadyStore()
+      const html = await renderToString(
+        createSSRApp({
+          render: () => h(OptimizerTab, { store, initialExpandedRanks: [1, 2] }),
+        }),
+      )
+
+      if (isMobile) {
+        expect(html).not.toContain('<table')
+        expect(html).toContain('data-testid="optimizer-results-mobile-cards"')
+      } else {
+        expect(html).toContain('<table')
+        expect(html).not.toContain('data-testid="optimizer-results-mobile-cards"')
+      }
+
+      // Global DOM id uniqueness across expanded panels (#optimizer-diff-panel-1, #optimizer-diff-panel-2)
+      assertUniqueAttrValues(html, 'id')
+      expect(html).toContain('id="optimizer-diff-panel-1"')
+      expect(html).toContain('id="optimizer-diff-panel-2"')
+
+      // Row / panel / action data-testid global uniqueness (no desktop + mobile dual mount)
+      assertUniqueScopedTestIds(html)
+
+      // Within each expanded diff panel, exactly 1 diff-set-comparison and 6 unique diff-slot-1..6
+      for (const rank of [1, 2]) {
+        const panelChunk = extractDiffPanelChunk(html, rank)
+        const setCompCount = extractAttrValues(panelChunk, 'data-testid').filter(
+          (id) => id === 'diff-set-comparison',
+        ).length
+        expect(setCompCount, `rank #${rank} diff-set-comparison count`).toBe(1)
+        for (let slot = 1; slot <= 6; slot += 1) {
+          const slotCount = extractAttrValues(panelChunk, 'data-testid').filter(
+            (id) => id === `diff-slot-${slot}`,
+          ).length
+          expect(slotCount, `rank #${rank} diff-slot-${slot} count`).toBe(1)
+        }
+      }
+    }
   })
 })

@@ -52,16 +52,16 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
       </div>
 
       <div
-        class="flex flex-wrap items-center gap-2 text-xs"
+        class="flex min-w-0 flex-wrap items-center gap-2 text-xs"
         data-testid="diff-set-comparison"
       >
-        <span class="text-[var(--text-muted)]">套装：</span>
-        <div class="flex flex-wrap items-center gap-1">
+        <span class="shrink-0 text-[var(--text-muted)]">套装：</span>
+        <div class="flex min-w-0 flex-wrap items-center gap-1">
           <template v-if="diff.setComparison.previous.length > 0">
             <span
               v-for="entry in diff.setComparison.previous"
               :key="`prev-${entry.setId}`"
-              class="rounded-[4px] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+              class="max-w-full min-w-0 rounded-[4px] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] [overflow-wrap:anywhere]"
             >
               {{ entry.setName }} ×{{ entry.count }}
             </span>
@@ -72,12 +72,12 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
           class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
           aria-hidden="true"
         />
-        <div class="flex flex-wrap items-center gap-1">
+        <div class="flex min-w-0 flex-wrap items-center gap-1">
           <template v-if="diff.setComparison.candidate.length > 0">
             <span
               v-for="entry in diff.setComparison.candidate"
               :key="`cand-${entry.setId}`"
-              class="rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium"
+              class="max-w-full min-w-0 rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium [overflow-wrap:anywhere]"
               :class="
                 diff.setComparison.changed
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -95,11 +95,11 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
     <div
       v-if="diff.hasCrossAccountConflict"
       role="alert"
-      class="flex items-start gap-2 rounded-[6px] border border-[var(--negative)] bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]"
+      class="flex min-w-0 items-start gap-2 rounded-[6px] border border-[var(--negative)] bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]"
       data-testid="diff-cross-account-warning"
     >
       <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>
+      <span class="min-w-0 [overflow-wrap:anywhere]">
         方案包含已确认归属其他账号同角色的驱动盘，仅支持试穿预览，禁止跨账号抢占应用。
       </span>
     </div>
@@ -133,13 +133,13 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
 
         <!-- Unchanged: single clean disc summary -->
         <template v-if="slotDiff.status === 'unchanged'">
-          <div class="space-y-1.5">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-medium text-[var(--text-primary)]">
+          <div class="min-w-0 space-y-1.5">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span class="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {{ slotDiff.candidate.setName }}
               </span>
               <span
-                class="font-mono-num rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                class="font-mono-num shrink-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 {{ discRankLabel(slotDiff.candidate.piece.rank) }} +{{
                   slotDiff.candidate.piece.level
@@ -147,16 +147,16 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
               </span>
               <span
                 v-if="slotDiff.candidate.locked"
-                class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                class="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
                 data-testid="diff-locked-badge"
               >
                 <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
                 已锁定
               </span>
             </div>
-            <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[var(--text-muted)]">主词条</span>
-              <span class="font-mono-num font-medium text-[var(--text-primary)]">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <span class="shrink-0 text-[var(--text-muted)]">主词条</span>
+              <span class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {{ formatStatLabel(slotDiff.candidate.piece.main_stat.stat) }}
                 {{
                   formatStatValue(
@@ -176,7 +176,7 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
                 class="flex min-w-0 items-baseline justify-between gap-1"
               >
                 <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                <span class="font-mono-num shrink-0 text-[var(--text-primary)]">
+                <span class="font-mono-num min-w-0 text-right text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatStatValue(sub.stat, sub.value) }}
                 </span>
               </div>
@@ -186,15 +186,15 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
 
         <!-- Replaced or New: show previous vs candidate -->
         <template v-else>
-          <div class="space-y-1">
+          <div class="min-w-0 space-y-1">
             <div class="text-[11px] text-[var(--text-muted)]">原装备</div>
             <template v-if="slotDiff.previous">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[var(--text-secondary)]">
+              <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span class="min-w-0 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                   {{ slotDiff.previous.setName }}
                 </span>
                 <span
-                  class="font-mono-num rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
+                  class="font-mono-num shrink-0 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
                 >
                   {{ discRankLabel(slotDiff.previous.piece.rank) }} +{{
                     slotDiff.previous.piece.level
@@ -202,14 +202,14 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
                 </span>
                 <span
                   v-if="slotDiff.previous.locked"
-                  class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
+                  class="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-muted)]"
                   data-testid="diff-previous-locked-badge"
                 >
                   <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
                   已锁定
                 </span>
               </div>
-              <div class="font-mono-num text-[11px] text-[var(--text-secondary)]">
+              <div class="font-mono-num min-w-0 text-[11px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
                 {{ formatStatLabel(slotDiff.previous.piece.main_stat.stat) }}
                 {{
                   formatStatValue(
@@ -228,7 +228,7 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
                   class="flex min-w-0 items-baseline justify-between gap-1"
                 >
                   <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                  <span class="font-mono-num shrink-0">
+                  <span class="font-mono-num min-w-0 text-right [overflow-wrap:anywhere]">
                     {{ formatStatValue(sub.stat, sub.value) }}
                   </span>
                 </div>
@@ -243,14 +243,14 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
             </div>
           </div>
 
-          <div class="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+          <div class="min-w-0 space-y-1 border-t border-[var(--border-subtle)] pt-2">
             <div class="text-[11px] font-medium text-[var(--accent)]">候选盘</div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="font-medium text-[var(--text-primary)]">
+            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span class="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {{ slotDiff.candidate.setName }}
               </span>
               <span
-                class="font-mono-num rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                class="font-mono-num shrink-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
               >
                 {{ discRankLabel(slotDiff.candidate.piece.rank) }} +{{
                   slotDiff.candidate.piece.level
@@ -258,14 +258,14 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
               </span>
               <span
                 v-if="slotDiff.candidate.locked"
-                class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                class="inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]"
                 data-testid="diff-locked-badge"
               >
                 <Lock class="h-3 w-3 shrink-0" aria-hidden="true" />
                 已锁定
               </span>
             </div>
-            <div class="font-mono-num font-semibold text-[var(--accent)]">
+            <div class="font-mono-num min-w-0 font-semibold text-[var(--accent)] [overflow-wrap:anywhere]">
               {{ formatStatLabel(slotDiff.candidate.piece.main_stat.stat) }}
               {{
                 formatStatValue(
@@ -284,14 +284,14 @@ function slotStatusLabel(status: 'unchanged' | 'replaced' | 'new'): string {
                 class="flex min-w-0 items-baseline justify-between gap-1"
               >
                 <span class="truncate">{{ formatStatShort(sub.stat) }}</span>
-                <span class="font-mono-num shrink-0 text-[var(--text-primary)]">
+                <span class="font-mono-num min-w-0 text-right text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatStatValue(sub.stat, sub.value) }}
                 </span>
               </div>
             </div>
             <div
               v-if="slotDiff.ownershipNotice"
-              class="pt-1 text-[11px] font-medium"
+              class="min-w-0 pt-1 text-[11px] font-medium [overflow-wrap:anywhere]"
               :class="
                 slotDiff.ownershipNotice.blocksApply
                   ? 'text-[var(--negative)]'

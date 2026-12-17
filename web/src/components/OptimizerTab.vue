@@ -35,12 +35,13 @@ import OptimizerRowDiffPanel from './OptimizerRowDiffPanel.vue'
 
 const props = defineProps<{
   store: WorkbenchStore
+  initialExpandedRanks?: number[]
 }>()
 
 const isMobile = useIsMobileViewport()
 const previewSlotFilter = ref<number>(0)
 const previewExpanded = ref(false)
-const expandedRanks = ref<Set<number>>(new Set())
+const expandedRanks = ref<Set<number>>(new Set(props.initialExpandedRanks ?? []))
 
 watch(
   () => props.store.optimizeReport.value,
@@ -814,7 +815,7 @@ function handleTwoPieceSetChange(event: Event) {
         >
           <div class="space-y-3 p-3">
             <!-- Header: Rank + Try-on badge + Objective value & delta -->
-            <div class="flex items-start justify-between gap-2">
+            <div class="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
               <div class="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span class="font-mono-num text-sm font-bold text-[var(--accent)]">
                   #{{ row.rank }}
@@ -828,12 +829,12 @@ function handleTwoPieceSetChange(event: Event) {
                 </span>
               </div>
 
-              <div class="shrink-0 text-right">
-                <div class="font-mono-num text-base font-bold leading-tight text-[var(--text-primary)]">
+              <div class="max-w-full min-w-0 text-right">
+                <div class="font-mono-num min-w-0 text-base font-bold leading-tight text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatCompactDamage(row.objective_value) }}
                 </div>
                 <div
-                  class="font-mono-num mt-0.5 text-xs font-semibold"
+                  class="font-mono-num mt-0.5 min-w-0 text-xs font-semibold [overflow-wrap:anywhere]"
                   :class="
                     (row.relative_vs_baseline_percent ?? 0) > 0
                       ? 'text-[var(--positive)]'
@@ -848,17 +849,17 @@ function handleTwoPieceSetChange(event: Event) {
             </div>
 
             <!-- Activated sets & 4/5/6 main stats summary -->
-            <div class="space-y-1.5">
-              <div class="flex flex-wrap gap-1">
+            <div class="min-w-0 space-y-1.5">
+              <div class="flex min-w-0 flex-wrap gap-1">
                 <span
                   v-for="(cnt, setId) in row.activated_sets"
                   :key="setId"
-                  class="rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+                  class="max-w-full min-w-0 rounded-[4px] bg-[var(--bg-active)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]"
                 >
                   {{ setName(setId) }} ×{{ cnt }}
                 </span>
               </div>
-              <div class="font-mono-num text-[11px] text-[var(--text-muted)]">
+              <div class="font-mono-num min-w-0 text-[11px] text-[var(--text-muted)] [overflow-wrap:anywhere]">
                 4:{{ formatStatShort(row.discs[3].main_stat.stat) }} ·
                 5:{{ formatStatShort(row.discs[4].main_stat.stat) }} ·
                 6:{{ formatStatShort(row.discs[5].main_stat.stat) }}
@@ -867,27 +868,27 @@ function handleTwoPieceSetChange(event: Event) {
 
             <!-- Compact 2-column pre-combat stats -->
             <dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--border-subtle)] pt-2.5 text-xs">
-              <div class="flex min-w-0 items-baseline justify-between gap-2">
-                <dt class="text-[11px] text-[var(--text-muted)]">局外攻击</dt>
-                <dd class="font-mono-num font-medium text-[var(--text-primary)]">
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">局外攻击</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatNumber(readDenseStat(row.target_pre_combat_stats, 'pre_combat_attack'), 0) }}
                 </dd>
               </div>
-              <div class="flex min-w-0 items-baseline justify-between gap-2">
-                <dt class="text-[11px] text-[var(--text-muted)]">暴击率</dt>
-                <dd class="font-mono-num font-medium text-[var(--text-primary)]">
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">暴击率</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatPercent(readDenseStat(row.target_pre_combat_stats, 'pre_combat_crit_rate'), 1) }}
                 </dd>
               </div>
-              <div class="flex min-w-0 items-baseline justify-between gap-2">
-                <dt class="text-[11px] text-[var(--text-muted)]">暴击伤害</dt>
-                <dd class="font-mono-num font-medium text-[var(--text-primary)]">
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">暴击伤害</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatPercent(readDenseStat(row.target_pre_combat_stats, 'pre_combat_crit_damage'), 1) }}
                 </dd>
               </div>
-              <div class="flex min-w-0 items-baseline justify-between gap-2">
-                <dt class="text-[11px] text-[var(--text-muted)]">异常精通</dt>
-                <dd class="font-mono-num font-medium text-[var(--text-primary)]">
+              <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <dt class="min-w-0 text-[11px] text-[var(--text-muted)]">异常精通</dt>
+                <dd class="font-mono-num min-w-0 text-right font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                   {{ formatNumber(readDenseStat(row.target_pre_combat_stats, 'pre_combat_anomaly_proficiency'), 0) }}
                 </dd>
               </div>
