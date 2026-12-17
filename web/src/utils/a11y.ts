@@ -171,3 +171,84 @@ export function measureStickyOffsetPx(rawHeight: number, fallbackPx = 56): numbe
   }
   return Math.ceil(rawHeight)
 }
+
+export interface SelectionContainerLike<TNode = Node> {
+  contains: (node: TNode | null) => boolean
+}
+
+export interface SelectionRangeLike<TNode = Node> {
+  commonAncestorContainer?: TNode | null
+  startContainer?: TNode | null
+  endContainer?: TNode | null
+  intersectsNode?: (node: TNode) => boolean
+}
+
+export interface TextSelectionLike<TNode = Node> {
+  isCollapsed: boolean
+  anchorNode?: TNode | null
+  focusNode?: TNode | null
+  rangeCount?: number
+  getRangeAt?: (index: number) => SelectionRangeLike<TNode> | null
+  toString: () => string
+}
+
+function containsSelectionNode<TNode>(
+  container: SelectionContainerLike<TNode>,
+  node: TNode | null | undefined,
+): boolean {
+  if (node == null) return false
+  try {
+    return container.contains(node)
+  } catch {
+    return false
+  }
+}
+
+export function hasNonCollapsedTextSelectionWithin<TNode = Node>(
+  container: (TNode & SelectionContainerLike<TNode>) | null | undefined,
+  selection: TextSelectionLike<TNode> | null | undefined,
+): boolean {
+  if (!container || !selection || selection.isCollapsed) {
+    return false
+  }
+  const selectedText = typeof selection.toString === 'function' ? selection.toString() : ''
+  if (selectedText.trim().length === 0) {
+    return false
+  }
+  if (
+    containsSelectionNode(container, selection.anchorNode) ||
+    containsSelectionNode(container, selection.focusNode)
+  ) {
+    return true
+  }
+  if (typeof selection.getRangeAt !== 'function') {
+    return false
+  }
+  const rangeCount = typeof selection.rangeCount === 'number' ? selection.rangeCount : 1
+  for (let i = 0; i < rangeCount; i += 1) {
+    let range: SelectionRangeLike<TNode> | null = null
+    try {
+      range = selection.getRangeAt(i)
+    } catch {
+      continue
+    }
+    if (!range) continue
+    if (typeof range.intersectsNode === 'function') {
+      try {
+        if (range.intersectsNode(container)) {
+          return true
+        }
+      } catch {
+        // Fall back to container node containment checks below
+      }
+    }
+    if (
+      containsSelectionNode(container, range.startContainer) ||
+      containsSelectionNode(container, range.endContainer) ||
+      containsSelectionNode(container, range.commonAncestorContainer)
+    ) {
+      return true
+    }
+  }
+  return false
+}

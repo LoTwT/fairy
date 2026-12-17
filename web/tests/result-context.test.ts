@@ -26,6 +26,11 @@ import {
   shouldSwitchToMobileConfigPane,
   type ResultContextInput,
 } from '../src/utils/resultContext'
+import {
+  findStartTagsByAttr,
+  getStartTagAttr,
+  getStartTagClassTokens,
+} from './ssrHtmlHelpers'
 
 let mockedAppStore: WorkbenchStore | null = null
 
@@ -522,15 +527,26 @@ describe('ResultContextBar and App SSR semantic contracts', () => {
     )
     expect(html).toContain('aria-label="当前计算上下文"')
     expect(html).toContain('data-testid="result-context-bar"')
-    expect(html).toContain(
-      `type="button" data-testid="context-jump-team" aria-label="队伍：仪玄 / 卢西娅 / 耀嘉音（手填面板），${CONFIG_SECTION_JUMP_LABELS.team}"`,
-    )
-    expect(html).toContain(
-      `type="button" data-testid="context-jump-combo" aria-label="排轴：失衡爆发循环（2 招），${CONFIG_SECTION_JUMP_LABELS.combo}"`,
-    )
-    expect(html).toContain(
-      `type="button" data-testid="context-jump-enemy" aria-label="场地：危局 · 牲鬼·布林格 · 增益：急攻强化，${CONFIG_SECTION_JUMP_LABELS.enemy}"`,
-    )
+    const expectedJumpButtons: Array<{ testId: string; ariaLabel: string }> = [
+      {
+        testId: 'context-jump-team',
+        ariaLabel: `队伍：仪玄 / 卢西娅 / 耀嘉音（手填面板），${CONFIG_SECTION_JUMP_LABELS.team}`,
+      },
+      {
+        testId: 'context-jump-combo',
+        ariaLabel: `排轴：失衡爆发循环（2 招），${CONFIG_SECTION_JUMP_LABELS.combo}`,
+      },
+      {
+        testId: 'context-jump-enemy',
+        ariaLabel: `场地：危局 · 牲鬼·布林格 · 增益：急攻强化，${CONFIG_SECTION_JUMP_LABELS.enemy}`,
+      },
+    ]
+    for (const { testId, ariaLabel } of expectedJumpButtons) {
+      const matches = findStartTagsByAttr(html, 'data-testid', testId, 'button')
+      expect(matches, `expected single <button> for ${testId}`).toHaveLength(1)
+      expect(getStartTagAttr(matches[0], 'type')).toBe('button')
+      expect(getStartTagAttr(matches[0], 'aria-label')).toBe(ariaLabel)
+    }
     expect(html).toContain('仪玄 / 卢西娅 / 耀嘉音')
     expect(html).toContain('失衡爆发循环')
     expect(html).toContain('危局 · 牲鬼·布林格')
@@ -556,11 +572,18 @@ describe('ResultContextBar and App SSR semantic contracts', () => {
         expect(contextBarIdx).toBeGreaterThan(tabBarIdx)
         expect(baselineIdx).toBeGreaterThan(contextBarIdx)
 
-        expect(html).toContain(`id="${CONFIG_SECTION_IDS.team}" tabindex="-1"`)
-        expect(html).toContain(`id="${CONFIG_SECTION_IDS.enemy}" tabindex="-1"`)
-        expect(html).toContain(`id="${CONFIG_SECTION_IDS.combo}" tabindex="-1"`)
-        expect(html).toContain('focus-visible:outline-solid')
-        expect(html).not.toContain('focus:outline-none')
+        for (const anchorId of [
+          CONFIG_SECTION_IDS.team,
+          CONFIG_SECTION_IDS.enemy,
+          CONFIG_SECTION_IDS.combo,
+        ]) {
+          const anchorTags = findStartTagsByAttr(html, 'id', anchorId)
+          expect(anchorTags, `expected single anchor element for #${anchorId}`).toHaveLength(1)
+          expect(getStartTagAttr(anchorTags[0], 'tabindex')).toBe('-1')
+          const classTokens = getStartTagClassTokens(anchorTags[0])
+          expect(classTokens).toContain('focus-visible:outline-solid')
+          expect(classTokens).not.toContain('focus:outline-none')
+        }
         expect(html).toContain('--wb-mobile-bar-height')
       }
     } finally {
