@@ -90,6 +90,7 @@ const groupedMainStats = computed(() => {
 
     <div
       v-if="store.analysisError.value"
+      role="alert"
       class="flex items-start gap-2 rounded-[10px] border border-[var(--negative)] bg-[var(--negative-soft)] p-3 text-xs text-[var(--negative)]"
     >
       <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />

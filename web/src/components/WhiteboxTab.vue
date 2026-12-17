@@ -163,6 +163,12 @@ function activeZoneEntries(
   return list
 }
 
+const VERIFICATION_NOTICES_PANEL_ID = 'whitebox-verification-notices-panel'
+
+function hitDetailRowId(index: number): string {
+  return `whitebox-hit-detail-${index}`
+}
+
 function toggleExpand(index: number) {
   expandedHits[index] = !expandedHits[index]
 }
@@ -226,6 +232,7 @@ function toggleExpand(index: number) {
         type="button"
         class="flex w-full flex-wrap items-center justify-between gap-2 text-left"
         :aria-expanded="needsVerifyExpanded"
+        :aria-controls="VERIFICATION_NOTICES_PANEL_ID"
         @click="needsVerifyExpanded = !needsVerifyExpanded"
       >
         <span class="flex flex-wrap items-center gap-2 font-medium text-[var(--warning)]">
@@ -251,6 +258,7 @@ function toggleExpand(index: number) {
 
       <div
         v-if="needsVerifyExpanded"
+        :id="VERIFICATION_NOTICES_PANEL_ID"
         class="mt-2.5 space-y-2 border-t border-[var(--warning-border)] pt-2.5"
       >
         <p class="text-[11px] text-[var(--text-secondary)]">
@@ -352,16 +360,25 @@ function toggleExpand(index: number) {
                 @click="toggleExpand(idx)"
               >
                 <td class="px-3 py-2.5">
-                  <div class="flex items-center gap-2">
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-[4px] text-left"
+                    :aria-expanded="Boolean(expandedHits[idx])"
+                    :aria-controls="hitDetailRowId(idx)"
+                    @click.stop="toggleExpand(idx)"
+                  >
                     <ChevronDown
                       v-if="expandedHits[idx]"
+                      aria-hidden="true"
                       class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
                     />
                     <ChevronRight
                       v-else
+                      aria-hidden="true"
                       class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]"
                     />
                     <span
+                      aria-hidden="true"
                       class="inline-block h-2.5 w-2.5 shrink-0 rounded-[2px]"
                       :style="{ backgroundColor: barColor(idx) }"
                     />
@@ -372,7 +389,7 @@ function toggleExpand(index: number) {
                     >
                       延迟
                     </span>
-                  </div>
+                  </button>
                 </td>
                 <td class="px-3 py-2.5">
                   <div class="flex items-center gap-1.5">
@@ -402,6 +419,7 @@ function toggleExpand(index: number) {
               <!-- Expanded 10-zone segment details: clean key-value hairline grid (no borderless nested boxes) -->
               <tr
                 v-if="expandedHits[idx]"
+                :id="hitDetailRowId(idx)"
                 class="border-b border-[var(--border-default)] bg-[var(--bg-elevated)]"
               >
                 <td colspan="6" class="px-4 py-3">
@@ -502,6 +520,7 @@ function toggleExpand(index: number) {
 
       <div
         v-if="store.toggleDiffError.value"
+        role="alert"
         class="flex items-start gap-2 rounded-[8px] border border-[var(--negative)] bg-[var(--negative-soft)] p-2.5 text-xs text-[var(--negative)]"
       >
         <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Database,
   Download,
@@ -12,6 +12,16 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import type { WorkbenchStore } from '../composables/useWorkbench'
+import {
+  getFocusableElements,
+  IMPORT_MODAL_FALLBACK_TRIGGER_ID,
+  measureStickyOffsetPx,
+  restoreFocusSafely,
+  shouldCloseDisclosureOnFocusMove,
+} from '../utils/a11y'
+
+const TOPBAR_HEIGHT_CSS_VAR = '--wb-topbar-height'
+const BUNDLE_PANEL_ID = 'topbar-bundle-panel'
 
 const props = defineProps<{
   store: WorkbenchStore
@@ -20,31 +30,152 @@ const props = defineProps<{
 const menuOpen = ref(false)
 const confirmClearCache = ref(false)
 const confirmClearAutosave = ref(false)
+const headerRef = ref<HTMLElement | null>(null)
+const disclosureRootRef = ref<HTMLElement | null>(null)
+const bundlePanelRef = ref<HTMLElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const triggerBtnRef = ref<HTMLButtonElement | null>(null)
+
+let headerResizeObserver: ResizeObserver | null = null
+let pendingBundleFilePickFocusRestore = false
+let filePickFocusCleanup: (() => void) | null = null
+
+function syncTopBarHeight() {
+  if (typeof document === 'undefined' || !headerRef.value) return
+  const measuredPx = measureStickyOffsetPx(headerRef.value.getBoundingClientRect().height)
+  document.documentElement.style.setProperty(TOPBAR_HEIGHT_CSS_VAR, `${measuredPx}px`)
+}
+
+function clearFilePickFocusListener() {
+  if (filePickFocusCleanup) {
+    filePickFocusCleanup()
+    filePickFocusCleanup = null
+  }
+}
+
+function cancelPendingBundleFilePickFocusRestore() {
+  pendingBundleFilePickFocusRestore = false
+  clearFilePickFocusListener()
+}
+
+function finishBundleFilePickFocusRestore() {
+  clearFilePickFocusListener()
+  if (!pendingBundleFilePickFocusRestore) return
+  pendingBundleFilePickFocusRestore = false
+  if (!props.store.importModalOpen.value) {
+    restoreFocusSafely(triggerBtnRef.value)
+  }
+}
 
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false
   confirmClearCache.value = false
   confirmClearAutosave.value = false
   if (restoreFocus) {
-    triggerBtnRef.value?.focus()
+    restoreFocusSafely(triggerBtnRef.value)
   }
 }
 
+function toggleMenu() {
+  if (menuOpen.value) {
+    closeMenu()
+  } else {
+    menuOpen.value = true
+  }
+}
+
+function isInsideDisclosure(target: Node): boolean {
+  return Boolean(disclosureRootRef.value?.contains(target))
+}
+
+function handleDisclosureFocusOut(event: FocusEvent) {
+  const nextTarget = event.relatedTarget instanceof Node ? event.relatedTarget : null
+  if (shouldCloseDisclosureOnFocusMove(menuOpen.value, nextTarget, isInsideDisclosure)) {
+    closeMenu(false)
+  }
+}
+
+function onDocumentFocusIn(event: FocusEvent) {
+  const target = event.target instanceof Node ? event.target : null
+  if (pendingBundleFilePickFocusRestore && target && target !== triggerBtnRef.value) {
+    cancelPendingBundleFilePickFocusRestore()
+  }
+  if (shouldCloseDisclosureOnFocusMove(menuOpen.value, target, isInsideDisclosure)) {
+    closeMenu(false)
+  }
+}
+
+watch(menuOpen, async (open) => {
+  if (!open) return
+  cancelPendingBundleFilePickFocusRestore()
+  syncTopBarHeight()
+  await nextTick()
+  if (!menuOpen.value) return
+  syncTopBarHeight()
+  const firstControl = getFocusableElements(bundlePanelRef.value)[0]
+  if (firstControl) {
+    firstControl.focus()
+  } else {
+    bundlePanelRef.value?.focus()
+  }
+})
+
+watch(
+  () => props.store.importModalOpen.value,
+  (open) => {
+    if (open) {
+      cancelPendingBundleFilePickFocusRestore()
+      if (menuOpen.value) {
+        closeMenu(false)
+      }
+    }
+  },
+)
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && menuOpen.value) {
+  if (event.key === 'Escape' && menuOpen.value && !props.store.importModalOpen.value) {
     event.preventDefault()
     closeMenu(true)
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', syncTopBarHeight)
+  document.addEventListener('focusin', onDocumentFocusIn)
+  syncTopBarHeight()
+  if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
+    headerResizeObserver = new ResizeObserver(() => {
+      syncTopBarHeight()
+    })
+    headerResizeObserver.observe(headerRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', syncTopBarHeight)
+  document.removeEventListener('focusin', onDocumentFocusIn)
+  clearFilePickFocusListener()
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = null
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.removeProperty(TOPBAR_HEIGHT_CSS_VAR)
+  }
+})
 
 function triggerFilePick() {
-  closeMenu()
+  closeMenu(true)
+  pendingBundleFilePickFocusRestore = true
+  clearFilePickFocusListener()
+  const onWindowFocus = () => {
+    window.setTimeout(() => {
+      finishBundleFilePickFocusRestore()
+    }, 0)
+  }
+  window.addEventListener('focus', onWindowFocus, { once: true })
+  filePickFocusCleanup = () => window.removeEventListener('focus', onWindowFocus)
   fileInputRef.value?.click()
 }
 
@@ -55,6 +186,11 @@ function handleFileChange(event: Event) {
     void props.store.loadBundleFromFile(file)
   }
   target.value = ''
+  finishBundleFilePickFocusRestore()
+}
+
+function handleFileCancel() {
+  finishBundleFilePickFocusRestore()
 }
 
 function triggerSnapshotPick() {
@@ -71,7 +207,7 @@ function handleSnapshotFileChange(event: Event) {
 }
 
 function handleRefresh() {
-  closeMenu()
+  closeMenu(true)
   void props.store.bootBundle(true)
 }
 
@@ -81,7 +217,7 @@ function handleClearAutosave() {
     confirmClearAutosave.value = true
     return
   }
-  closeMenu()
+  closeMenu(true)
   void props.store.clearAutosavedBuild()
 }
 
@@ -91,13 +227,14 @@ function handleClearCache() {
     confirmClearCache.value = true
     return
   }
-  closeMenu()
+  closeMenu(true)
   void props.store.clearBundleCache()
 }
 </script>
 
 <template>
   <header
+    ref="headerRef"
     class="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]"
   >
     <div
@@ -127,15 +264,19 @@ function handleClearCache() {
           </div>
         </div>
 
-        <!-- Bundle status popover trigger -->
-        <div class="relative">
+        <!-- Bundle status disclosure trigger -->
+        <div
+          ref="disclosureRootRef"
+          class="relative"
+          @focusout="handleDisclosureFocusOut"
+        >
           <button
             ref="triggerBtnRef"
             type="button"
             class="wb-btn h-8 px-2.5 text-xs"
             :aria-expanded="menuOpen"
-            aria-haspopup="menu"
-            @click="menuOpen ? closeMenu() : (menuOpen = true)"
+            :aria-controls="BUNDLE_PANEL_ID"
+            @click="toggleMenu"
           >
             <Database class="h-3.5 w-3.5 text-[var(--accent)]" />
             <template v-if="store.summary.value">
@@ -162,14 +303,19 @@ function handleClearCache() {
 
           <div
             v-if="menuOpen"
+            aria-hidden="true"
             class="fixed inset-0 z-40"
             @click="closeMenu()"
           />
 
           <div
             v-if="menuOpen"
-            role="menu"
-            class="absolute left-0 top-10 z-50 w-72 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3"
+            :id="BUNDLE_PANEL_ID"
+            ref="bundlePanelRef"
+            role="region"
+            aria-label="运行包状态与管理"
+            tabindex="-1"
+            class="fixed left-4 right-4 top-[calc(var(--wb-topbar-height,56px)+8px)] z-50 w-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 focus:outline-none sm:absolute sm:left-0 sm:right-auto sm:top-10 sm:w-72"
             style="box-shadow: var(--shadow-popover)"
           >
             <div v-if="store.bundleInfo.value" class="mb-3 space-y-1 text-xs">
@@ -198,7 +344,6 @@ function handleClearCache() {
             <div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2">
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 @click="triggerFilePick"
               >
@@ -207,7 +352,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 @click="handleRefresh"
               >
@@ -216,7 +360,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 :class="confirmClearAutosave ? 'wb-btn-danger' : 'text-[var(--negative)]'"
                 :disabled="store.bundleStatus.value !== 'ready'"
@@ -227,7 +370,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 :class="confirmClearCache ? 'wb-btn-danger' : 'text-[var(--negative)]'"
                 @click="handleClearCache"
@@ -243,6 +385,7 @@ function handleClearCache() {
       <!-- Right: Import / Export / Theme -->
       <div class="flex items-center gap-2">
         <button
+          :id="IMPORT_MODAL_FALLBACK_TRIGGER_ID"
           type="button"
           class="wb-btn wb-btn-primary h-8 px-3 text-xs"
           :disabled="store.bundleStatus.value !== 'ready'"
@@ -301,6 +444,7 @@ function handleClearCache() {
       accept=".json,.gz,application/json,application/gzip"
       class="hidden"
       @change="handleFileChange"
+      @cancel="handleFileCancel"
     />
     <input
       ref="snapshotFileInputRef"

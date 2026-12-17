@@ -5,6 +5,12 @@ import type { ImportMergeMode, WorkbenchStore } from '../composables/useWorkbenc
 import { formatStatValue } from '../constants/labels'
 import { looksLikeWorkbenchSnapshotJson } from '../services/buildSnapshot'
 import type { ImportFormat, ImportResult, ScreenshotImportReport } from '../types/fairy'
+import {
+  getFocusableElements,
+  IMPORT_MODAL_FALLBACK_TRIGGER_ID,
+  resolveTabTrapTarget,
+  restoreFocusWithFallback,
+} from '../utils/a11y'
 
 type ModalImportFormat = ImportFormat | 'build-snapshot'
 
@@ -20,24 +26,41 @@ const importing = ref(false)
 const confirmClear = ref(false)
 const errorMsg = ref<string | null>(null)
 const result = ref<ImportResult | null>(null)
+const dialogRef = ref<HTMLElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 
 let previouslyFocused: HTMLElement | null = null
 
 function closeModal() {
-  confirmClear.value = false
   props.store.importModalOpen.value = false
-  if (previouslyFocused) {
-    previouslyFocused.focus()
-    previouslyFocused = null
+}
+
+function handleTabTrap(event: KeyboardEvent) {
+  const focusables = getFocusableElements(dialogRef.value)
+  if (focusables.length === 0) {
+    event.preventDefault()
+    dialogRef.value?.focus()
+    return
+  }
+  const activeElement =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const nextTarget = resolveTabTrapTarget(focusables, activeElement, event.shiftKey)
+  if (nextTarget) {
+    event.preventDefault()
+    nextTarget.focus()
   }
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && props.store.importModalOpen.value) {
+  if (!props.store.importModalOpen.value) return
+  if (event.key === 'Escape') {
     event.preventDefault()
     closeModal()
+    return
+  }
+  if (event.key === 'Tab') {
+    handleTabTrap(event)
   }
 }
 
@@ -45,11 +68,38 @@ watch(
   () => props.store.importModalOpen.value,
   async (open) => {
     if (open) {
-      previouslyFocused = document.activeElement as HTMLElement | null
+      previouslyFocused =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null
       confirmClear.value = false
       await nextTick()
-      textareaRef.value?.focus()
+      if (!props.store.importModalOpen.value) return
+      if (textareaRef.value && !textareaRef.value.disabled) {
+        textareaRef.value.focus()
+      } else {
+        const firstControl = getFocusableElements(dialogRef.value)[0]
+        if (firstControl) {
+          firstControl.focus()
+        } else {
+          dialogRef.value?.focus()
+        }
+      }
+      return
     }
+
+    confirmClear.value = false
+    const returnTarget = previouslyFocused
+    previouslyFocused = null
+    // Wait for Vue to clear `inert` on the background shell in App.vue before restoring focus.
+    await nextTick()
+    if (props.store.importModalOpen.value) return
+    restoreFocusWithFallback(returnTarget, [
+      () =>
+        typeof document !== 'undefined'
+          ? document.getElementById(IMPORT_MODAL_FALLBACK_TRIGGER_ID)
+          : null,
+    ])
   },
 )
 
@@ -145,7 +195,9 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
     @click.self="closeModal"
   >
     <div
-      class="w-full max-w-2xl overflow-hidden rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+      ref="dialogRef"
+      tabindex="-1"
+      class="w-full max-w-2xl overflow-hidden rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] focus:outline-none"
       style="box-shadow: var(--shadow-modal); overscroll-behavior: contain"
     >
       <!-- Header -->
@@ -215,28 +267,44 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
           />
         </div>
 
-        <div
-          class="rounded-[10px] border border-dashed p-3 transition-colors"
-          :class="
-            dragging
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-              : 'border-[var(--border-default)] bg-[var(--bg-elevated)]'
-          "
-          @dragover.prevent="dragging = true"
-          @dragleave.prevent="dragging = false"
-          @drop.prevent="onDrop"
-        >
-          <textarea
-            ref="textareaRef"
-            v-model="rawText"
-            rows="6"
-            class="wb-textarea w-full resize-y border-none bg-transparent p-1 font-mono-num text-xs focus:outline-none"
-            placeholder="拖入 .json 文件到此处，或直接粘贴构筑快照 / Enka 展柜 / zzz_calculator 备份 / 驱动盘列表 / 截图草稿 JSON..."
-          />
+        <div class="space-y-1.5">
+          <div class="space-y-0.5">
+            <label
+              for="import-json-input"
+              class="block text-xs font-medium text-[var(--text-primary)]"
+            >
+              导入 JSON 文本（支持拖入文件或直接粘贴）
+            </label>
+            <p id="import-json-hint" class="text-[11px] text-[var(--text-muted)]">
+              支持构筑快照、Enka.Network 展柜、zzz_calculator 备份、通用驱动盘列表或米游社截图草稿 JSON。
+            </p>
+          </div>
+          <div
+            class="rounded-[10px] border border-dashed p-3 transition-colors"
+            :class="
+              dragging
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                : 'border-[var(--border-default)] bg-[var(--bg-elevated)]'
+            "
+            @dragover.prevent="dragging = true"
+            @dragleave.prevent="dragging = false"
+            @drop.prevent="onDrop"
+          >
+            <textarea
+              id="import-json-input"
+              ref="textareaRef"
+              v-model="rawText"
+              rows="6"
+              aria-describedby="import-json-hint"
+              class="wb-textarea w-full resize-y border-none bg-transparent p-1 font-mono-num text-xs focus:outline-none"
+              placeholder="拖入 .json 文件到此处，或粘贴 JSON 内容..."
+            />
+          </div>
         </div>
 
         <div
           v-if="errorMsg"
+          role="alert"
           class="flex items-start gap-2 rounded-[8px] border border-[var(--negative)] bg-[var(--negative-soft)] p-3 text-xs text-[var(--negative)]"
         >
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
