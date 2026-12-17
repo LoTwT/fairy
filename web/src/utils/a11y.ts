@@ -177,10 +177,12 @@ export interface SelectionContainerLike<TNode = Node> {
 }
 
 export interface SelectionRangeLike<TNode = Node> {
+  collapsed?: boolean
   commonAncestorContainer?: TNode | null
   startContainer?: TNode | null
   endContainer?: TNode | null
   intersectsNode?: (node: TNode) => boolean
+  toString?: () => string
 }
 
 export interface TextSelectionLike<TNode = Node> {
@@ -204,6 +206,42 @@ function containsSelectionNode<TNode>(
   }
 }
 
+function isRangeNonCollapsedWithText<TNode>(range: SelectionRangeLike<TNode>): boolean {
+  if (range.collapsed === true) {
+    return false
+  }
+  const hasCustomToString =
+    typeof range.toString === 'function' && range.toString !== Object.prototype.toString
+  if (hasCustomToString) {
+    try {
+      return range.toString!().trim().length > 0
+    } catch {
+      return false
+    }
+  }
+  return range.collapsed === false
+}
+
+function doesRangeIntersectContainer<TNode>(
+  container: TNode & SelectionContainerLike<TNode>,
+  range: SelectionRangeLike<TNode>,
+): boolean {
+  if (typeof range.intersectsNode === 'function') {
+    try {
+      if (range.intersectsNode(container)) {
+        return true
+      }
+    } catch {
+      // Fall back to container node containment checks below
+    }
+  }
+  return (
+    containsSelectionNode(container, range.startContainer) ||
+    containsSelectionNode(container, range.endContainer) ||
+    containsSelectionNode(container, range.commonAncestorContainer)
+  )
+}
+
 export function hasNonCollapsedTextSelectionWithin<TNode = Node>(
   container: (TNode & SelectionContainerLike<TNode>) | null | undefined,
   selection: TextSelectionLike<TNode> | null | undefined,
@@ -215,40 +253,34 @@ export function hasNonCollapsedTextSelectionWithin<TNode = Node>(
   if (selectedText.trim().length === 0) {
     return false
   }
-  if (
-    containsSelectionNode(container, selection.anchorNode) ||
-    containsSelectionNode(container, selection.focusNode)
-  ) {
-    return true
-  }
-  if (typeof selection.getRangeAt !== 'function') {
-    return false
-  }
-  const rangeCount = typeof selection.rangeCount === 'number' ? selection.rangeCount : 1
-  for (let i = 0; i < rangeCount; i += 1) {
-    let range: SelectionRangeLike<TNode> | null = null
-    try {
-      range = selection.getRangeAt(i)
-    } catch {
-      continue
-    }
-    if (!range) continue
-    if (typeof range.intersectsNode === 'function') {
+  const hasRangeApi =
+    typeof selection.getRangeAt === 'function' &&
+    typeof selection.rangeCount === 'number' &&
+    selection.rangeCount > 0
+  if (hasRangeApi) {
+    let inspectedAnyRange = false
+    for (let i = 0; i < selection.rangeCount!; i += 1) {
+      let range: SelectionRangeLike<TNode> | null = null
       try {
-        if (range.intersectsNode(container)) {
-          return true
-        }
+        range = selection.getRangeAt!(i)
       } catch {
-        // Fall back to container node containment checks below
+        continue
+      }
+      if (!range) continue
+      inspectedAnyRange = true
+      if (
+        isRangeNonCollapsedWithText(range) &&
+        doesRangeIntersectContainer(container, range)
+      ) {
+        return true
       }
     }
-    if (
-      containsSelectionNode(container, range.startContainer) ||
-      containsSelectionNode(container, range.endContainer) ||
-      containsSelectionNode(container, range.commonAncestorContainer)
-    ) {
-      return true
+    if (inspectedAnyRange) {
+      return false
     }
   }
-  return false
+  return (
+    containsSelectionNode(container, selection.anchorNode) ||
+    containsSelectionNode(container, selection.focusNode)
+  )
 }

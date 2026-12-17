@@ -320,11 +320,87 @@ describe('a11y helper invariants', () => {
         focusNode: nextRowText,
         rangeCount: 1,
         getRangeAt: () => ({
+          collapsed: false,
           startContainer: prevRowText,
           endContainer: nextRowText,
           intersectsNode: (node) => node === rowContainer,
+          toString: () => 'prev\n18,500.0\nnext',
         }),
         toString: () => 'prev\n18,500.0\nnext',
+      }),
+    ).toBe(true)
+
+    // Multi-range selection: non-collapsed selection outside current row + collapsed caret range inside current row
+    const multiRanges = [
+      {
+        collapsed: false,
+        startContainer: outsideHeading,
+        endContainer: outsideHeading,
+        commonAncestorContainer: outsideHeading,
+        intersectsNode: () => false,
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      },
+      {
+        collapsed: true,
+        startContainer: rowCellDamage,
+        endContainer: rowCellDamage,
+        commonAncestorContainer: rowCellDamage,
+        intersectsNode: () => true,
+        toString: () => '',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        rangeCount: multiRanges.length,
+        getRangeAt: (i) => multiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      }),
+    ).toBe(false)
+
+    // Multi-range selection: non-collapsed range outside + whitespace-only range inside current row
+    const whitespaceMultiRanges = [
+      multiRanges[0],
+      {
+        collapsed: false,
+        startContainer: rowCellDamage,
+        endContainer: rowCellDamage,
+        intersectsNode: () => true,
+        toString: () => '   ',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        rangeCount: whitespaceMultiRanges.length,
+        getRangeAt: (i) => whitespaceMultiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      }),
+    ).toBe(false)
+
+    // Multi-range selection: non-collapsed range outside + non-collapsed non-empty range inside current row
+    const intersectingMultiRanges = [
+      multiRanges[0],
+      {
+        collapsed: false,
+        startContainer: rowCellDamage,
+        endContainer: rowCellShare,
+        intersectsNode: (node: MockNode) => node === rowContainer,
+        toString: () => '18,500.0',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: outsideHeading,
+        focusNode: outsideHeading,
+        rangeCount: intersectingMultiRanges.length,
+        getRangeAt: (i) => intersectingMultiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒18,500.0',
       }),
     ).toBe(true)
 
@@ -336,10 +412,12 @@ describe('a11y helper invariants', () => {
         focusNode: outsideHeading,
         rangeCount: 1,
         getRangeAt: () => ({
+          collapsed: false,
           startContainer: outsideHeading,
           endContainer: outsideHeading,
           commonAncestorContainer: outsideHeading,
           intersectsNode: () => false,
+          toString: () => '逐招式伤害占比与十乘区白盒',
         }),
         toString: () => '逐招式伤害占比与十乘区白盒',
       }),
