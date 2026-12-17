@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AlertTriangle, BarChart3, Cpu, Layers, Loader2, X } from 'lucide-vue-next'
 import AnalysisTab from './components/AnalysisTab.vue'
 import BuildBaselinePanel from './components/BuildBaselinePanel.vue'
@@ -9,18 +9,37 @@ import EnemyFieldPanel from './components/EnemyFieldPanel.vue'
 import ImportModal from './components/ImportModal.vue'
 import LoadoutSessionBar from './components/LoadoutSessionBar.vue'
 import OptimizerTab from './components/OptimizerTab.vue'
+import ResultContextBar from './components/ResultContextBar.vue'
 import TeamPanel from './components/TeamPanel.vue'
 import TopBar from './components/TopBar.vue'
 import WhiteboxTab from './components/WhiteboxTab.vue'
 import { useBuildBaseline } from './composables/useBuildBaseline'
 import { useWorkbench, type ResultTab } from './composables/useWorkbench'
 import { formatCompactDamage } from './constants/labels'
-import { resolveHorizontalTabKeyIndex } from './utils/a11y'
+import { measureStickyOffsetPx, resolveHorizontalTabKeyIndex } from './utils/a11y'
+import {
+  CONFIG_SECTION_IDS,
+  DESKTOP_LAYOUT_MEDIA_QUERY,
+  resolveScrollBehavior,
+  shouldSwitchToMobileConfigPane,
+  type ConfigSectionKey,
+} from './utils/resultContext'
+
+const MOBILE_BAR_HEIGHT_CSS_VAR = '--wb-mobile-bar-height'
+const CONFIG_SECTION_CONTAINER_CLASS =
+  'scroll-mt-[calc(var(--wb-topbar-height,56px)+var(--wb-mobile-bar-height,56px)+8px)] p-4 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] lg:scroll-mt-[calc(var(--wb-topbar-height,56px)+12px)]'
 
 const store = useWorkbench()
 const baseline = useBuildBaseline(store)
 const mobilePane = ref<'config' | 'results'>('results')
 const resultTabRefs: Array<HTMLButtonElement | null> = []
+const mobileStickyBarRef = ref<HTMLElement | null>(null)
+const configAsideRef = ref<HTMLElement | null>(null)
+const teamSectionRef = ref<HTMLElement | null>(null)
+const enemySectionRef = ref<HTMLElement | null>(null)
+const comboSectionRef = ref<HTMLElement | null>(null)
+
+let mobileStickyBarObserver: ResizeObserver | null = null
 
 const tabs: Array<{ id: ResultTab; label: string; icon: typeof Layers }> = [
   { id: 'whitebox', label: '伤害白盒拆解', icon: Layers },
@@ -48,13 +67,115 @@ function handleResultTabKeydown(event: KeyboardEvent, currentIndex: number) {
   resultTabRefs[nextIndex]?.focus()
 }
 
+function syncMobileStickyBarHeight() {
+  if (typeof document === 'undefined') return
+  const el = mobileStickyBarRef.value
+  if (!el) {
+    document.documentElement.style.setProperty(MOBILE_BAR_HEIGHT_CSS_VAR, '0px')
+    return
+  }
+  const rawHeight = el.getBoundingClientRect().height
+  const measuredPx = rawHeight > 0 ? measureStickyOffsetPx(rawHeight, 0) : 0
+  document.documentElement.style.setProperty(MOBILE_BAR_HEIGHT_CSS_VAR, `${measuredPx}px`)
+}
+
+function getConfigSectionElement(section: ConfigSectionKey): HTMLElement | null {
+  if (section === 'team') return teamSectionRef.value
+  if (section === 'enemy') return enemySectionRef.value
+  return comboSectionRef.value
+}
+
+function isElementRenderedHidden(el: HTMLElement | null): boolean {
+  if (!el) return false
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const style = window.getComputedStyle(el)
+    if (style.display === 'none' || style.visibility === 'hidden') {
+      return true
+    }
+  }
+  if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) {
+    return true
+  }
+  return false
+}
+
+async function jumpToConfigSection(section: ConfigSectionKey) {
+  const isDesktopLayout =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(DESKTOP_LAYOUT_MEDIA_QUERY).matches
+      : false
+
+  const initialTarget =
+    getConfigSectionElement(section) ??
+    (typeof document !== 'undefined' ? document.getElementById(CONFIG_SECTION_IDS[section]) : null)
+  const targetHidden =
+    isElementRenderedHidden(configAsideRef.value) || isElementRenderedHidden(initialTarget)
+
+  if (
+    shouldSwitchToMobileConfigPane({
+      mobilePane: mobilePane.value,
+      isDesktopLayout,
+      targetHidden,
+    })
+  ) {
+    mobilePane.value = 'config'
+    await nextTick()
+  }
+
+  syncMobileStickyBarHeight()
+
+  const target =
+    getConfigSectionElement(section) ??
+    (typeof document !== 'undefined' ? document.getElementById(CONFIG_SECTION_IDS[section]) : null)
+  if (!target) return
+
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  if (typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({
+      behavior: resolveScrollBehavior(prefersReducedMotion),
+      block: 'start',
+    })
+  }
+  if (typeof target.focus === 'function') {
+    target.focus({ preventScroll: true })
+  }
+}
+
+watch(mobileStickyBarRef, (el) => {
+  mobileStickyBarObserver?.disconnect()
+  mobileStickyBarObserver = null
+  syncMobileStickyBarHeight()
+  if (el && typeof ResizeObserver !== 'undefined') {
+    mobileStickyBarObserver = new ResizeObserver(() => {
+      syncMobileStickyBarHeight()
+    })
+    mobileStickyBarObserver.observe(el)
+  }
+})
+
 const firstAgentName = computed(() => {
   const id = store.calcInput.value?.team.first.agent
   return id ? (store.findAgentMeta(id)?.name ?? `#${id}`) : ''
 })
 
 onMounted(() => {
+  syncMobileStickyBarHeight()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncMobileStickyBarHeight)
+  }
   void store.bootBundle(false)
+})
+
+onBeforeUnmount(() => {
+  mobileStickyBarObserver?.disconnect()
+  mobileStickyBarObserver = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', syncMobileStickyBarHeight)
+  }
 })
 </script>
 
@@ -81,6 +202,7 @@ onMounted(() => {
         <template v-else>
           <!-- Sticky compact mobile KPI bar + Config/Results pane switcher (< 1024px) -->
           <div
+            ref="mobileStickyBarRef"
             class="sticky top-[var(--wb-topbar-height,56px)] z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 lg:hidden"
           >
             <div class="min-w-0">
@@ -118,18 +240,34 @@ onMounted(() => {
           >
             <!-- Left Configuration Column -->
             <aside
+              ref="configAsideRef"
               class="border-b border-[var(--border-default)] bg-[var(--bg-surface)] lg:block lg:min-h-[calc(100vh-var(--wb-topbar-height,56px))] lg:border-b-0 lg:border-r"
               :class="mobilePane === 'config' ? 'block' : 'hidden'"
               aria-label="计算参数配置栏"
             >
               <div class="divide-y divide-[var(--border-subtle)]">
-                <div class="p-4">
+                <div
+                  :id="CONFIG_SECTION_IDS.team"
+                  ref="teamSectionRef"
+                  tabindex="-1"
+                  :class="CONFIG_SECTION_CONTAINER_CLASS"
+                >
                   <TeamPanel :store="store" />
                 </div>
-                <div class="p-4">
+                <div
+                  :id="CONFIG_SECTION_IDS.enemy"
+                  ref="enemySectionRef"
+                  tabindex="-1"
+                  :class="CONFIG_SECTION_CONTAINER_CLASS"
+                >
                   <EnemyFieldPanel :store="store" />
                 </div>
-                <div class="p-4">
+                <div
+                  :id="CONFIG_SECTION_IDS.combo"
+                  ref="comboSectionRef"
+                  tabindex="-1"
+                  :class="CONFIG_SECTION_CONTAINER_CLASS"
+                >
                   <ComboBuffPanel :store="store" />
                 </div>
               </div>
@@ -143,7 +281,7 @@ onMounted(() => {
             >
               <!-- Tab bar + live worker status -->
               <div
-                class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3"
+                class="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3"
               >
                 <div class="flex flex-wrap gap-1" role="tablist" aria-label="结果视图切换">
                   <button
@@ -182,6 +320,8 @@ onMounted(() => {
                   <span v-else class="font-mono-num">离线引擎就绪</span>
                 </div>
               </div>
+
+              <ResultContextBar :store="store" @jump="jumpToConfigSection" />
 
               <div
                 v-if="store.snapshotError.value"
