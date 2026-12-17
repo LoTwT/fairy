@@ -216,13 +216,28 @@ onMounted(() => {
               <BuildBaselinePanel :baseline="baseline" />
 
               <div
-                :id="resultTabPanelId(store.activeTab.value)"
+                :id="resultTabPanelId('whitebox')"
                 role="tabpanel"
-                :aria-labelledby="resultTabId(store.activeTab.value)"
+                :aria-labelledby="resultTabId('whitebox')"
+                :hidden="store.activeTab.value !== 'whitebox'"
               >
                 <WhiteboxTab v-if="store.activeTab.value === 'whitebox'" :store="store" />
-                <AnalysisTab v-else-if="store.activeTab.value === 'analysis'" :store="store" />
-                <OptimizerTab v-else :store="store" />
+              </div>
+              <div
+                :id="resultTabPanelId('analysis')"
+                role="tabpanel"
+                :aria-labelledby="resultTabId('analysis')"
+                :hidden="store.activeTab.value !== 'analysis'"
+              >
+                <AnalysisTab v-if="store.activeTab.value === 'analysis'" :store="store" />
+              </div>
+              <div
+                :id="resultTabPanelId('optimizer')"
+                role="tabpanel"
+                :aria-labelledby="resultTabId('optimizer')"
+                :hidden="store.activeTab.value !== 'optimizer'"
+              >
+                <OptimizerTab v-if="store.activeTab.value === 'optimizer'" :store="store" />
               </div>
             </section>
           </div>

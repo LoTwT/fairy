@@ -7,8 +7,9 @@ import { looksLikeWorkbenchSnapshotJson } from '../services/buildSnapshot'
 import type { ImportFormat, ImportResult, ScreenshotImportReport } from '../types/fairy'
 import {
   getFocusableElements,
+  IMPORT_MODAL_FALLBACK_TRIGGER_ID,
   resolveTabTrapTarget,
-  restoreFocusSafely,
+  restoreFocusWithFallback,
 } from '../utils/a11y'
 
 type ModalImportFormat = ImportFormat | 'build-snapshot'
@@ -93,7 +94,12 @@ watch(
     // Wait for Vue to clear `inert` on the background shell in App.vue before restoring focus.
     await nextTick()
     if (props.store.importModalOpen.value) return
-    restoreFocusSafely(returnTarget)
+    restoreFocusWithFallback(returnTarget, [
+      () =>
+        typeof document !== 'undefined'
+          ? document.getElementById(IMPORT_MODAL_FALLBACK_TRIGGER_ID)
+          : null,
+    ])
   },
 )
 

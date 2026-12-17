@@ -14,8 +14,10 @@ import {
 import type { WorkbenchStore } from '../composables/useWorkbench'
 import {
   getFocusableElements,
+  IMPORT_MODAL_FALLBACK_TRIGGER_ID,
   measureStickyOffsetPx,
   restoreFocusSafely,
+  shouldCloseDisclosureOnFocusMove,
 } from '../utils/a11y'
 
 const TOPBAR_HEIGHT_CSS_VAR = '--wb-topbar-height'
@@ -29,17 +31,41 @@ const menuOpen = ref(false)
 const confirmClearCache = ref(false)
 const confirmClearAutosave = ref(false)
 const headerRef = ref<HTMLElement | null>(null)
+const disclosureRootRef = ref<HTMLElement | null>(null)
 const bundlePanelRef = ref<HTMLElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const triggerBtnRef = ref<HTMLButtonElement | null>(null)
 
 let headerResizeObserver: ResizeObserver | null = null
+let pendingBundleFilePickFocusRestore = false
+let filePickFocusCleanup: (() => void) | null = null
 
 function syncTopBarHeight() {
   if (typeof document === 'undefined' || !headerRef.value) return
   const measuredPx = measureStickyOffsetPx(headerRef.value.getBoundingClientRect().height)
   document.documentElement.style.setProperty(TOPBAR_HEIGHT_CSS_VAR, `${measuredPx}px`)
+}
+
+function clearFilePickFocusListener() {
+  if (filePickFocusCleanup) {
+    filePickFocusCleanup()
+    filePickFocusCleanup = null
+  }
+}
+
+function cancelPendingBundleFilePickFocusRestore() {
+  pendingBundleFilePickFocusRestore = false
+  clearFilePickFocusListener()
+}
+
+function finishBundleFilePickFocusRestore() {
+  clearFilePickFocusListener()
+  if (!pendingBundleFilePickFocusRestore) return
+  pendingBundleFilePickFocusRestore = false
+  if (!props.store.importModalOpen.value) {
+    restoreFocusSafely(triggerBtnRef.value)
+  }
 }
 
 function closeMenu(restoreFocus = false) {
@@ -59,10 +85,34 @@ function toggleMenu() {
   }
 }
 
+function isInsideDisclosure(target: Node): boolean {
+  return Boolean(disclosureRootRef.value?.contains(target))
+}
+
+function handleDisclosureFocusOut(event: FocusEvent) {
+  const nextTarget = event.relatedTarget instanceof Node ? event.relatedTarget : null
+  if (shouldCloseDisclosureOnFocusMove(menuOpen.value, nextTarget, isInsideDisclosure)) {
+    closeMenu(false)
+  }
+}
+
+function onDocumentFocusIn(event: FocusEvent) {
+  const target = event.target instanceof Node ? event.target : null
+  if (pendingBundleFilePickFocusRestore && target && target !== triggerBtnRef.value) {
+    cancelPendingBundleFilePickFocusRestore()
+  }
+  if (shouldCloseDisclosureOnFocusMove(menuOpen.value, target, isInsideDisclosure)) {
+    closeMenu(false)
+  }
+}
+
 watch(menuOpen, async (open) => {
   if (!open) return
+  cancelPendingBundleFilePickFocusRestore()
+  syncTopBarHeight()
   await nextTick()
   if (!menuOpen.value) return
+  syncTopBarHeight()
   const firstControl = getFocusableElements(bundlePanelRef.value)[0]
   if (firstControl) {
     firstControl.focus()
@@ -70,6 +120,18 @@ watch(menuOpen, async (open) => {
     bundlePanelRef.value?.focus()
   }
 })
+
+watch(
+  () => props.store.importModalOpen.value,
+  (open) => {
+    if (open) {
+      cancelPendingBundleFilePickFocusRestore()
+      if (menuOpen.value) {
+        closeMenu(false)
+      }
+    }
+  },
+)
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && menuOpen.value && !props.store.importModalOpen.value) {
@@ -81,6 +143,7 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('resize', syncTopBarHeight)
+  document.addEventListener('focusin', onDocumentFocusIn)
   syncTopBarHeight()
   if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
     headerResizeObserver = new ResizeObserver(() => {
@@ -93,6 +156,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', syncTopBarHeight)
+  document.removeEventListener('focusin', onDocumentFocusIn)
+  clearFilePickFocusListener()
   headerResizeObserver?.disconnect()
   headerResizeObserver = null
   if (typeof document !== 'undefined') {
@@ -101,7 +166,16 @@ onBeforeUnmount(() => {
 })
 
 function triggerFilePick() {
-  closeMenu()
+  closeMenu(true)
+  pendingBundleFilePickFocusRestore = true
+  clearFilePickFocusListener()
+  const onWindowFocus = () => {
+    window.setTimeout(() => {
+      finishBundleFilePickFocusRestore()
+    }, 0)
+  }
+  window.addEventListener('focus', onWindowFocus, { once: true })
+  filePickFocusCleanup = () => window.removeEventListener('focus', onWindowFocus)
   fileInputRef.value?.click()
 }
 
@@ -112,6 +186,11 @@ function handleFileChange(event: Event) {
     void props.store.loadBundleFromFile(file)
   }
   target.value = ''
+  finishBundleFilePickFocusRestore()
+}
+
+function handleFileCancel() {
+  finishBundleFilePickFocusRestore()
 }
 
 function triggerSnapshotPick() {
@@ -128,7 +207,7 @@ function handleSnapshotFileChange(event: Event) {
 }
 
 function handleRefresh() {
-  closeMenu()
+  closeMenu(true)
   void props.store.bootBundle(true)
 }
 
@@ -138,7 +217,7 @@ function handleClearAutosave() {
     confirmClearAutosave.value = true
     return
   }
-  closeMenu()
+  closeMenu(true)
   void props.store.clearAutosavedBuild()
 }
 
@@ -148,7 +227,7 @@ function handleClearCache() {
     confirmClearCache.value = true
     return
   }
-  closeMenu()
+  closeMenu(true)
   void props.store.clearBundleCache()
 }
 </script>
@@ -186,7 +265,11 @@ function handleClearCache() {
         </div>
 
         <!-- Bundle status disclosure trigger -->
-        <div class="relative">
+        <div
+          ref="disclosureRootRef"
+          class="relative"
+          @focusout="handleDisclosureFocusOut"
+        >
           <button
             ref="triggerBtnRef"
             type="button"
@@ -232,7 +315,7 @@ function handleClearCache() {
             role="region"
             aria-label="运行包状态与管理"
             tabindex="-1"
-            class="absolute left-0 top-10 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 focus:outline-none"
+            class="fixed left-4 right-4 top-[calc(var(--wb-topbar-height,56px)+8px)] z-50 w-auto rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 focus:outline-none sm:absolute sm:left-0 sm:right-auto sm:top-10 sm:w-72"
             style="box-shadow: var(--shadow-popover)"
           >
             <div v-if="store.bundleInfo.value" class="mb-3 space-y-1 text-xs">
@@ -302,6 +385,7 @@ function handleClearCache() {
       <!-- Right: Import / Export / Theme -->
       <div class="flex items-center gap-2">
         <button
+          :id="IMPORT_MODAL_FALLBACK_TRIGGER_ID"
           type="button"
           class="wb-btn wb-btn-primary h-8 px-3 text-xs"
           :disabled="store.bundleStatus.value !== 'ready'"
@@ -360,6 +444,7 @@ function handleClearCache() {
       accept=".json,.gz,application/json,application/gzip"
       class="hidden"
       @change="handleFileChange"
+      @cancel="handleFileCancel"
     />
     <input
       ref="snapshotFileInputRef"

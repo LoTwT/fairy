@@ -14,10 +14,13 @@ import {
 } from '../src/composables/useWorkbench'
 import type { HitTrace, TracePath } from '../src/types/fairy'
 import {
+  IMPORT_MODAL_FALLBACK_TRIGGER_ID,
   measureStickyOffsetPx,
   resolveHorizontalTabKeyIndex,
   resolveTabTrapTarget,
   restoreFocusSafely,
+  restoreFocusWithFallback,
+  shouldCloseDisclosureOnFocusMove,
   type FocusTargetLike,
 } from '../src/utils/a11y'
 
@@ -156,33 +159,84 @@ describe('a11y helper invariants', () => {
     expect(resolveTabTrapTarget([], null, false)).toBeNull()
   })
 
-  it('restores focus only when the previous target stays connected and enabled', () => {
-    const makeTarget = (overrides: Partial<FocusTargetLike> = {}): FocusTargetLike => ({
-      isConnected: true,
-      disabled: false,
-      focus: vi.fn(),
-      ...overrides,
-    })
+  it('restores focus only when the target is connected, enabled, visible, non-inert, and actually takes focus; falls back otherwise', () => {
+    let active: unknown = null
+    const options = { getActiveElement: () => active }
+    const makeTarget = (
+      overrides: Partial<FocusTargetLike> = {},
+      acceptsFocus = true,
+    ): FocusTargetLike => {
+      const target: FocusTargetLike = {
+        isConnected: true,
+        disabled: false,
+        getClientRects: () => ({ length: 1 }),
+        focus: vi.fn(() => {
+          if (acceptsFocus) active = target
+        }),
+        ...overrides,
+      }
+      return target
+    }
 
     const valid = makeTarget()
-    expect(restoreFocusSafely(valid)).toBe(true)
+    expect(restoreFocusSafely(valid, options)).toBe(true)
     expect(valid.focus).toHaveBeenCalledTimes(1)
 
     const disconnected = makeTarget({ isConnected: false })
-    expect(restoreFocusSafely(disconnected)).toBe(false)
+    expect(restoreFocusSafely(disconnected, options)).toBe(false)
     expect(disconnected.focus).not.toHaveBeenCalled()
 
     const disabled = makeTarget({ disabled: true })
-    expect(restoreFocusSafely(disabled)).toBe(false)
+    expect(restoreFocusSafely(disabled, options)).toBe(false)
     expect(disabled.focus).not.toHaveBeenCalled()
 
     const ariaDisabled = makeTarget({
       getAttribute: (name) => (name === 'aria-disabled' ? 'true' : null),
     })
-    expect(restoreFocusSafely(ariaDisabled)).toBe(false)
+    expect(restoreFocusSafely(ariaDisabled, options)).toBe(false)
     expect(ariaDisabled.focus).not.toHaveBeenCalled()
 
-    expect(restoreFocusSafely(null)).toBe(false)
+    const insideInert = makeTarget({
+      closest: (selector) => (selector.includes('[inert]') ? {} : null),
+    })
+    expect(restoreFocusSafely(insideInert, options)).toBe(false)
+    expect(insideInert.focus).not.toHaveBeenCalled()
+
+    const hiddenByRects = makeTarget({ getClientRects: () => ({ length: 0 }) })
+    expect(restoreFocusSafely(hiddenByRects, options)).toBe(false)
+    expect(hiddenByRects.focus).not.toHaveBeenCalled()
+
+    // Rejected focus (browser ignores focus() without moving activeElement)
+    active = null
+    const rejected = makeTarget({}, false)
+    expect(restoreFocusSafely(rejected, options)).toBe(false)
+    expect(rejected.focus).toHaveBeenCalledTimes(1)
+
+    // Fallback succeeds when primary trigger was unmounted or hidden
+    active = null
+    const fallbackBtn = makeTarget()
+    expect(restoreFocusWithFallback(disconnected, [() => fallbackBtn], options)).toBe(true)
+    expect(fallbackBtn.focus).toHaveBeenCalledTimes(1)
+    expect(active).toBe(fallbackBtn)
+
+    // Fallback succeeds when primary focus() was rejected by browser
+    active = null
+    const fallbackAfterReject = makeTarget()
+    expect(restoreFocusWithFallback(rejected, [fallbackAfterReject], options)).toBe(true)
+    expect(active).toBe(fallbackAfterReject)
+
+    expect(restoreFocusSafely(null, options)).toBe(false)
+  })
+
+  it('closes disclosure only when focus moves to a concrete target outside the disclosure root', () => {
+    const inside = new Set(['trigger', 'panel-btn'])
+    const contains = (node: string) => inside.has(node)
+
+    expect(shouldCloseDisclosureOnFocusMove(false, 'outside-btn', contains)).toBe(false)
+    expect(shouldCloseDisclosureOnFocusMove(true, null, contains)).toBe(false)
+    expect(shouldCloseDisclosureOnFocusMove(true, 'trigger', contains)).toBe(false)
+    expect(shouldCloseDisclosureOnFocusMove(true, 'panel-btn', contains)).toBe(false)
+    expect(shouldCloseDisclosureOnFocusMove(true, 'outside-btn', contains)).toBe(true)
   })
 
   it('resolves horizontal tablist navigation keys with wrap-around', () => {
@@ -197,11 +251,12 @@ describe('a11y helper invariants', () => {
 })
 
 describe('SSR ARIA and sticky layout contracts', () => {
-  it('renders TopBar bundle trigger with disclosure semantics instead of menu roles', async () => {
+  it('renders TopBar bundle trigger with disclosure semantics and stable import fallback trigger id', async () => {
     const store = makeReadyStore()
     const html = await renderToString(createSSRApp({ render: () => h(TopBar, { store }) }))
     expect(html).toContain('aria-expanded="false"')
     expect(html).toContain('aria-controls="topbar-bundle-panel"')
+    expect(html).toContain(`id="${IMPORT_MODAL_FALLBACK_TRIGGER_ID}"`)
     expect(html).not.toContain('aria-haspopup="menu"')
     expect(html).not.toContain('role="menu"')
     expect(html).not.toContain('role="menuitem"')
@@ -225,7 +280,7 @@ describe('SSR ARIA and sticky layout contracts', () => {
       expect(closedHtml).toContain('aria-pressed="false"')
       expect(closedHtml).toContain('aria-pressed="true"')
 
-      // Desktop result tabs implement roving tabindex + aria-controls + tabpanel
+      // Desktop result tabs implement roving tabindex + aria-controls + all three tabpanel containers (inactive hidden)
       expect(closedHtml).toContain(
         'id="result-tab-whitebox" type="button" role="tab" aria-selected="true" aria-controls="result-tabpanel-whitebox" tabindex="0"',
       )
@@ -236,7 +291,13 @@ describe('SSR ARIA and sticky layout contracts', () => {
         'id="result-tab-optimizer" type="button" role="tab" aria-selected="false" aria-controls="result-tabpanel-optimizer" tabindex="-1"',
       )
       expect(closedHtml).toContain(
-        'id="result-tabpanel-whitebox" role="tabpanel" aria-labelledby="result-tab-whitebox"',
+        'id="result-tabpanel-whitebox" role="tabpanel" aria-labelledby="result-tab-whitebox">',
+      )
+      expect(closedHtml).toContain(
+        'id="result-tabpanel-analysis" role="tabpanel" aria-labelledby="result-tab-analysis" hidden>',
+      )
+      expect(closedHtml).toContain(
+        'id="result-tabpanel-optimizer" role="tabpanel" aria-labelledby="result-tab-optimizer" hidden>',
       )
       expect(closedHtml).not.toContain(' inert')
 
