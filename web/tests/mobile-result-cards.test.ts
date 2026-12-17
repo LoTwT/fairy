@@ -28,6 +28,7 @@ import type {
   PanelTrace,
   TracePath,
 } from '../src/types/fairy'
+import { findStartTagsByAttr, getStartTagAttr, hasStartTagAttr } from './ssrHtmlHelpers'
 
 function extractAttrValues(html: string, attr: 'id' | 'data-testid'): string[] {
   const regex = new RegExp(`\\b${attr}="([^"]+)"`, 'g')
@@ -674,7 +675,16 @@ describe('WhiteboxTab desktop vs mobile single-branch rendering', () => {
     expect(html).toContain('<table')
     expect(html).not.toContain('data-testid="whitebox-hits-mobile-cards"')
     expect(html).not.toContain('data-testid="whitebox-buff-diffs-mobile-cards"')
-    expect(html).toContain('aria-expanded="false" aria-controls="whitebox-hit-detail-0"')
+    const desktopHitToggleBtns = findStartTagsByAttr(
+      html,
+      'aria-controls',
+      'whitebox-hit-detail-0',
+      'button',
+    )
+    expect(desktopHitToggleBtns).toHaveLength(1)
+    expect(getStartTagAttr(desktopHitToggleBtns[0], 'type')).toBe('button')
+    expect(getStartTagAttr(desktopHitToggleBtns[0], 'aria-expanded')).toBe('false')
+    expect(getStartTagAttr(desktopHitToggleBtns[0], 'aria-controls')).toBe('whitebox-hit-detail-0')
     assertUniqueAttrValues(html, 'id')
     assertUniqueAttrValues(html, 'data-testid')
   })
@@ -689,7 +699,16 @@ describe('WhiteboxTab desktop vs mobile single-branch rendering', () => {
     expect(html).toContain('data-testid="whitebox-buff-diffs-mobile-cards"')
     expect(html).toContain('延迟')
     expect(html).toContain('失衡 120 · 积蓄 40')
-    expect(html).toContain('aria-expanded="false" aria-controls="whitebox-hit-detail-0"')
+    const mobileHitToggleBtns = findStartTagsByAttr(
+      html,
+      'aria-controls',
+      'whitebox-hit-detail-0',
+      'button',
+    )
+    expect(mobileHitToggleBtns).toHaveLength(1)
+    expect(getStartTagAttr(mobileHitToggleBtns[0], 'type')).toBe('button')
+    expect(getStartTagAttr(mobileHitToggleBtns[0], 'aria-expanded')).toBe('false')
+    expect(getStartTagAttr(mobileHitToggleBtns[0], 'aria-controls')).toBe('whitebox-hit-detail-0')
     expect(html).toContain('展开乘区')
     expect(html).toContain('核心被动：强化霰弹')
     expect(html).toContain('+40,000.0')
@@ -789,11 +808,24 @@ describe('OptimizerTab desktop vs mobile single-branch rendering', () => {
     const blockedHtml = await renderToString(
       createSSRApp({ render: () => h(OptimizerTab, { store }) }),
     )
-    expect(blockedHtml).toMatch(/data-testid="optimizer-confirm-apply-btn-1"[^>]*disabled/)
-    expect(blockedHtml).toMatch(/data-testid="optimizer-tryon-btn-2"[^>]*disabled/)
-    expect(blockedHtml).toMatch(/data-testid="optimizer-apply-btn-2"[^>]*disabled/)
+    for (const testId of [
+      'optimizer-confirm-apply-btn-1',
+      'optimizer-tryon-btn-2',
+      'optimizer-apply-btn-2',
+    ]) {
+      const buttons = findStartTagsByAttr(blockedHtml, 'data-testid', testId, 'button')
+      expect(buttons, `expected single <button> for ${testId}`).toHaveLength(1)
+      expect(hasStartTagAttr(buttons[0], 'disabled'), `${testId} should be disabled`).toBe(true)
+    }
     // Cancel try-on stays enabled even when hardBindingBlocked is true
-    expect(blockedHtml).not.toMatch(/data-testid="optimizer-cancel-tryon-btn-1"[^>]*disabled/)
+    const cancelTryOnButtons = findStartTagsByAttr(
+      blockedHtml,
+      'data-testid',
+      'optimizer-cancel-tryon-btn-1',
+      'button',
+    )
+    expect(cancelTryOnButtons).toHaveLength(1)
+    expect(hasStartTagAttr(cancelTryOnButtons[0], 'disabled')).toBe(false)
   })
 
   it('keeps global id, row/panel/action data-testid, and per-panel diff-slot uniqueness when ranks #1 and #2 are expanded simultaneously', async () => {

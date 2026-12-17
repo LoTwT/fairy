@@ -19,6 +19,7 @@ import {
   type DisplayVerificationNotice,
 } from '../constants/verificationNotices'
 import type { DamageType, HitTrace } from '../types/fairy'
+import { hasNonCollapsedTextSelectionWithin } from '../utils/a11y'
 import WhiteboxHitDetails from './WhiteboxHitDetails.vue'
 
 const props = defineProps<{
@@ -105,6 +106,18 @@ function hitDetailRowId(index: number): string {
 
 function toggleExpand(index: number) {
   expandedHits[index] = !expandedHits[index]
+}
+
+function handleHitRowClick(index: number, event: MouseEvent) {
+  const row = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  const selection =
+    typeof window !== 'undefined' && typeof window.getSelection === 'function'
+      ? window.getSelection()
+      : null
+  if (hasNonCollapsedTextSelectionWithin(row, selection)) {
+    return
+  }
+  toggleExpand(index)
 }
 </script>
 
@@ -294,7 +307,7 @@ function toggleExpand(index: number) {
             <template v-for="(hit, idx) in trace.hits" :key="`${hit.skill}-${idx}`">
               <tr
                 class="cursor-pointer border-b border-[var(--border-subtle)] transition-colors hover:bg-[var(--bg-hover)]"
-                @click="toggleExpand(idx)"
+                @click="handleHitRowClick(idx, $event)"
               >
                 <td class="px-3 py-2.5">
                   <button

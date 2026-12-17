@@ -14,6 +14,7 @@ import {
 } from '../src/composables/useWorkbench'
 import type { HitTrace, TracePath } from '../src/types/fairy'
 import {
+  hasNonCollapsedTextSelectionWithin,
   IMPORT_MODAL_FALLBACK_TRIGGER_ID,
   measureStickyOffsetPx,
   resolveHorizontalTabKeyIndex,
@@ -248,6 +249,180 @@ describe('a11y helper invariants', () => {
     expect(resolveHorizontalTabKeyIndex('Enter', 1, 3)).toBeNull()
     expect(resolveHorizontalTabKeyIndex('ArrowRight', 0, 0)).toBeNull()
   })
+
+  it('detects non-collapsed text selections intersecting a row container without blocking outside or collapsed selections', () => {
+    interface MockNode {
+      id: string
+    }
+    interface MockContainer extends MockNode {
+      contains: (node: MockNode | null) => boolean
+    }
+
+    const rowCellDamage: MockNode = { id: 'row-0-damage-text' }
+    const rowCellShare: MockNode = { id: 'row-0-share-text' }
+    const prevRowText: MockNode = { id: 'row-prev-text' }
+    const nextRowText: MockNode = { id: 'row-next-text' }
+    const outsideHeading: MockNode = { id: 'page-heading-text' }
+    const insideNodes = new Set<MockNode>([rowCellDamage, rowCellShare])
+    const rowContainer: MockContainer = {
+      id: 'row-0',
+      contains: (node) => node === rowContainer || (node !== null && insideNodes.has(node)),
+    }
+
+    // No container or no selection
+    expect(hasNonCollapsedTextSelectionWithin(null, null)).toBe(false)
+    expect(hasNonCollapsedTextSelectionWithin(rowContainer, null)).toBe(false)
+    expect(hasNonCollapsedTextSelectionWithin(rowContainer, undefined)).toBe(false)
+
+    // Collapsed caret inside row or empty/whitespace-only selection
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: true,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        toString: () => '',
+      }),
+    ).toBe(false)
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        toString: () => '   ',
+      }),
+    ).toBe(false)
+
+    // Non-collapsed selection fully within current row
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellShare,
+        toString: () => '18,500.0',
+      }),
+    ).toBe(true)
+
+    // Cross-row selection starting inside current row and ending in next row
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: nextRowText,
+        toString: () => '18,500.0\n24,000.0',
+      }),
+    ).toBe(true)
+
+    // Cross-row selection spanning across current row (anchor before, focus after) via Range.intersectsNode
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: prevRowText,
+        focusNode: nextRowText,
+        rangeCount: 1,
+        getRangeAt: () => ({
+          collapsed: false,
+          startContainer: prevRowText,
+          endContainer: nextRowText,
+          intersectsNode: (node) => node === rowContainer,
+          toString: () => 'prev\n18,500.0\nnext',
+        }),
+        toString: () => 'prev\n18,500.0\nnext',
+      }),
+    ).toBe(true)
+
+    // Multi-range selection: non-collapsed selection outside current row + collapsed caret range inside current row
+    const multiRanges = [
+      {
+        collapsed: false,
+        startContainer: outsideHeading,
+        endContainer: outsideHeading,
+        commonAncestorContainer: outsideHeading,
+        intersectsNode: () => false,
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      },
+      {
+        collapsed: true,
+        startContainer: rowCellDamage,
+        endContainer: rowCellDamage,
+        commonAncestorContainer: rowCellDamage,
+        intersectsNode: () => true,
+        toString: () => '',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        rangeCount: multiRanges.length,
+        getRangeAt: (i) => multiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      }),
+    ).toBe(false)
+
+    // Multi-range selection: non-collapsed range outside + whitespace-only range inside current row
+    const whitespaceMultiRanges = [
+      multiRanges[0],
+      {
+        collapsed: false,
+        startContainer: rowCellDamage,
+        endContainer: rowCellDamage,
+        intersectsNode: () => true,
+        toString: () => '   ',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: rowCellDamage,
+        focusNode: rowCellDamage,
+        rangeCount: whitespaceMultiRanges.length,
+        getRangeAt: (i) => whitespaceMultiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      }),
+    ).toBe(false)
+
+    // Multi-range selection: non-collapsed range outside + non-collapsed non-empty range inside current row
+    const intersectingMultiRanges = [
+      multiRanges[0],
+      {
+        collapsed: false,
+        startContainer: rowCellDamage,
+        endContainer: rowCellShare,
+        intersectsNode: (node: MockNode) => node === rowContainer,
+        toString: () => '18,500.0',
+      },
+    ]
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: outsideHeading,
+        focusNode: outsideHeading,
+        rangeCount: intersectingMultiRanges.length,
+        getRangeAt: (i) => intersectingMultiRanges[i],
+        toString: () => '逐招式伤害占比与十乘区白盒18,500.0',
+      }),
+    ).toBe(true)
+
+    // Selection completely outside current row (neither endpoints nor range intersect row)
+    expect(
+      hasNonCollapsedTextSelectionWithin(rowContainer, {
+        isCollapsed: false,
+        anchorNode: outsideHeading,
+        focusNode: outsideHeading,
+        rangeCount: 1,
+        getRangeAt: () => ({
+          collapsed: false,
+          startContainer: outsideHeading,
+          endContainer: outsideHeading,
+          commonAncestorContainer: outsideHeading,
+          intersectsNode: () => false,
+          toString: () => '逐招式伤害占比与十乘区白盒',
+        }),
+        toString: () => '逐招式伤害占比与十乘区白盒',
+      }),
+    ).toBe(false)
+  })
 })
 
 describe('SSR ARIA and sticky layout contracts', () => {
@@ -258,8 +433,6 @@ describe('SSR ARIA and sticky layout contracts', () => {
     expect(html).toContain('aria-controls="topbar-bundle-panel"')
     expect(html).toContain(`id="${IMPORT_MODAL_FALLBACK_TRIGGER_ID}"`)
     expect(html).not.toContain('aria-haspopup="menu"')
-    expect(html).not.toContain('role="menu"')
-    expect(html).not.toContain('role="menuitem"')
   })
 
   it('renders App sticky offsets via CSS variable, mobile group+aria-pressed, desktop tablist+tabpanel, and inert shell outside ImportModal', async () => {

@@ -171,3 +171,116 @@ export function measureStickyOffsetPx(rawHeight: number, fallbackPx = 56): numbe
   }
   return Math.ceil(rawHeight)
 }
+
+export interface SelectionContainerLike<TNode = Node> {
+  contains: (node: TNode | null) => boolean
+}
+
+export interface SelectionRangeLike<TNode = Node> {
+  collapsed?: boolean
+  commonAncestorContainer?: TNode | null
+  startContainer?: TNode | null
+  endContainer?: TNode | null
+  intersectsNode?: (node: TNode) => boolean
+  toString?: () => string
+}
+
+export interface TextSelectionLike<TNode = Node> {
+  isCollapsed: boolean
+  anchorNode?: TNode | null
+  focusNode?: TNode | null
+  rangeCount?: number
+  getRangeAt?: (index: number) => SelectionRangeLike<TNode> | null
+  toString: () => string
+}
+
+function containsSelectionNode<TNode>(
+  container: SelectionContainerLike<TNode>,
+  node: TNode | null | undefined,
+): boolean {
+  if (node == null) return false
+  try {
+    return container.contains(node)
+  } catch {
+    return false
+  }
+}
+
+function isRangeNonCollapsedWithText<TNode>(range: SelectionRangeLike<TNode>): boolean {
+  if (range.collapsed === true) {
+    return false
+  }
+  const hasCustomToString =
+    typeof range.toString === 'function' && range.toString !== Object.prototype.toString
+  if (hasCustomToString) {
+    try {
+      return range.toString!().trim().length > 0
+    } catch {
+      return false
+    }
+  }
+  return range.collapsed === false
+}
+
+function doesRangeIntersectContainer<TNode>(
+  container: TNode & SelectionContainerLike<TNode>,
+  range: SelectionRangeLike<TNode>,
+): boolean {
+  if (typeof range.intersectsNode === 'function') {
+    try {
+      if (range.intersectsNode(container)) {
+        return true
+      }
+    } catch {
+      // Fall back to container node containment checks below
+    }
+  }
+  return (
+    containsSelectionNode(container, range.startContainer) ||
+    containsSelectionNode(container, range.endContainer) ||
+    containsSelectionNode(container, range.commonAncestorContainer)
+  )
+}
+
+export function hasNonCollapsedTextSelectionWithin<TNode = Node>(
+  container: (TNode & SelectionContainerLike<TNode>) | null | undefined,
+  selection: TextSelectionLike<TNode> | null | undefined,
+): boolean {
+  if (!container || !selection || selection.isCollapsed) {
+    return false
+  }
+  const selectedText = typeof selection.toString === 'function' ? selection.toString() : ''
+  if (selectedText.trim().length === 0) {
+    return false
+  }
+  const hasRangeApi =
+    typeof selection.getRangeAt === 'function' &&
+    typeof selection.rangeCount === 'number' &&
+    selection.rangeCount > 0
+  if (hasRangeApi) {
+    let inspectedAnyRange = false
+    for (let i = 0; i < selection.rangeCount!; i += 1) {
+      let range: SelectionRangeLike<TNode> | null = null
+      try {
+        range = selection.getRangeAt!(i)
+      } catch {
+        continue
+      }
+      if (!range) continue
+      inspectedAnyRange = true
+      if (
+        isRangeNonCollapsedWithText(range) &&
+        doesRangeIntersectContainer(container, range)
+      ) {
+        return true
+      }
+    }
+    if (inspectedAnyRange) {
+      return false
+    }
+  }
+  return (
+    containsSelectionNode(container, selection.anchorNode) ||
+    containsSelectionNode(container, selection.focusNode)
+  )
+}
