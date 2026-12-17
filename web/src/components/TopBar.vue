@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Database,
   Download,
@@ -12,6 +12,14 @@ import {
   Upload,
 } from 'lucide-vue-next'
 import type { WorkbenchStore } from '../composables/useWorkbench'
+import {
+  getFocusableElements,
+  measureStickyOffsetPx,
+  restoreFocusSafely,
+} from '../utils/a11y'
+
+const TOPBAR_HEIGHT_CSS_VAR = '--wb-topbar-height'
+const BUNDLE_PANEL_ID = 'topbar-bundle-panel'
 
 const props = defineProps<{
   store: WorkbenchStore
@@ -20,28 +28,77 @@ const props = defineProps<{
 const menuOpen = ref(false)
 const confirmClearCache = ref(false)
 const confirmClearAutosave = ref(false)
+const headerRef = ref<HTMLElement | null>(null)
+const bundlePanelRef = ref<HTMLElement | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const snapshotFileInputRef = ref<HTMLInputElement | null>(null)
 const triggerBtnRef = ref<HTMLButtonElement | null>(null)
+
+let headerResizeObserver: ResizeObserver | null = null
+
+function syncTopBarHeight() {
+  if (typeof document === 'undefined' || !headerRef.value) return
+  const measuredPx = measureStickyOffsetPx(headerRef.value.getBoundingClientRect().height)
+  document.documentElement.style.setProperty(TOPBAR_HEIGHT_CSS_VAR, `${measuredPx}px`)
+}
 
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false
   confirmClearCache.value = false
   confirmClearAutosave.value = false
   if (restoreFocus) {
-    triggerBtnRef.value?.focus()
+    restoreFocusSafely(triggerBtnRef.value)
   }
 }
 
+function toggleMenu() {
+  if (menuOpen.value) {
+    closeMenu()
+  } else {
+    menuOpen.value = true
+  }
+}
+
+watch(menuOpen, async (open) => {
+  if (!open) return
+  await nextTick()
+  if (!menuOpen.value) return
+  const firstControl = getFocusableElements(bundlePanelRef.value)[0]
+  if (firstControl) {
+    firstControl.focus()
+  } else {
+    bundlePanelRef.value?.focus()
+  }
+})
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && menuOpen.value) {
+  if (event.key === 'Escape' && menuOpen.value && !props.store.importModalOpen.value) {
     event.preventDefault()
     closeMenu(true)
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', syncTopBarHeight)
+  syncTopBarHeight()
+  if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
+    headerResizeObserver = new ResizeObserver(() => {
+      syncTopBarHeight()
+    })
+    headerResizeObserver.observe(headerRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', syncTopBarHeight)
+  headerResizeObserver?.disconnect()
+  headerResizeObserver = null
+  if (typeof document !== 'undefined') {
+    document.documentElement.style.removeProperty(TOPBAR_HEIGHT_CSS_VAR)
+  }
+})
 
 function triggerFilePick() {
   closeMenu()
@@ -98,6 +155,7 @@ function handleClearCache() {
 
 <template>
   <header
+    ref="headerRef"
     class="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]"
   >
     <div
@@ -127,15 +185,15 @@ function handleClearCache() {
           </div>
         </div>
 
-        <!-- Bundle status popover trigger -->
+        <!-- Bundle status disclosure trigger -->
         <div class="relative">
           <button
             ref="triggerBtnRef"
             type="button"
             class="wb-btn h-8 px-2.5 text-xs"
             :aria-expanded="menuOpen"
-            aria-haspopup="menu"
-            @click="menuOpen ? closeMenu() : (menuOpen = true)"
+            :aria-controls="BUNDLE_PANEL_ID"
+            @click="toggleMenu"
           >
             <Database class="h-3.5 w-3.5 text-[var(--accent)]" />
             <template v-if="store.summary.value">
@@ -162,14 +220,19 @@ function handleClearCache() {
 
           <div
             v-if="menuOpen"
+            aria-hidden="true"
             class="fixed inset-0 z-40"
             @click="closeMenu()"
           />
 
           <div
             v-if="menuOpen"
-            role="menu"
-            class="absolute left-0 top-10 z-50 w-72 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3"
+            :id="BUNDLE_PANEL_ID"
+            ref="bundlePanelRef"
+            role="region"
+            aria-label="运行包状态与管理"
+            tabindex="-1"
+            class="absolute left-0 top-10 z-50 w-72 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 focus:outline-none"
             style="box-shadow: var(--shadow-popover)"
           >
             <div v-if="store.bundleInfo.value" class="mb-3 space-y-1 text-xs">
@@ -198,7 +261,6 @@ function handleClearCache() {
             <div class="flex flex-col gap-1.5 border-t border-[var(--border-subtle)] pt-2">
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 @click="triggerFilePick"
               >
@@ -207,7 +269,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 @click="handleRefresh"
               >
@@ -216,7 +277,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 :class="confirmClearAutosave ? 'wb-btn-danger' : 'text-[var(--negative)]'"
                 :disabled="store.bundleStatus.value !== 'ready'"
@@ -227,7 +287,6 @@ function handleClearCache() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 class="wb-btn w-full justify-start text-xs"
                 :class="confirmClearCache ? 'wb-btn-danger' : 'text-[var(--negative)]'"
                 @click="handleClearCache"
