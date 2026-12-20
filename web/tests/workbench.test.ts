@@ -3940,11 +3940,11 @@ it('preserves ImportedAgent provenance across fallback entries, guards partial s
   await afterPartialBindingsRefresh.bootBundle()
   expect(afterPartialBindingsRefresh.getEquippedInventoryDisc('first', 0)).toBeNull()
 
-  // 4b. Fail INVENTORY_KEY write during commit -> A1-strict rejects replacement, rolls back
-  //     AUTOSAVE, keeps memory aligned with disk, and subsequent normal eval + refresh stays aligned
+  // 4b. Fail INVENTORY_KEY write during commit -> degrades to memory-only replacement with explicit
+  //     warning while rolling back AUTOSAVE on disk, and subsequent eval does not overwrite disk
+  //     while inventoryStorageWarning is active so refresh stays aligned with disk inventory
   const autosaveBeforeInvFail = localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)!
   const invBeforeInvFail = localStorage.getItem(INVENTORY_KEY)!
-  const calcBeforeInvFail = JSON.stringify(afterPartialBindingsRefresh.calcInput.value)
   const failInvSpy = vi
     .spyOn(localStorage, 'setItem')
     .mockImplementation((key: string, value: string) => {
@@ -3955,17 +3955,20 @@ it('preserves ImportedAgent provenance across fallback entries, guards partial s
     })
   const invFailRes = await afterPartialBindingsRefresh.replaceSlotDisc('first', 0, freeSlot1ForQuota.id)
   failInvSpy.mockRestore()
-  expect(invFailRes.ok).toBe(false)
+  expect(invFailRes.ok).toBe(true)
+  expect(invFailRes.persisted).toBe(false)
+  expect(invFailRes.warning).toBeTruthy()
+  expect(afterPartialBindingsRefresh.inventoryStorageWarning.value).toBeTruthy()
   expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBeforeInvFail)
   expect(localStorage.getItem(INVENTORY_KEY)).toBe(invBeforeInvFail)
-  expect(JSON.stringify(afterPartialBindingsRefresh.calcInput.value)).toBe(calcBeforeInvFail)
   expect(
     afterPartialBindingsRefresh.inventoryDiscs.value.find((d) => d.id === freeSlot1ForQuota.id)
       ?.equipped_by,
-  ).toBeNull()
+  ).toBe(1091)
 
-  // Storage recovers -> normal runEvaluateNow + refresh must NOT drift snapshot vs inventory
+  // Subsequent normal eval while unpersisted warning is active must NOT advance disk snapshot past disk inventory
   await afterPartialBindingsRefresh.runEvaluateNow()
+  expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBeforeInvFail)
   const afterRecoverRefresh = useWorkbench()
   await afterRecoverRefresh.bootBundle()
   expect(
@@ -4425,7 +4428,8 @@ it('R8-1: rejects inventory write failure on empty disk and refuses private-mode
     inventory: [disc104, disc204],
   })
 
-  // Case A: zero persisted keys on disk, AUTOSAVE succeeds but INVENTORY_KEY throws -> MUST reject & roll back
+  // Case A: zero persisted keys on disk, AUTOSAVE succeeds but INVENTORY_KEY throws ->
+  // degrades to memory-only replacement with explicit warning while rolling back AUTOSAVE on disk
   localStorage.clear()
   const rawSetItem = localStorage.setItem.bind(localStorage)
   const failInvSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((key: string, value: string) => {
@@ -4434,9 +4438,16 @@ it('R8-1: rejects inventory write failure on empty disk and refuses private-mode
   })
   const invFailRes = await store.replaceSlotDisc('first', 3, disc204.id)
   failInvSpy.mockRestore()
-  expect(invFailRes.ok).toBe(false)
-  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc104.id)
+  expect(invFailRes.ok).toBe(true)
+  expect(invFailRes.persisted).toBe(false)
+  expect(store.inventoryStorageWarning.value).toBeTruthy()
+  expect(store.getEquippedInventoryDisc('first', 3)?.id).toBe(disc204.id)
   expect(localStorage.length).toBe(0)
+
+  // Restore disc104 for Case B & C checks
+  expect(await store.replaceSlotDisc('first', 3, disc104.id)).toEqual({ ok: true })
+  expect(store.inventoryStorageWarning.value).toBeNull()
+  localStorage.clear()
 
   // Case B: only THEME_KEY exists on disk and AUTOSAVE throws -> NOT pure-memory private mode, MUST reject
   localStorage.setItem(THEME_KEY, 'light')

@@ -22,23 +22,27 @@ import {
   type WorkbenchBuildSnapshot,
 } from '../services/buildSnapshot'
 import {
+  applyYoukaiInventoryMerge,
   clearAutosavedWorkbenchSnapshotAndBindings,
   clearSanitizedUserData,
   commitAutosaveSnapshotAndBindings,
   commitSanitizedAgentsAndProvenance,
+  isYoukaiImportMode,
   loadAutosavedWorkbenchSnapshotRaw,
   loadSanitizedAgentsAndProvenance,
   loadSanitizedEquippedDiscBindingsForAutosave,
   loadSanitizedInventory,
   loadThemePreference,
   mergeInventory,
-  migratePersistedAgentDiscProvenancePrefix,
-  migratePersistedEquippedDiscBindingsPrefix,
+  reconcilePersistedAgentDiscProvenance,
+  reconcilePersistedEquippedDiscBindings,
+  resolveDefaultYoukaiImportMode,
   resolveSameAccountEnkaPrefixMigration,
   saveSanitizedInventory,
   saveThemePreference,
   type PersistedEquippedDiscBinding,
   type ThemeMode,
+  type YoukaiImportMode,
 } from '../services/localStorageState'
 import {
   areDiscPiecesEqual,
@@ -48,6 +52,7 @@ import {
   findDuplicateInventoryDiscIds,
   findMatchedInventoryDisc,
   listDiscSlotCandidates,
+  reconcileAgentDiscProvenanceWithInventory,
   reconcileInventoryWithActiveTeam,
   resolveSameImportAgentDiscIds,
   type ActiveTeamDiscRef,
@@ -56,6 +61,13 @@ import {
   type ExplicitDiscReplacementRecord,
   type RecoverableDiscDraft,
 } from '../services/discReplacement'
+import {
+  DEFAULT_OPTIMIZER_EXCLUDE_DISCARDED,
+  DEFAULT_OPTIMIZER_MAX_EVALUATIONS,
+  DEFAULT_OPTIMIZER_MIN_LEVEL,
+  estimateOptimizerCombinations,
+  type OptimizerCombinationEstimate,
+} from '../services/optimizerGuard'
 import {
   buildLoadoutDiff,
   canonicalLoadoutJson,
@@ -96,7 +108,7 @@ import type {
 export type ResultTab = 'whitebox' | 'analysis' | 'optimizer'
 export type ComboMode = 'preset' | 'custom'
 export type EnemyUiMode = 'field' | 'boss' | 'custom'
-export type ImportMergeMode = 'merge' | 'replace-inventory'
+export type ImportMergeMode = 'merge' | 'replace-inventory' | YoukaiImportMode
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
@@ -280,6 +292,8 @@ export interface LoadoutApplyUndoState {
 export interface LoadoutOperationResult {
   ok: boolean
   reason?: string
+  persisted?: boolean
+  warning?: string
 }
 
 export function useWorkbench() {
@@ -360,6 +374,9 @@ export function useWorkbench() {
   const optFourPieceSetId = ref<number | null>(null)
   const optTwoPieceSetId = ref<number | null>(null)
   const optRespectOtherTeammates = ref<boolean>(false)
+  const optMinLevel = ref<number>(DEFAULT_OPTIMIZER_MIN_LEVEL)
+  const optExcludeDiscarded = ref<boolean>(DEFAULT_OPTIMIZER_EXCLUDE_DISCARDED)
+  const optMaxEvaluations = ref<number | null>(DEFAULT_OPTIMIZER_MAX_EVALUATIONS)
   const optMainStatFilters = ref<Record<string, StatKey[]>>({})
   const optStatMinimums = ref<StatMinimum[]>([])
   const optimizing = ref(false)
@@ -377,6 +394,8 @@ export function useWorkbench() {
   const importModalOpen = ref(false)
   const statusNotice = ref<string | null>(null)
   const snapshotError = ref<string | null>(null)
+  const inventoryStorageWarning = ref<string | null>(null)
+  const lastImportInventoryPersisted = ref<boolean>(true)
 
   let evaluateDebounceTimer: ReturnType<typeof setTimeout> | null = null
   let noticeTimer: ReturnType<typeof setTimeout> | null = null
@@ -1304,11 +1323,12 @@ export function useWorkbench() {
     })
     const isPureMemoryPrivateMode =
       commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
+    const isInventoryQuotaDegrade = commitResult.failureStage === 'inventory'
     const diskCommitted =
       commitResult.autosaveSaved &&
       commitResult.inventorySaved &&
       commitResult.failureStage !== 'inventory'
-    if (!diskCommitted && !isPureMemoryPrivateMode) {
+    if (!diskCommitted && !isPureMemoryPrivateMode && !isInventoryQuotaDegrade) {
       return failReplace('本地存储写入失败，未能保存驱动盘与背包归属，已保持原装备。')
     }
 
@@ -1358,6 +1378,18 @@ export function useWorkbench() {
 
     const slotLabel = slot === 'first' ? '1 号位' : slot === 'second' ? '2 号位' : '3 号位'
     const agentName = findAgentMeta(agentId)?.name
+    if (isInventoryQuotaDegrade) {
+      const warning =
+        '背包超出浏览器本地存储配额：本次换盘已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      inventoryStorageWarning.value = warning
+      showNotice(
+        `已更换 ${slotLabel}${agentName ? `（${agentName}）` : ''} ${discSlot} 号位驱动盘（仅内存生效，未持久化至本地存储）`,
+      )
+      return { ok: true, persisted: false, warning }
+    }
+    if (diskCommitted) {
+      inventoryStorageWarning.value = null
+    }
     showNotice(
       `已更换 ${slotLabel}${agentName ? `（${agentName}）` : ''} ${discSlot} 号位驱动盘并同步背包归属`,
     )
@@ -1671,6 +1703,7 @@ export function useWorkbench() {
       autosaveSuspended ||
       suppressAutosaveForRev === inputRevision.value ||
       tryOnState.value !== null ||
+      inventoryStorageWarning.value !== null ||
       bundleStatus.value !== 'ready' ||
       !hasCurrentResult.value
     ) {
@@ -2968,6 +3001,22 @@ export function useWorkbench() {
     return counts.every((c) => c > 0)
   })
 
+  const optimizerCombinationEstimate = computed<OptimizerCombinationEstimate>(() =>
+    estimateOptimizerCombinations({
+      inventory: inventoryDiscs.value,
+      team: calcInput.value?.team ?? null,
+      targetSlot: optSlot.value,
+      requireFourPiece: optRequireFourPiece.value,
+      fourPieceSetId: optFourPieceSetId.value,
+      twoPieceSetId: optTwoPieceSetId.value,
+      mainStatFilters: optMainStatFilters.value,
+      respectOtherTeammates: optRespectOtherTeammates.value,
+      minLevel: optMinLevel.value,
+      excludeDiscarded: optExcludeDiscarded.value,
+      maxEvaluations: optMaxEvaluations.value,
+    }),
+  )
+
   function invalidateOptimization() {
     inventoryRevision++
     optimizeReport.value = null
@@ -3025,6 +3074,7 @@ export function useWorkbench() {
       }
     }
 
+    const normalizedMinLevel = Math.max(0, Math.min(15, Math.floor(optMinLevel.value || 0)))
     const constraints: OptimizerConstraints = {
       required_sets: requiredSets,
       allowed_four_piece_sets: null,
@@ -3033,7 +3083,16 @@ export function useWorkbench() {
       stat_minimums: optStatMinimums.value.map((m) => ({ ...m })),
       excluded_disc_ids: [],
       respect_equipped_by_other_teammates: optRespectOtherTeammates.value,
+      min_level: normalizedMinLevel,
+      exclude_discarded: optExcludeDiscarded.value,
     }
+
+    const maxEvaluations =
+      typeof optMaxEvaluations.value === 'number' &&
+      Number.isFinite(optMaxEvaluations.value) &&
+      optMaxEvaluations.value > 0
+        ? Math.floor(optMaxEvaluations.value)
+        : null
 
     optimizing.value = true
     optimizeError.value = null
@@ -3046,7 +3105,7 @@ export function useWorkbench() {
         constraints,
         objective: optObjective.value,
         top_k: Math.max(1, Math.min(20, Math.floor(optTopK.value || 10))),
-        max_evaluations: null,
+        max_evaluations: maxEvaluations,
         enable_pruning: true,
       })
       if (inventoryAtStart !== inventoryRevision) return
@@ -3748,11 +3807,12 @@ export function useWorkbench() {
     })
     const isPureMemoryPrivateMode =
       commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
+    const isInventoryQuotaDegrade = commitResult.failureStage === 'inventory'
     const diskCommitted =
       commitResult.autosaveSaved &&
       commitResult.inventorySaved &&
       commitResult.failureStage !== 'inventory'
-    if (!diskCommitted && !isPureMemoryPrivateMode) {
+    if (!diskCommitted && !isPureMemoryPrivateMode && !isInventoryQuotaDegrade) {
       const reason = '本地存储写入失败，未能保存优选配装与背包归属，已保持原构筑。'
       optimizeError.value = reason
       loadoutActionError.value = reason
@@ -3864,6 +3924,18 @@ export function useWorkbench() {
     }
 
     const slotLabel = targetSlot === 'first' ? '1 号位' : targetSlot === 'second' ? '2 号位' : '3 号位'
+    if (isInventoryQuotaDegrade) {
+      const warning =
+        '背包超出浏览器本地存储配额：本次优选配装已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      inventoryStorageWarning.value = warning
+      showNotice(
+        `已将优选 6 件盘应用到 ${slotLabel}（${findAgentMeta(agentId)?.name ?? binding.agentName}）（仅内存生效，未持久化至本地存储）`,
+      )
+      return { ok: true, persisted: false, warning }
+    }
+    if (diskCommitted) {
+      inventoryStorageWarning.value = null
+    }
     showNotice(
       `已将优选 6 件盘应用到 ${slotLabel}（${findAgentMeta(agentId)?.name ?? binding.agentName}）并同步背包归属`,
     )
@@ -4042,11 +4114,12 @@ export function useWorkbench() {
     })
     const isPureMemoryPrivateMode =
       commitResult.diskState === 'empty' && commitResult.failureStage === 'autosave'
+    const isInventoryQuotaDegrade = commitResult.failureStage === 'inventory'
     const diskCommitted =
       commitResult.autosaveSaved &&
       commitResult.inventorySaved &&
       commitResult.failureStage !== 'inventory'
-    if (!diskCommitted && !isPureMemoryPrivateMode) {
+    if (!diskCommitted && !isPureMemoryPrivateMode && !isInventoryQuotaDegrade) {
       const reason = '本地存储写入失败，未能撤销上次应用，已保持当前构筑。'
       loadoutActionError.value = reason
       return { ok: false, reason }
@@ -4101,6 +4174,16 @@ export function useWorkbench() {
     }
 
     const slotLabel = undo.slot === 'first' ? '1 号位' : undo.slot === 'second' ? '2 号位' : '3 号位'
+    if (isInventoryQuotaDegrade) {
+      const warning =
+        '背包超出浏览器本地存储配额：本次撤销已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      inventoryStorageWarning.value = warning
+      showNotice(`已撤销上次应用，恢复 ${slotLabel}（${undo.agentName}）原构筑（仅内存生效）`)
+      return { ok: true, persisted: false, warning }
+    }
+    if (diskCommitted) {
+      inventoryStorageWarning.value = null
+    }
     showNotice(`已撤销上次应用，恢复 ${slotLabel}（${undo.agentName}）原构筑与背包归属`)
     return { ok: true }
   }
@@ -4116,19 +4199,12 @@ export function useWorkbench() {
     loadoutActionError.value = null
   }
 
-  // Import external JSON (supports merge or replace-inventory; persists strictly sanitized data)
-  async function runImportJson(
+  function applyImportedResultInternal(
+    result: ImportResult,
     payload: string,
     format: ImportFormat,
     mergeMode: ImportMergeMode = 'merge',
-  ): Promise<ImportResult> {
-    const myImportSeq = ++importSeq
-    const bundle = bundleInfo.value
-    const result = await engineClient.importJson(payload, format)
-    if (bundle !== bundleInfo.value) throw new Error('运行包已切换，请重新导入。')
-    if (myImportSeq !== importSeq) {
-      throw new StaleRequestError()
-    }
+  ): ImportResult {
     lastImportResult.value = result
     ++discReplaceSeq
     ++loadoutApplySeq
@@ -4141,21 +4217,77 @@ export function useWorkbench() {
         ? resolveSameAccountEnkaPrefixMigration(result.inventory, payload, format)
         : null
 
-    if (idMigration) {
-      for (const [agentId, entries] of agentDiscProvenance.entries()) {
-        let agentUpdated = false
-        const mapped = entries.map((entry) => {
-          if (entry.discId.startsWith(idMigration.fromPrefix)) {
-            agentUpdated = true
-            return {
-              ...entry,
-              discId: idMigration.toPrefix + entry.discId.slice(idMigration.fromPrefix.length),
-            }
-          }
-          return entry
-        })
-        if (agentUpdated) {
-          agentDiscProvenance.set(agentId, mapped)
+    let tryOnNeedsReeval = false
+    let finalInventory = inventoryDiscs.value
+
+    if (result.inventory.length > 0) {
+      tryOnNeedsReeval = tryOnState.value !== null ? !restoreTryOnToCommittedSync() : false
+      invalidateOptimization()
+      const previousInventory = inventoryDiscs.value
+      const activeTeamRefs = collectActiveTeamEquippedRefs()
+      let mergedInventory: InventoryDisc[]
+      if (result.inventory_source?.kind === 'youkai') {
+        const effectiveYoukaiMode: YoukaiImportMode = isYoukaiImportMode(mergeMode)
+          ? mergeMode
+          : mergeMode === 'replace-inventory'
+            ? 'replace-all'
+            : resolveDefaultYoukaiImportMode(result.inventory_source, previousInventory)
+        mergedInventory = applyYoukaiInventoryMerge(
+          previousInventory,
+          result.inventory,
+          result.inventory_source,
+          effectiveYoukaiMode,
+        )
+      } else {
+        mergedInventory =
+          mergeMode === 'replace-inventory' || mergeMode === 'replace-all'
+            ? result.inventory
+            : mergeInventory(previousInventory, result.inventory, payload, format, idMigration)
+      }
+      const reconciled = reconcileInventoryWithActiveTeam({
+        nextInventory: mergedInventory,
+        activeTeamRefs,
+        explicitlyReplacedRecords: Array.from(explicitlyReplacedRecords.values()),
+        idMigration,
+      })
+      trackedEquippedDiscIds.clear()
+      for (const ref of reconciled.preservedTrackedRefs) {
+        setTrackedEquippedDiscId(ref.slot, ref.agentId, ref.discIndex, ref.discId)
+      }
+      explicitlyReplacedRecords.clear()
+      for (const record of reconciled.migratedReplacementRecords) {
+        explicitlyReplacedRecords.set(record.unequippedDiscId, record)
+      }
+      inventoryDiscs.value = reconciled.inventory
+      finalInventory = reconciled.inventory
+
+      const inventorySaved = saveSanitizedInventory(inventoryDiscs.value)
+      lastImportInventoryPersisted.value = inventorySaved
+      if (!inventorySaved) {
+        inventoryStorageWarning.value =
+          '背包已载入内存，但超出浏览器本地存储（localStorage）配额，刷新页面后将不保留。当前会话内仍可继续换盘与优化。'
+      } else {
+        inventoryStorageWarning.value = null
+        // Synchronously rewrite EQUIPPED_DISC_BINDINGS_KEY aligned to current AUTOSAVE_SNAPSHOT_KEY
+        // digest so cross-source takeovers or dropped refs never resurrect stale bindings on F5.
+        reconcilePersistedEquippedDiscBindings(
+          loadAutosavedWorkbenchSnapshotRaw(),
+          finalInventory,
+          idMigration,
+        )
+      }
+    }
+
+    if (result.inventory.length > 0 || idMigration) {
+      const reconciledProvenance = reconcileAgentDiscProvenanceWithInventory({
+        provenance: agentDiscProvenance,
+        nextInventory: finalInventory,
+        idMigration,
+      })
+      if (reconciledProvenance.changed) {
+        agentDiscProvenance.clear()
+        for (const [agentId, entries] of reconciledProvenance.provenance.entries()) {
+          agentDiscProvenance.set(agentId, entries)
         }
       }
     }
@@ -4176,49 +4308,56 @@ export function useWorkbench() {
       }
       importedAgents.value = Array.from(byId.values())
       commitSanitizedAgentsAndProvenance(importedAgents.value, agentDiscProvenance)
-    } else if (idMigration) {
-      // Inventory-only import triggering same-account prefix migration: migrate disk
-      // AGENT_DISC_IDS_KEY strictly against disk AGENTS_KEY digest without overwriting agents.
-      migratePersistedAgentDiscProvenancePrefix(idMigration)
+    } else if ((result.inventory.length > 0 && lastImportInventoryPersisted.value) || idMigration) {
+      // Inventory-only import (e.g. Youkai full scan or Enka prefix migration): synchronize
+      // disk AGENT_DISC_IDS_KEY strictly against disk AGENTS_KEY digest without overwriting agents,
+      // only when disk INVENTORY_KEY actually persisted so disk keys stay mutually consistent.
+      reconcilePersistedAgentDiscProvenance(finalInventory, idMigration)
     }
 
-    if (result.inventory.length > 0) {
-      const tryOnNeedsReeval = tryOnState.value !== null ? !restoreTryOnToCommittedSync() : false
-      invalidateOptimization()
-      const previousInventory = inventoryDiscs.value
-      const activeTeamRefs = collectActiveTeamEquippedRefs()
-      const mergedInventory =
-        mergeMode === 'replace-inventory'
-          ? result.inventory
-          : mergeInventory(previousInventory, result.inventory, payload, format, idMigration)
-      const reconciled = reconcileInventoryWithActiveTeam({
-        nextInventory: mergedInventory,
-        activeTeamRefs,
-        explicitlyReplacedRecords: Array.from(explicitlyReplacedRecords.values()),
-        idMigration,
-      })
-      trackedEquippedDiscIds.clear()
-      for (const ref of reconciled.preservedTrackedRefs) {
-        setTrackedEquippedDiscId(ref.slot, ref.agentId, ref.discIndex, ref.discId)
-      }
-      explicitlyReplacedRecords.clear()
-      for (const record of reconciled.migratedReplacementRecords) {
-        explicitlyReplacedRecords.set(record.unequippedDiscId, record)
-      }
-      inventoryDiscs.value = reconciled.inventory
-      saveSanitizedInventory(inventoryDiscs.value)
-      if (idMigration) {
-        migratePersistedEquippedDiscBindingsPrefix(
-          loadAutosavedWorkbenchSnapshotRaw(),
-          idMigration,
-        )
-      }
-      if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
-        void runEvaluateNow()
-      }
+    if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
+      void runEvaluateNow()
     }
 
     return result
+  }
+
+  // Parse external JSON via Worker without mutating workbench state (used for Youkai pre-commit preview)
+  async function previewImportJson(
+    payload: string,
+    format: ImportFormat,
+  ): Promise<ImportResult> {
+    const bundle = bundleInfo.value
+    const result = await engineClient.importJson(payload, format)
+    if (bundle !== bundleInfo.value) throw new Error('运行包已切换，请重新导入。')
+    return result
+  }
+
+  // Commit a previously previewed ImportResult into workbench state & sanitized storage
+  function commitImportResult(
+    result: ImportResult,
+    payload: string,
+    format: ImportFormat,
+    mergeMode: ImportMergeMode = 'merge',
+  ): ImportResult {
+    ++importSeq
+    return applyImportedResultInternal(result, payload, format, mergeMode)
+  }
+
+  // Import external JSON (supports merge, replace-inventory, or explicit Youkai modes; persists sanitized data)
+  async function runImportJson(
+    payload: string,
+    format: ImportFormat,
+    mergeMode: ImportMergeMode = 'merge',
+  ): Promise<ImportResult> {
+    const myImportSeq = ++importSeq
+    const bundle = bundleInfo.value
+    const result = await engineClient.importJson(payload, format)
+    if (bundle !== bundleInfo.value) throw new Error('运行包已切换，请重新导入。')
+    if (myImportSeq !== importSeq) {
+      throw new StaleRequestError()
+    }
+    return applyImportedResultInternal(result, payload, format, mergeMode)
   }
 
   function clearImportedUserData() {
@@ -4237,6 +4376,8 @@ export function useWorkbench() {
     importedAgents.value = []
     inventoryDiscs.value = []
     lastImportResult.value = null
+    inventoryStorageWarning.value = null
+    lastImportInventoryPersisted.value = true
     clearSanitizedUserData()
     if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
       void runEvaluateNow()
@@ -4388,6 +4529,10 @@ export function useWorkbench() {
     snapshotError.value = null
   }
 
+  function dismissInventoryStorageWarning() {
+    inventoryStorageWarning.value = null
+  }
+
   watch(activeTab, (next) => {
     if (next === 'analysis' && calcInput.value && bundleStatus.value === 'ready') {
       void runAnalysis()
@@ -4454,8 +4599,12 @@ export function useWorkbench() {
     optFourPieceSetId,
     optTwoPieceSetId,
     optRespectOtherTeammates,
+    optMinLevel,
+    optExcludeDiscarded,
+    optMaxEvaluations,
     optMainStatFilters,
     optStatMinimums,
+    optimizerCombinationEstimate,
     optimizing,
     optimizeError,
     optimizeReport,
@@ -4470,6 +4619,9 @@ export function useWorkbench() {
     statusNotice,
     snapshotError,
     dismissSnapshotError,
+    inventoryStorageWarning,
+    lastImportInventoryPersisted,
+    dismissInventoryStorageWarning,
     findAgentMeta,
     getSlotBuild,
     ensureAgentPresets,
@@ -4516,6 +4668,8 @@ export function useWorkbench() {
     getEquippedInventoryDisc,
     getDiscSlotCandidates,
     replaceSlotDisc,
+    previewImportJson,
+    commitImportResult,
     runImportJson,
     clearImportedUserData,
     buildSanitizedSnapshotJson,

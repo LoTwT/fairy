@@ -12,9 +12,37 @@ import {
   type WorkbenchBuildSnapshot,
 } from './buildSnapshot'
 import {
+  areDiscPiecesEqual,
   cloneSanitizedDiscPieceIfValid,
+  findDuplicateInventoryDiscIds,
+  findUniqueCrossSourceTakeoverDisc,
+  reconcileAgentDiscProvenanceWithInventory,
   type ImportedAgentDiscProvenanceEntry,
 } from './discReplacement'
+
+export {
+  applyYoukaiInventoryMerge,
+  coversAllSixSlots,
+  extractYoukaiSessionId,
+  formatFileSize,
+  formatSlotListLabel,
+  hasSameSessionYoukaiDiscs,
+  isCompleteSixSlotYoukaiSource,
+  isIncompleteSixSlotYoukaiSource,
+  isPartialSlotYoukaiSource,
+  isReplacingYoukaiMode,
+  isYoukaiDiscId,
+  isYoukaiImportMode,
+  LARGE_IMPORT_FILE_THRESHOLD_BYTES,
+  listYoukaiImportModeOptions,
+  looksLikeYoukaiScanJson,
+  normalizeUniqueSortedSlots,
+  previewYoukaiImportImpact,
+  resolveDefaultYoukaiImportMode,
+  type YoukaiImportImpactPreview,
+  type YoukaiImportMode,
+  type YoukaiImportModeOption,
+} from './youkaiImport'
 
 export const AGENTS_KEY = 'fairy.sanitized.agents.v1'
 export const AGENT_DISC_IDS_KEY = 'fairy.sanitized.agent-disc-ids.v1'
@@ -387,6 +415,101 @@ export function loadSanitizedEquippedDiscBindingsForAutosave(
 }
 
 /**
+ * Reconcile persisted EQUIPPED_DISC_BINDINGS_KEY against the latest inventory strictly for
+ * the committed AUTOSAVE_SNAPSHOT_KEY digest, performing legacy prefix migration, strict
+ * unique cross-source ID takeover, and stale conflicting-binding cleanup without overwriting
+ * disk with uncommitted in-memory UI edits.
+ */
+export function reconcilePersistedEquippedDiscBindings(
+  rawAutosave: string | null,
+  nextInventory: readonly InventoryDisc[],
+  migration?: EnkaPrefixMigration | null,
+): boolean {
+  if (!rawAutosave) return true
+  const existing = loadSanitizedEquippedDiscBindingsForAutosave(rawAutosave)
+  if (existing.length === 0) return true
+
+  const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
+  const claimedIds = new Set<string>()
+  const updated: PersistedEquippedDiscBinding[] = []
+  const absent: Array<{
+    entry: PersistedEquippedDiscBinding
+    expectedDiscId: string
+  }> = []
+  let changed = false
+
+  for (const entry of existing) {
+    const expectedDiscId =
+      migration && entry.discId.startsWith(migration.fromPrefix)
+        ? migration.toPrefix + entry.discId.slice(migration.fromPrefix.length)
+        : entry.discId
+    const discSlot = entry.discIndex + 1
+    const matchingById = nextInventory.filter(
+      (item) => item && typeof item === 'object' && item.id === expectedDiscId,
+    )
+
+    if (matchingById.length === 0) {
+      absent.push({ entry, expectedDiscId })
+      continue
+    }
+
+    if (duplicateIds.has(expectedDiscId)) {
+      changed = true
+      continue
+    }
+
+    const existingItem = matchingById[0]
+    if (
+      (existingItem.equipped_by !== null && existingItem.equipped_by !== entry.agentId) ||
+      existingItem.slot !== discSlot ||
+      !areDiscPiecesEqual(existingItem.piece, entry.piece) ||
+      claimedIds.has(existingItem.id)
+    ) {
+      changed = true
+      continue
+    }
+
+    if (expectedDiscId !== entry.discId) {
+      changed = true
+    }
+    claimedIds.add(existingItem.id)
+    updated.push({ ...entry, discId: existingItem.id })
+  }
+
+  for (const { entry, expectedDiscId } of absent) {
+    const discSlot = entry.discIndex + 1
+    const takeoverDisc = findUniqueCrossSourceTakeoverDisc({
+      nextInventory,
+      duplicateIds,
+      agentId: entry.agentId,
+      discSlot,
+      piece: entry.piece,
+      fromDiscId: expectedDiscId,
+    })
+
+    if (takeoverDisc !== null && !claimedIds.has(takeoverDisc.id)) {
+      changed = true
+      claimedIds.add(takeoverDisc.id)
+      updated.push({ ...entry, discId: takeoverDisc.id })
+      continue
+    }
+
+    if (expectedDiscId !== entry.discId) {
+      changed = true
+    }
+    if (!claimedIds.has(expectedDiscId)) {
+      claimedIds.add(expectedDiscId)
+      updated.push({ ...entry, discId: expectedDiscId })
+    } else {
+      changed = true
+    }
+  }
+
+  if (!changed) return true
+  return writeEquippedDiscBindingsForDigest(computeAutosaveStorageDigest(rawAutosave), updated)
+}
+
+/**
  * Migrate legacy Enka prefixes in-place ONLY on the already-committed autosave bindings
  * matching `rawAutosave`, without ever overwriting bindings from uncommitted UI edits.
  */
@@ -676,6 +799,30 @@ export function commitSanitizedAgentsAndProvenance(
     provenance,
   )
   return { agentsSaved: true, provenanceSaved }
+}
+
+/**
+ * Reconcile persisted AGENT_DISC_IDS_KEY strictly against disk AGENTS_KEY digest and
+ * the updated inventory (covering cross-source ID takeover and stale binding cleanup).
+ */
+export function reconcilePersistedAgentDiscProvenance(
+  nextInventory: readonly InventoryDisc[],
+  migration?: EnkaPrefixMigration | null,
+): boolean {
+  const rawAgents = safeGetItem(AGENTS_KEY)
+  if (!rawAgents) {
+    safeRemoveItem(AGENT_DISC_IDS_KEY)
+    return true
+  }
+  const existing = loadAgentDiscProvenanceForAgentsRaw(rawAgents)
+  if (existing.size === 0) return true
+  const { provenance, changed } = reconcileAgentDiscProvenanceWithInventory({
+    provenance: existing,
+    nextInventory,
+    idMigration: migration ?? null,
+  })
+  if (!changed) return true
+  return writeAgentDiscProvenanceForDigest(computeStorageDigest(rawAgents), provenance)
 }
 
 /**
