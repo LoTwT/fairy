@@ -95,7 +95,7 @@ const occupiedSlots = computed<Array<{ slot: AgentSlot; label: string }>>(() => 
 const slotCounts = computed(() => {
   const counts = [0, 0, 0, 0, 0, 0]
   for (const disc of props.store.inventoryDiscs.value) {
-    if (disc.slot >= 1 && disc.slot <= 6) {
+    if (disc && typeof disc === 'object' && disc.slot >= 1 && disc.slot <= 6) {
       counts[disc.slot - 1] += 1
     }
   }
@@ -111,16 +111,21 @@ const missingSlots = computed(() =>
 const filteredPreviewDiscs = computed(() => {
   const all = props.store.inventoryDiscs.value
   return all.filter((disc) => {
+    if (!disc || typeof disc !== 'object') return false
     if (previewSlotFilter.value !== 0 && disc.slot !== previewSlotFilter.value) {
       return false
     }
-    if (previewLevelFilter.value === 'max-15' && disc.piece.level < 15) {
+    const level =
+      typeof disc.piece?.level === 'number' && Number.isFinite(disc.piece.level)
+        ? disc.piece.level
+        : null
+    if (previewLevelFilter.value === 'max-15' && (level === null || level < 15)) {
       return false
     }
-    if (previewLevelFilter.value === 'gte-12' && disc.piece.level < 12) {
+    if (previewLevelFilter.value === 'gte-12' && (level === null || level < 12)) {
       return false
     }
-    if (previewLevelFilter.value === 'under-15' && disc.piece.level >= 15) {
+    if (previewLevelFilter.value === 'under-15' && (level === null || level >= 15)) {
       return false
     }
     if (previewDiscardedFilter.value === 'hide-discarded' && disc.discarded) {
@@ -243,9 +248,29 @@ async function handleCancelTryOn() {
   await props.store.cancelTryOnLoadout()
 }
 
-function setName(setId: number | string): string {
+function setName(setId: number | string | null | undefined): string {
   const num = Number(setId)
+  if (!Number.isFinite(num)) return '未知套装'
   return props.store.catalog.value?.drive_discs.find((d) => d.id === num)?.name ?? `套装 ${num}`
+}
+
+function previewDiscLevelLabel(level: unknown): string {
+  return typeof level === 'number' && Number.isFinite(level) ? `+${level}` : '+?'
+}
+
+function previewDiscSubStatsSummary(subStats: unknown): string {
+  if (!Array.isArray(subStats) || subStats.length === 0) return '无副词条'
+  return subStats
+    .filter(
+      (s): s is { stat: StatKey; value: number } =>
+        Boolean(s) &&
+        typeof s === 'object' &&
+        typeof (s as { stat?: unknown }).stat === 'string' &&
+        typeof (s as { value?: unknown }).value === 'number' &&
+        Number.isFinite((s as { value?: unknown }).value),
+    )
+    .map((s) => `${formatStatShort(s.stat)} ${formatStatValue(s.stat, s.value)}`)
+    .join(' · ')
 }
 
 function toggleMainStatFilter(slot: number, stat: StatKey) {
@@ -324,7 +349,8 @@ function handleTwoPieceSetChange(event: Event) {
               共 {{ store.inventoryDiscs.value.length }} 件
             </span>
             <span
-              v-if="store.inventoryStorageWarning.value"
+              v-if="store.hasUnpersistedInventory.value"
+              data-testid="optimizer-unpersisted-badge"
               class="rounded-[4px] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning)]"
             >
               仅内存态（未持久化）
@@ -451,8 +477,8 @@ function handleTwoPieceSetChange(event: Event) {
           data-testid="inventory-preview-grid"
         >
           <div
-            v-for="disc in visiblePreviewDiscs"
-            :key="disc.id"
+            v-for="(disc, discIdx) in visiblePreviewDiscs"
+            :key="typeof disc.id === 'string' && disc.id ? disc.id : `corrupt-${discIdx}`"
             class="rounded-[6px] border px-2.5 py-1.5 text-[11px]"
             :class="
               disc.discarded
@@ -463,7 +489,7 @@ function handleTwoPieceSetChange(event: Event) {
           >
             <div class="flex items-center justify-between gap-1">
               <span class="truncate font-medium text-[var(--text-primary)]">
-                [{{ disc.slot }}号] {{ setName(disc.piece.set) }}
+                [{{ disc.slot }}号] {{ setName(disc.piece?.set) }}
               </span>
               <div class="flex shrink-0 items-center gap-1">
                 <span
@@ -480,22 +506,29 @@ function handleTwoPieceSetChange(event: Event) {
                   锁定
                 </span>
                 <span class="font-mono-num text-[var(--text-muted)]">
-                  +{{ disc.piece.level }}
+                  {{ previewDiscLevelLabel(disc.piece?.level) }}
                 </span>
               </div>
             </div>
-            <div class="mt-0.5 text-[var(--accent)]">
+            <div
+              v-if="
+                disc.piece?.main_stat &&
+                typeof disc.piece.main_stat.stat === 'string' &&
+                typeof disc.piece.main_stat.value === 'number' &&
+                Number.isFinite(disc.piece.main_stat.value)
+              "
+              class="mt-0.5 text-[var(--accent)]"
+            >
               {{ formatStatShort(disc.piece.main_stat.stat) }}
               <span class="font-mono-num">
                 {{ formatStatValue(disc.piece.main_stat.stat, disc.piece.main_stat.value) }}
               </span>
             </div>
+            <div v-else class="mt-0.5 text-[var(--text-muted)]">
+              主词条数据损坏
+            </div>
             <div class="mt-0.5 truncate text-[10px] text-[var(--text-secondary)]">
-              {{
-                disc.piece.sub_stats
-                  .map((s) => `${formatStatShort(s.stat)} ${formatStatValue(s.stat, s.value)}`)
-                  .join(' · ')
-              }}
+              {{ previewDiscSubStatsSummary(disc.piece?.sub_stats) }}
             </div>
           </div>
         </div>

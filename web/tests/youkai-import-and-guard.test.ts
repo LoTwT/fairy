@@ -4,6 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import ImportModal from '../src/components/ImportModal.vue'
 import OptimizerTab from '../src/components/OptimizerTab.vue'
 import { useWorkbench } from '../src/composables/useWorkbench'
+import { DENSE_STAT_SHEET_LENGTH } from '../src/constants/labels'
 import { areDiscPiecesEqual } from '../src/services/discReplacement'
 import { engineClient, type ActiveBundleInfo } from '../src/services/engineClient'
 import {
@@ -247,7 +248,35 @@ function setupWorkbenchMocks(bundle: ActiveBundleInfo) {
     enemy: input.enemy,
     buffs: input.buffs,
     trace: {
-      hits: [],
+      hits: [
+        {
+          skill: input.combo.hits[0]?.skill ?? 1091001,
+          name: '普攻',
+          attribution: { owner: 'first', anomaly_provider: null, anomaly_trigger: null },
+          damage_type: 'regular_direct',
+          element: 'ice',
+          source_effect: null,
+          delayed: false,
+          repetitions: 1,
+          totals: { damage: 123456, displayed_damage: 123456, daze: 100, buildup: 50 },
+          segments: [],
+          panels: {
+            base: { agents: [null, null, null], enemy: [], bangboo: null },
+            pre_combat: {
+              agents: [
+                new Array(DENSE_STAT_SHEET_LENGTH).fill(0),
+                input.team.second ? new Array(DENSE_STAT_SHEET_LENGTH).fill(0) : null,
+                input.team.third ? new Array(DENSE_STAT_SHEET_LENGTH).fill(0) : null,
+              ],
+              enemy: [],
+              bangboo: null,
+            },
+            combat_before_conversion: { agents: [null, null, null], enemy: [], bangboo: null },
+            final_panels: { agents: [null, null, null], enemy: [], bangboo: null },
+          },
+          effects: [],
+        },
+      ],
       buff_groups: [],
       needs_verify: [],
       policy: {},
@@ -379,6 +408,72 @@ describe('AC-1 & AC-2: Youkai large-file sniff, scope merge strategy, and previe
     expect(interruptedImpact.isIncompleteSixSlotScan).toBe(true)
     expect(interruptedImpact.replacedYoukaiCount).toBe(0)
     expect(interruptedImpact.resultingTotalCount).toBe(5)
+  })
+
+  it('cleans up targeted old Youkai discs even when a valid Youkai scan exports 0 usable items (F2)', async () => {
+    const bundle = makeTestBundle()
+    setupWorkbenchMocks(bundle)
+    const store = useWorkbench()
+    await store.bootBundle()
+
+    const basePiece = makeSixDiscs(32700)[0]
+    const makeDisc = (id: string, slot: number): InventoryDisc => ({
+      id,
+      slot,
+      equipped_by: null,
+      locked: false,
+      piece: basePiece,
+    })
+
+    // Seed old session + another session + Enka disc
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [],
+      inventory: [
+        makeDisc('youkai:sess-1:1', 1),
+        makeDisc('youkai:sess-1:2', 5),
+        makeDisc('youkai:sess-other:1', 5),
+        makeDisc('enka:acct-aaaaaaaaaaaa:101', 1),
+      ],
+      warnings: [],
+    })
+    await store.runImportJson('{}', 'drive-discs', 'replace-inventory')
+
+    // Re-importing same session with 0 usable items (e.g. all excluded/archived) must remove sess-1 items
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [],
+      inventory: [],
+      warnings: ['Youkai 扫描文件未包含可用驱动盘条目'],
+      inventory_source: makeYoukaiSource({
+        session_id: 'sess-1',
+        captured_count: 2,
+        excluded_count: 2,
+      }),
+    })
+    await store.runImportJson('{}', 'youkai', 'replace-same-session')
+    expect(store.inventoryDiscs.value.map((d) => d.id)).toEqual([
+      'youkai:sess-other:1',
+      'enka:acct-aaaaaaaaaaaa:101',
+    ])
+    const diskAfterSameSession = JSON.parse(localStorage.getItem(INVENTORY_KEY)!) as InventoryDisc[]
+    expect(diskAfterSameSession.map((d) => d.id)).toEqual([
+      'youkai:sess-other:1',
+      'enka:acct-aaaaaaaaaaaa:101',
+    ])
+
+    // Slot-5 partial rescan with 0 usable items removes slot-5 Youkai discs while preserving Enka
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [],
+      inventory: [],
+      warnings: [],
+      inventory_source: makeYoukaiSource({
+        session_id: 'sess-slot5-empty',
+        scope_slots: [5],
+        captured_count: 1,
+        skipped_count: 1,
+      }),
+    })
+    await store.runImportJson('{}', 'youkai', 'replace-youkai-slots')
+    expect(store.inventoryDiscs.value.map((d) => d.id)).toEqual(['enka:acct-aaaaaaaaaaaa:101'])
   })
 })
 
@@ -610,6 +705,92 @@ describe('AC-3: Cross-source takeover, intermediate flat tolerance, and persiste
     expect(applyRes).toEqual({ ok: true })
     expect(reloaded.getEquippedInventoryDisc('first', 5)?.id).toBe(spareDiscs[5].id)
   })
+
+  it('migrates recoverable panel-mode disc drafts cross-source and rejects ambiguous duplicate matches (F4)', async () => {
+    const bundle = makeTestBundle()
+    setupWorkbenchMocks(bundle)
+    const store = useWorkbench()
+    await store.bootBundle()
+
+    const leadDiscs = makeSixDiscs(32700)
+    const enkaInv: InventoryDisc[] = leadDiscs.map((piece, idx) => ({
+      id: `enka:acct-aaaaaaaaaaaa:${101 + idx}`,
+      slot: idx + 1,
+      equipped_by: 1091,
+      locked: true,
+      piece,
+    }))
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [
+        {
+          name: '星见雅',
+          build: {
+            agent: 1091,
+            training: {
+              level: 60,
+              promotion: 5,
+              core_level: 6,
+              mindscape: 0,
+              potential: 0,
+              skill_levels: { basic: 12, dodge: 12, assist: 12, special: 12, chain: 12 },
+            },
+            engine: null,
+            build: { mode: 'disc', input: { discs: leadDiscs } },
+          },
+        },
+      ],
+      inventory: enkaInv,
+      warnings: [],
+    })
+    await store.runImportJson('{}', 'enka', 'replace-inventory')
+    await store.applyImportedAgentToSlot('first', store.importedAgents.value[0])
+    expect(store.getEquippedInventoryDisc('first', 0)?.id).toBe('enka:acct-aaaaaaaaaaaa:101')
+
+    // Temporarily switch active slot to panel mode (retaining recoverable disc draft)
+    await store.updateSlotBuildMode('first', 'panel')
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+
+    // Import Youkai: slot 1 has ONE unique match (should take over), slot 2 has TWO identical matches (must refuse ambiguous takeover)
+    const youkaiWithDupSlot2: InventoryDisc[] = [
+      {
+        id: 'youkai:sess-draft:1',
+        slot: 1,
+        equipped_by: 1091,
+        locked: true,
+        piece: leadDiscs[0],
+      },
+      {
+        id: 'youkai:sess-draft:2a',
+        slot: 2,
+        equipped_by: 1091,
+        locked: true,
+        piece: leadDiscs[1],
+      },
+      {
+        id: 'youkai:sess-draft:2b',
+        slot: 2,
+        equipped_by: 1091,
+        locked: true,
+        piece: leadDiscs[1],
+      },
+    ]
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [],
+      inventory: youkaiWithDupSlot2,
+      warnings: [],
+      inventory_source: makeYoukaiSource({
+        session_id: 'sess-draft',
+        captured_count: youkaiWithDupSlot2.length,
+      }),
+    })
+    await store.runImportJson('{}', 'youkai', 'replace-all')
+
+    // Switch back from panel -> disc mode: recoverable draft slot 1 took over unique youkai ID;
+    // slot 2 refused ambiguous takeover (matches.length === 2 -> null match, neither duplicate bound)
+    await store.updateSlotBuildMode('first', 'disc')
+    expect(store.getEquippedInventoryDisc('first', 0)?.id).toBe('youkai:sess-draft:1')
+    expect(store.getEquippedInventoryDisc('first', 1)).toBeNull()
+  })
 })
 
 describe('AC-4: Optimizer defaults, 1,000+ disc filtering, combination estimator, and inventory preview', () => {
@@ -715,6 +896,67 @@ describe('AC-4: Optimizer defaults, 1,000+ disc filtering, combination estimator
     expect(narrowed.estimatedCombinations).toBe(0)
     expect(narrowed.exceedsLimit).toBe(false)
 
+    // F3-1: twoPieceSetId + requireFourPiece includes same-set >= 4 combinations (matching Rust allowed_pattern)
+    const uniformTwoSetInv: InventoryDisc[] = [1, 2, 3, 4, 5, 6].flatMap((slot) => [
+      {
+        id: `u-a-${slot}`,
+        slot,
+        equipped_by: null,
+        locked: false,
+        piece: { ...makeSixDiscs(32700)[slot - 1], set: 32700 },
+      },
+      {
+        id: `u-b-${slot}`,
+        slot,
+        equipped_by: null,
+        locked: false,
+        piece: { ...makeSixDiscs(32700)[slot - 1], set: 32500 },
+      },
+    ])
+    const withTwoSetAndRequireFour = estimateOptimizerCombinations({
+      inventory: uniformTwoSetInv,
+      team: store.calcInput.value?.team ?? null,
+      targetSlot: 'first',
+      requireFourPiece: true,
+      fourPieceSetId: null,
+      twoPieceSetId: 32700,
+      mainStatFilters: {},
+      respectOtherTeammates: false,
+      minLevel: 15,
+      excludeDiscarded: true,
+      maxEvaluations: 500_000,
+    })
+    // Exact valid count: 32500(4)+32700(2) = C(6,4)=15, PLUS 32700(>=4) = C(6,4)+C(6,5)+C(6,6) = 15+6+1 = 22 -> total 37
+    expect(withTwoSetAndRequireFour.estimatedCombinations).toBe(37)
+
+    // F3-2: corrupted cached discs (missing piece or piece.main_stat) never throw in estimator or OptimizerTab
+    const corruptedInv = [
+      { id: 'corrupt-no-piece', slot: 1, equipped_by: null, locked: false } as unknown as InventoryDisc,
+      {
+        id: 'corrupt-no-main',
+        slot: 4,
+        equipped_by: null,
+        locked: false,
+        piece: { set: 32700, level: 15, rank: 4, sub_stats: [] },
+      } as unknown as InventoryDisc,
+      ...largeInventory.slice(0, 40),
+    ]
+    expect(() =>
+      estimateOptimizerCombinations({
+        inventory: corruptedInv,
+        team: store.calcInput.value?.team ?? null,
+        targetSlot: 'first',
+        requireFourPiece: true,
+        fourPieceSetId: null,
+        twoPieceSetId: null,
+        mainStatFilters: { '4': ['pre_combat_crit_rate' as StatKey] },
+        respectOtherTeammates: false,
+        minLevel: 15,
+        excludeDiscarded: true,
+        maxEvaluations: 500_000,
+      }),
+    ).not.toThrow()
+
     // OptimizerTab SSR renders level/discarded/max_eval controls, combination warning,
     // paginated inventory preview (not hard-truncated at 36), and discarded badge
     const html = await renderToString(
@@ -728,8 +970,10 @@ describe('AC-4: Optimizer defaults, 1,000+ disc filtering, combination estimator
     expect(html).toContain('preview-level-filter')
     expect(html).toContain('preview-discarded-filter')
     expect(html).toContain('剩余 1164 件')
-    // Render with discarded discs at front to confirm discarded badge renders on cards
+    // Render with corrupted + discarded discs at front to confirm safe render and discarded badge
     store.inventoryDiscs.value = [
+      corruptedInv[0],
+      corruptedInv[1],
       { ...largeInventory[0], id: 'youkai:disc-flagged:1', discarded: true },
       ...largeInventory.slice(0, 40),
     ]
@@ -738,6 +982,7 @@ describe('AC-4: Optimizer defaults, 1,000+ disc filtering, combination estimator
     )
     expect(discardedHtml).toContain('preview-disc-discarded-badge')
     expect(discardedHtml).toContain('已弃置')
+    expect(discardedHtml).toContain('主词条数据损坏')
   })
 })
 
@@ -870,8 +1115,40 @@ describe('AC-5: localStorage QuotaExceededError alert and non-locking memory deg
     quotaSpy.mockRestore()
     expect(applyRes.ok).toBe(true)
     expect(applyRes.persisted).toBe(false)
+    expect(store.hasUnpersistedInventory.value).toBe(true)
     expect(store.getEquippedInventoryDisc('first', 5)?.id).toBe(spareInv[5].id)
     expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(savedAutosaveBeforeQuota)
     expect(localStorage.getItem(INVENTORY_KEY)).toBe(savedInvBeforeQuota)
+
+    // F1-1: Dismissing the warning banner must NOT clear hasUnpersistedInventory, hide OptimizerTab's
+    // unpersisted badge, or let subsequent edits overwrite disk AUTOSAVE_SNAPSHOT_KEY
+    store.dismissInventoryStorageWarning()
+    expect(store.inventoryStorageWarning.value).toBeNull()
+    expect(store.hasUnpersistedInventory.value).toBe(true)
+    const dismissedOptHtml = await renderToString(
+      createSSRApp({ render: () => h(OptimizerTab, { store }) }),
+    )
+    expect(dismissedOptHtml).toContain('optimizer-unpersisted-badge')
+    store.updateAgentLevel('first', 58)
+    await store.runEvaluateNow()
+    expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(savedAutosaveBeforeQuota)
+    expect(localStorage.getItem(INVENTORY_KEY)).toBe(savedInvBeforeQuota)
+
+    // F1-2: Once storage quota recovers and a smaller inventory persists, disk AUTOSAVE_SNAPSHOT_KEY,
+    // EQUIPPED_DISC_BINDINGS_KEY, and INVENTORY_KEY re-align to the live memory build cleanly
+    vi.spyOn(engineClient, 'importJson').mockResolvedValueOnce({
+      agents: [],
+      inventory: spareInv,
+      warnings: [],
+      inventory_source: makeYoukaiSource({ session_id: 's1', captured_count: spareInv.length }),
+    })
+    await store.runImportJson('{}', 'youkai', 'replace-all')
+    expect(store.hasUnpersistedInventory.value).toBe(false)
+    expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).not.toBe(savedAutosaveBeforeQuota)
+
+    const reloadedAfterRecover = useWorkbench()
+    await reloadedAfterRecover.bootBundle()
+    expect(reloadedAfterRecover.calcInput.value?.team.first.training.level).toBe(58)
+    expect(reloadedAfterRecover.getEquippedInventoryDisc('first', 5)?.id).toBe(spareInv[5].id)
   })
 })

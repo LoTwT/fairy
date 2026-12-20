@@ -185,10 +185,16 @@ export function estimateOptimizerCombinations(params: {
 
   for (const disc of inventory) {
     if (!disc || typeof disc !== 'object' || disc.slot < 1 || disc.slot > 6) continue
+    const piece = disc.piece
+    if (!piece || typeof piece !== 'object') continue
+    if (typeof piece.set !== 'number' || !Number.isInteger(piece.set) || piece.set <= 0) continue
+    if (typeof piece.level !== 'number' || !Number.isFinite(piece.level)) continue
+    const mainStat = piece.main_stat?.stat
+    if (typeof mainStat !== 'string' || mainStat.length === 0) continue
     if (excludeDiscarded && disc.discarded) continue
-    if (minLevel !== null && disc.piece.level < minLevel) continue
+    if (minLevel !== null && piece.level < minLevel) continue
     const allowedMains = mainStatFilters[String(disc.slot)]
-    if (allowedMains && allowedMains.length > 0 && !allowedMains.includes(disc.piece.main_stat.stat)) {
+    if (allowedMains && allowedMains.length > 0 && !allowedMains.includes(mainStat)) {
       continue
     }
     if (otherTeammates && disc.equipped_by !== null && otherTeammates.has(disc.equipped_by)) {
@@ -197,7 +203,7 @@ export function estimateOptimizerCombinations(params: {
     const idx = disc.slot - 1
     slotTotals[idx] += 1
     filteredTotal += 1
-    const setId = disc.piece.set
+    const setId = piece.set
     allSets.add(setId)
     slotSetCounts[idx].set(setId, (slotSetCounts[idx].get(setId) ?? 0) + 1)
   }
@@ -217,7 +223,9 @@ export function estimateOptimizerCombinations(params: {
     } else if (fourPieceSetId !== null) {
       estimatedCombinations = countAtLeast4OfSet(slotSetCounts, slotTotals, fourPieceSetId)
     } else if (twoPieceSetId !== null && requireFourPiece) {
-      let sum = 0
+      // Matches Rust optimizer `allowed_pattern`: either `twoPieceSetId` itself reaches >= 4 pieces,
+      // OR another set A != twoPieceSetId has 4 pieces while `twoPieceSetId` has 2 pieces (disjoint).
+      let sum = countAtLeast4OfSet(slotSetCounts, slotTotals, twoPieceSetId)
       for (const setId of allSets) {
         if (setId === twoPieceSetId) continue
         sum += countExact4Plus2(slotSetCounts, setId, twoPieceSetId)

@@ -395,6 +395,7 @@ export function useWorkbench() {
   const statusNotice = ref<string | null>(null)
   const snapshotError = ref<string | null>(null)
   const inventoryStorageWarning = ref<string | null>(null)
+  const hasUnpersistedInventory = ref<boolean>(false)
   const lastImportInventoryPersisted = ref<boolean>(true)
 
   let evaluateDebounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -1381,6 +1382,7 @@ export function useWorkbench() {
     if (isInventoryQuotaDegrade) {
       const warning =
         '背包超出浏览器本地存储配额：本次换盘已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      hasUnpersistedInventory.value = true
       inventoryStorageWarning.value = warning
       showNotice(
         `已更换 ${slotLabel}${agentName ? `（${agentName}）` : ''} ${discSlot} 号位驱动盘（仅内存生效，未持久化至本地存储）`,
@@ -1388,6 +1390,7 @@ export function useWorkbench() {
       return { ok: true, persisted: false, warning }
     }
     if (diskCommitted) {
+      hasUnpersistedInventory.value = false
       inventoryStorageWarning.value = null
     }
     showNotice(
@@ -1698,27 +1701,29 @@ export function useWorkbench() {
     return buildWorkbenchSnapshotForInput(calcInput.value, samplePanelSlots)
   }
 
-  function persistAutosaveIfReady() {
+  function persistAutosaveIfReady(): boolean {
     if (
       autosaveSuspended ||
       suppressAutosaveForRev === inputRevision.value ||
       tryOnState.value !== null ||
-      inventoryStorageWarning.value !== null ||
+      hasUnpersistedInventory.value ||
       bundleStatus.value !== 'ready' ||
       !hasCurrentResult.value
     ) {
-      return
+      return false
     }
     try {
       const snapshot = buildCurrentWorkbenchSnapshot()
-      if (!snapshot) return
+      if (!snapshot) return false
       const bindings = collectPersistedEquippedDiscBindingsForTeam(snapshot.input.team)
-      commitAutosaveSnapshotAndBindings({
+      const res = commitAutosaveSnapshotAndBindings({
         snapshot,
         bindings,
       })
+      return res.autosaveSaved
     } catch {
       // Never let autosave errors disrupt live evaluation results.
+      return false
     }
   }
 
@@ -3927,6 +3932,7 @@ export function useWorkbench() {
     if (isInventoryQuotaDegrade) {
       const warning =
         '背包超出浏览器本地存储配额：本次优选配装已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      hasUnpersistedInventory.value = true
       inventoryStorageWarning.value = warning
       showNotice(
         `已将优选 6 件盘应用到 ${slotLabel}（${findAgentMeta(agentId)?.name ?? binding.agentName}）（仅内存生效，未持久化至本地存储）`,
@@ -3934,6 +3940,7 @@ export function useWorkbench() {
       return { ok: true, persisted: false, warning }
     }
     if (diskCommitted) {
+      hasUnpersistedInventory.value = false
       inventoryStorageWarning.value = null
     }
     showNotice(
@@ -4177,11 +4184,13 @@ export function useWorkbench() {
     if (isInventoryQuotaDegrade) {
       const warning =
         '背包超出浏览器本地存储配额：本次撤销已在内存态生效，但未写入本地存储，刷新页面后将回退到上次已保存状态。'
+      hasUnpersistedInventory.value = true
       inventoryStorageWarning.value = warning
       showNotice(`已撤销上次应用，恢复 ${slotLabel}（${undo.agentName}）原构筑（仅内存生效）`)
       return { ok: true, persisted: false, warning }
     }
     if (diskCommitted) {
+      hasUnpersistedInventory.value = false
       inventoryStorageWarning.value = null
     }
     showNotice(`已撤销上次应用，恢复 ${slotLabel}（${undo.agentName}）原构筑与背包归属`)
@@ -4219,8 +4228,10 @@ export function useWorkbench() {
 
     let tryOnNeedsReeval = false
     let finalInventory = inventoryDiscs.value
+    const handlesInventoryUpdate =
+      result.inventory.length > 0 || result.inventory_source?.kind === 'youkai'
 
-    if (result.inventory.length > 0) {
+    if (handlesInventoryUpdate) {
       tryOnNeedsReeval = tryOnState.value !== null ? !restoreTryOnToCommittedSync() : false
       invalidateOptimization()
       const previousInventory = inventoryDiscs.value
@@ -4261,24 +4272,35 @@ export function useWorkbench() {
       inventoryDiscs.value = reconciled.inventory
       finalInventory = reconciled.inventory
 
+      const wasUnpersisted = hasUnpersistedInventory.value
       const inventorySaved = saveSanitizedInventory(inventoryDiscs.value)
       lastImportInventoryPersisted.value = inventorySaved
+      hasUnpersistedInventory.value = !inventorySaved
       if (!inventorySaved) {
         inventoryStorageWarning.value =
           '背包已载入内存，但超出浏览器本地存储（localStorage）配额，刷新页面后将不保留。当前会话内仍可继续换盘与优化。'
       } else {
         inventoryStorageWarning.value = null
-        // Synchronously rewrite EQUIPPED_DISC_BINDINGS_KEY aligned to current AUTOSAVE_SNAPSHOT_KEY
-        // digest so cross-source takeovers or dropped refs never resurrect stale bindings on F5.
-        reconcilePersistedEquippedDiscBindings(
-          loadAutosavedWorkbenchSnapshotRaw(),
-          finalInventory,
-          idMigration,
-        )
+        // If recovering from an unpersisted memory-only state (where AUTOSAVE_SNAPSHOT_KEY had
+        // been rolled back to an older build while memory advanced), resync AUTOSAVE + BINDINGS
+        // to the live build so disk AUTOSAVE/BINDINGS/INVENTORY return to a single consistent state.
+        let autosaveResynced = false
+        if (wasUnpersisted && !tryOnNeedsReeval) {
+          autosaveResynced = persistAutosaveIfReady()
+        }
+        if (!autosaveResynced) {
+          // Synchronously rewrite EQUIPPED_DISC_BINDINGS_KEY aligned to current AUTOSAVE_SNAPSHOT_KEY
+          // digest so cross-source takeovers or dropped refs never resurrect stale bindings on F5.
+          reconcilePersistedEquippedDiscBindings(
+            loadAutosavedWorkbenchSnapshotRaw(),
+            finalInventory,
+            idMigration,
+          )
+        }
       }
     }
 
-    if (result.inventory.length > 0 || idMigration) {
+    if (handlesInventoryUpdate || idMigration) {
       const reconciledProvenance = reconcileAgentDiscProvenanceWithInventory({
         provenance: agentDiscProvenance,
         nextInventory: finalInventory,
@@ -4308,8 +4330,8 @@ export function useWorkbench() {
       }
       importedAgents.value = Array.from(byId.values())
       commitSanitizedAgentsAndProvenance(importedAgents.value, agentDiscProvenance)
-    } else if ((result.inventory.length > 0 && lastImportInventoryPersisted.value) || idMigration) {
-      // Inventory-only import (e.g. Youkai full scan or Enka prefix migration): synchronize
+    } else if ((handlesInventoryUpdate && lastImportInventoryPersisted.value) || idMigration) {
+      // Inventory-only import (e.g. Youkai full/zero-item scan or Enka prefix migration): synchronize
       // disk AGENT_DISC_IDS_KEY strictly against disk AGENTS_KEY digest without overwriting agents,
       // only when disk INVENTORY_KEY actually persisted so disk keys stay mutually consistent.
       reconcilePersistedAgentDiscProvenance(finalInventory, idMigration)
@@ -4377,6 +4399,7 @@ export function useWorkbench() {
     inventoryDiscs.value = []
     lastImportResult.value = null
     inventoryStorageWarning.value = null
+    hasUnpersistedInventory.value = false
     lastImportInventoryPersisted.value = true
     clearSanitizedUserData()
     if (tryOnNeedsReeval && calcInput.value && bundleStatus.value === 'ready') {
@@ -4620,6 +4643,7 @@ export function useWorkbench() {
     snapshotError,
     dismissSnapshotError,
     inventoryStorageWarning,
+    hasUnpersistedInventory,
     lastImportInventoryPersisted,
     dismissInventoryStorageWarning,
     findAgentMeta,

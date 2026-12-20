@@ -706,7 +706,7 @@ function reportStatusLabel(status: ScreenshotImportReport['status']): string {
           </div>
 
           <div
-            v-if="store.inventoryStorageWarning.value || !store.lastImportInventoryPersisted.value"
+            v-if="store.hasUnpersistedInventory.value || !store.lastImportInventoryPersisted.value"
             role="alert"
             data-testid="import-quota-warning"
             class="flex items-start gap-2 rounded-[6px] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-2.5 text-[11px] text-[var(--warning)]"
