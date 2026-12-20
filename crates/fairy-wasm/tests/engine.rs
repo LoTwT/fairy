@@ -273,6 +273,7 @@ fn analyzes_and_optimizes_from_json_requests() {
             },
             equipped_by: None,
             locked: false,
+            discarded: false,
         })
         .collect();
     let request = json!({"input": input, "inventory": inventory});
@@ -289,6 +290,28 @@ fn analyzes_and_optimizes_from_json_requests() {
     assert_eq!(report.results.len(), 1);
     assert_eq!(report.results[0].disc_ids, ["1", "2", "3", "4", "5", "6"]);
     assert_eq!(report.results[0].objective_value, 160.0);
+
+    let mut filtered_inventory = inventory;
+    let mut lv12 = filtered_inventory[0].clone();
+    lv12.id = "1-lv12".into();
+    lv12.piece.level = 12;
+    lv12.piece.main_stat.value = 50.0;
+    let mut discarded = filtered_inventory[0].clone();
+    discarded.id = "1-discarded".into();
+    discarded.discarded = true;
+    discarded.piece.main_stat.value = 80.0;
+    filtered_inventory.push(lv12);
+    filtered_inventory.push(discarded);
+    let filtered_request = json!({
+        "input": input,
+        "inventory": filtered_inventory,
+        "constraints": { "min_level": 15, "exclude_discarded": true }
+    });
+    let filtered_report: OptimizeReport =
+        serde_json::from_str(&engine.optimize_rust(&filtered_request.to_string()).unwrap())
+            .unwrap();
+    assert_eq!(filtered_report.results[0].disc_ids[0], "1");
+    assert_eq!(filtered_report.stats.discs_after_filters[0], 1);
 }
 
 #[test]
@@ -399,6 +422,50 @@ fn imports_backups_showcases_and_native_inventory_through_json_binding() {
     assert_eq!(
         drafted.reports[0].status,
         fairy_solver::import::ReconciliationStatus::Verified
+    );
+
+    let youkai = json!({
+        "format": "youkai.scan",
+        "formatVersion": 2,
+        "session": {
+            "id": "11111111-1111-1111-1111-111111111111",
+            "savedRevision": 2,
+            "game": "zzz",
+            "entity": "driveDisc",
+            "scope": { "slots": [1, 2, 3, 4, 5, 6] },
+            "coverage": { "status": "complete", "expectedCount": 1 },
+            "capturedCount": 1
+        },
+        "catalog": { "sets": { "1": "测试盘" }, "agents": { "1": "测试" } },
+        "excludedCount": 0,
+        "items": [{
+            "sequence": 1,
+            "data": {
+                "setId": 1,
+                "rarity": "S",
+                "slot": 1,
+                "level": 15,
+                "mainStat": { "attribute": "health", "value": "2200", "unit": "flat" },
+                "substats": [{ "attribute": "critRate", "value": "7.2", "unit": "percent", "enhancementRolls": 2 }],
+                "managementState": "discarded",
+                "equipped": { "state": "equipped", "agentId": 1 }
+            }
+        }]
+    });
+    let imported_youkai: ImportResult = serde_json::from_str(
+        &engine
+            .import_json_rust(&youkai.to_string(), "auto")
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(imported_youkai.inventory.len(), 1);
+    assert!(imported_youkai.inventory[0].discarded);
+    assert_eq!(
+        imported_youkai
+            .inventory_source
+            .as_ref()
+            .map(|m| m.kind.as_str()),
+        Some("youkai")
     );
 
     let listed: fairy_solver::preset::AgentPresetCatalog =

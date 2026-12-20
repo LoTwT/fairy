@@ -24,6 +24,44 @@ pub fn format_import_markdown(result: &ImportResult, catalog: &NormalizedCatalog
         result.inventory.len()
     );
 
+    if let Some(source) = &result.inventory_source {
+        let slots = source
+            .scope_slots
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(out, "\n## 背包来源信息\n");
+        let _ = writeln!(out, "- 来源类型：`{}`", source.kind);
+        let _ = writeln!(
+            out,
+            "- 会话 ID：`{}`（修订 `{}`）",
+            source.session_id, source.saved_revision
+        );
+        let _ = writeln!(
+            out,
+            "- 覆盖状态：`{}`（声明号位：`[{}]`）",
+            source.coverage_status, slots
+        );
+        if !source.slot_sources_slots.is_empty() {
+            let merged_slots = source
+                .slot_sources_slots
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(out, "- 补扫合并号位：`[{merged_slots}]`");
+        }
+        let _ = writeln!(
+            out,
+            "- 采集统计：已采集 **{}** / 导出排除 **{}** / 导入跳过 **{}** / 未解析装备者 **{}**",
+            source.captured_count,
+            source.excluded_count,
+            source.skipped_count,
+            source.unresolved_equipped_count
+        );
+    }
+
     if !result.reports.is_empty() {
         let _ = writeln!(out, "\n## 截图草稿对账\n");
         for report in &result.reports {

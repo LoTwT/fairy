@@ -21,7 +21,7 @@ use fairy_solver::import::{
     ImportFormat, ImportResult, ImportedAgent, detect_import_format, import_external_json,
     import_external_json_with_engine,
 };
-use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest};
+use fairy_solver::optimizer::{self, OptimizeObjective, OptimizeRequest, OptimizerConstraints};
 use fairy_solver::preset::{self, PresetRequest};
 use fairy_solver::report;
 
@@ -110,11 +110,11 @@ enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Markdown)]
         output_format: OutputFormat,
     },
-    /// 从展柜、驱动盘备份或截图草稿导入代理人配装及背包。
+    /// 从展柜、驱动盘备份、截图草稿或 Youkai 扫描导出导入代理人配装及背包。
     Import {
         #[arg(long)]
         input: PathBuf,
-        #[arg(long, default_value = "auto", value_parser = ["auto", "enka", "drive-discs", "screenshot-draft"])]
+        #[arg(long, default_value = "auto", value_parser = ["auto", "enka", "drive-discs", "screenshot-draft", "youkai"])]
         format: String,
         #[command(flatten)]
         source: RuntimeSource,
@@ -146,6 +146,12 @@ enum Command {
         max_evaluations: Option<usize>,
         #[arg(long)]
         no_pruning: bool,
+        /// 仅考虑强化等级不低于该值的驱动盘（0..=15；传入时覆盖 --constraints 中的 min_level）。
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=15))]
+        min_level: Option<u8>,
+        /// 排除标记为弃置的驱动盘（传入时启用，覆盖 --constraints 中的 exclude_discarded: false）。
+        #[arg(long)]
+        exclude_discarded: bool,
         #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
         output_format: OutputFormat,
     },
@@ -619,16 +625,25 @@ fn main() -> Result<()> {
             objective,
             max_evaluations,
             no_pruning,
+            min_level,
+            exclude_discarded,
             output_format,
         } => {
+            let mut parsed_constraints: OptimizerConstraints = constraints
+                .as_deref()
+                .map(read_json)
+                .transpose()?
+                .unwrap_or_default();
+            if let Some(min_level) = min_level {
+                parsed_constraints.min_level = Some(min_level);
+            }
+            if exclude_discarded {
+                parsed_constraints.exclude_discarded = true;
+            }
             let request = OptimizeRequest {
                 input: read_json(&input)?,
                 inventory: read_json(&inventory)?,
-                constraints: constraints
-                    .as_deref()
-                    .map(read_json)
-                    .transpose()?
-                    .unwrap_or_default(),
+                constraints: parsed_constraints,
                 target_slot: slot.into(),
                 top_k: top,
                 max_evaluations,

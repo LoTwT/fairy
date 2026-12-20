@@ -14,10 +14,10 @@
 ## 外部 JSON 导入
 
 ```sh
-cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|screenshot-draft] [--version 3.3] [--bundle <BUNDLE>] [--inventory-output <FILE>] [--agents-output <FILE>]
+cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|screenshot-draft|youkai] [--version 3.3] [--bundle <BUNDLE>] [--inventory-output <FILE>] [--agents-output <FILE>]
 ```
 
-默认 `auto` 识别展柜、截图草稿或背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录（导入 `screenshot-draft` 且未用 `--bundle` 时同步加载 `--rules-root` 以执行局外面板对账）。省略两个输出参数时，stdout 返回包含 `agents`、`inventory`、`warnings`（以及截图草稿模式下的 `reports`）的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
+默认 `auto` 依次识别展柜、`youkai.scan` 扫描导出、截图草稿或驱动盘背包。可用 `--bundle` 离线导入，也可通过全局参数 `--cache-root` 指定 Nanoka 快照目录（导入 `screenshot-draft` 且未用 `--bundle` 时同步加载 `--rules-root` 以执行局外面板对账）。省略两个输出参数时，stdout 返回包含 `agents`、`inventory`、`warnings`（截图草稿模式下含 `reports`，`youkai` 模式下含 `inventory_source`）的 JSON。指定文件输出时，每个文件保存对应数组，提示写入 stderr，已有文件会保留。
 
 - `enka` 接受 `PlayerInfo.ShowcaseDetail.AvatarList`，保留展柜中的角色养成和装备。驱动盘由原始套装及属性 ID 识别，百分比词条使用原始万分值，副词条按基础值和档数计算；账号 UID 在生成盘 ID 前执行确定性不可逆 SHA-256 短哈希（`enka:acct-<12位十六进制>:<equip_uid>`），全链路不落盘明文 UID。无法识别的角色、音擎或驱动盘会跳过相应条目并报告提示。[Enka.Network ZZZ API](https://github.com/EnkaNetwork/API-docs/blob/master/docs/zzz/api.md)
 - `drive-discs` 接受 Fairy 原生 `InventoryDisc[]`、`zzz_calculator` v1 个人备份或驱动盘导出，以及数组、`{ "discs": [...] }`、`{ "driveDiscs": [...] }` 形式的通用备份。个人备份读取当前账号的驱动盘。驱动盘可用游戏套装 ID 或 3.3 中文套装名。非法盘件会报告行号和原因并终止导入。
@@ -25,6 +25,9 @@ cargo run -p fairy-cli -- import --input <FILE> [--format auto|enka|drive-discs|
   - **隐私脱敏**：草稿格式不定义也不保留 `uid`、`nickname` 等账号字段；若输入误带此类键，导入器会自动忽略并给出提示。
   - **行级校验与面板交叉对账**：有驱动盘时逐行核对 S 级 15 级主词条与副词条档位步长/`+N` 徽章一致性；若同时提供 `panel` 并加载了规则引擎，会用 `Engine::evaluate_pre_combat_panel` 计算局外面板（含 2 件套与局外转模）做分属性容差对账，并在边界等级（10/20/30/40/50 级）自动反推唯一匹配的突破档位。生命/攻击/防御保留倍率自适应容差以兼容外部数据精度差（仍远小于单档副词条步长），暴击/暴伤/穿透率/属伤等采用严格容差，失配时输出 `reports[].panel_checks` 与单档/2 件套排查提示。
   - **不可观测项与面板降级**：音擎精炼星标不影响局外面板、潜能不展示在卡片上，均在 `reports[].review_items` 与 `warnings` 显式提醒人工确认。若截图仅含面板而无驱动盘（`discs` 为空），会降级输出 `AgentBuild::Panel`（带可选 `equipped_set_counts`），可直接用于 `calc` 与 `analyze`。多模态读图流程见 [skills/miyoushe-screenshot/SKILL.md](../../skills/miyoushe-screenshot/SKILL.md)。
+- `youkai` 接受 `youkai` 公共扫描导出 JSON v2（`format: "youkai.scan"`、`formatVersion: 2`、`session.game: "zzz"`、`session.entity: "driveDisc"`），输出驱动盘背包与结构化来源元数据 `inventory_source`（含 `kind`、`session_id`、`saved_revision`、`scope_slots`、`coverage_status`、`slot_sources_slots`、`captured_count`、`excluded_count`、`skipped_count`、`unresolved_equipped_count`）。
+  - **分层错误处理**：外壳字段不合法、计数对账失败（`capturedCount != items.len() + excludedCount`）、`scope.slots` 为空/重复/越界（`1..=6`）或任意条目 `sequence <= 0` / 重复时整文件返回错误；允许 `items: []` 空数组并保留完整 `inventory_source` 与提示。单件校验失败（未知 `setId`、非 `S` 品级、非法 `managementState`、`state == "unequipped"` 但 `agentId` 非空、词条不合法或未通过 `validate_disc`）仅跳过该件并在 `warnings` 中附带 `sequence` 与套装/号位信息。
+  - **盘件语义与校验**：盘 ID 固定为 `youkai:{session.id}:{item.sequence}`（存在 `origin` 时亦不改用 `origin`）；套装按数值 `data.setId` 关联目录（与文件 `catalog.sets` 名称交叉比对时先 `.trim()`）；`managementState` 三态映射为 `locked` / `discarded` / 均否；`equipped` 中未知 `agentId` 保留盘件、置 `equipped_by: null` 并带 `sequence` 告警，`equipped == null` 或 `state == "equipped" && agentId == null` 按未解析装备者汇总计数并写入 `warnings`。百分比十进制字符串在字符串层小数点左移两位后单次解析为 `f64`，与 `enka` 对应 S 级百分比词条保持逐 bit 一致；同时复用 S 级 15 级主词条与副词条步长/`enhancementRolls`（`0..=5`）交叉检查，对 OCR 漏小数点等异常给出带 `sequence` 的非阻断告警。
 
 通用行使用 `id`（可选）、`setId` 或 `setName`、`slot`、`rarity`、`level`、`mainStat`、`subStats`。槽位为 1 至 6，品级为 B、A、S 或对应的 2、3、4。词条可用 `{ "stat": "Crit Rate", "value": "24%" }` 或 `{ "暴击率": "24%" }`。普通数字采用 Fairy 的单位，`0.24` 表示 24%，`mode: "pct"` 时数字 `24` 表示 24%。生命、攻击和防御的百分比词条可用 `HP%` 等词条名、带百分号的数值或显式 `mode: "pct"` 区分。
 

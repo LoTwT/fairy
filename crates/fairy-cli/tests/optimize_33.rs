@@ -1,11 +1,15 @@
-use std::{fs, path::Path, process::Command, time::Instant};
+use std::{fs, num::NonZeroU32, path::Path, process::Command, time::Instant};
 
 use anyhow::{Result, ensure};
 use fairy_data::{normalizer, rules};
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{
-    AgentBuild, AgentSlot, CalculationInput, DiscBuildInput, DiscPiece, DiscStat, EntityId,
-    GoldenCase, StatKey::*,
+    AgentBuild, AgentBuildInput, AgentRecord, AgentSlot, AgentTraining, BoundSkill,
+    CalculationInput, ComboEntry, DamageSegment, DamageType, DiscBuildInput, DiscPiece, DiscStat,
+    DriveDiscRecord, Element, EnemyParameters, EnemySpec, EntityId, EvidenceLevel, GoldenCase,
+    GrowthRate, HitAttribution, NormalizedCatalog, Promotion, RuleCatalog, RuleSource, RuleUnlock,
+    RuntimeBundle, SkillComboSpec, SkillSpec, SourceLocation, SourceText, Specialty, StatKey::*,
+    StatSheet, TeamInput,
 };
 use fairy_solver::optimizer::{
     InventoryDisc, OptimizeObjective, OptimizeReport, OptimizeRequest, OptimizerConstraints,
@@ -52,6 +56,7 @@ fn inventory(pieces_per_slot: usize, support: bool) -> Vec<InventoryDisc> {
                     slot,
                     equipped_by: None,
                     locked: false,
+                    discarded: false,
                     piece: DiscPiece {
                         set: EntityId(if slot <= 4 { 32800 } else { 33700 }),
                         level: 15,
@@ -235,5 +240,221 @@ fn optimize_real_snapshot_for_carry_and_support() -> Result<()> {
     let unbuffed = run(&root, &input, &support_discs, &constraints, "second")?;
     assert!(best.totals.damage > unbuffed.results[0].totals.damage);
     assert_eq!(unbuffed.results[0].delta_vs_baseline, Some(0.0));
+    Ok(())
+}
+
+#[test]
+fn optimize_cli_min_level_and_exclude_discarded_override_constraints() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let temporary = tempfile::tempdir()?;
+    let bundle_path = temporary.path().join("bundle.json");
+    let growth = || GrowthRate {
+        hp: 0.0,
+        attack: 0.0,
+        defense: 0.0,
+    };
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    let mut base_stats = StatSheet::default();
+    base_stats[PreCombatAttack] = 100.0;
+    let catalog = NormalizedCatalog {
+        version: "3.4".into(),
+        snapshot_id: "a".repeat(64),
+        agents: vec![AgentRecord {
+            id: EntityId(1),
+            name: "测试代理人".into(),
+            rarity: 4,
+            specialty: Specialty::Attack,
+            element: Element::Fire,
+            special_element_description: None,
+            faction: String::new(),
+            has_parry_assist: false,
+            base_stats,
+            growth_per_level: growth(),
+            promotions: [(
+                1,
+                Promotion {
+                    level_min: 1,
+                    level_max: 10,
+                    cumulative_bonus: growth(),
+                },
+            )]
+            .into(),
+            core_upgrades: Default::default(),
+            core_effects: Vec::new(),
+            mindscapes: Default::default(),
+            potentials: Default::default(),
+            skills: Vec::new(),
+            skill_groups: Vec::new(),
+        }],
+        w_engines: Vec::new(),
+        drive_discs: vec![DriveDiscRecord {
+            id: EntityId(1),
+            name: "测试盘".into(),
+            two_piece: text(),
+            four_piece: text(),
+        }],
+        bangboos: Vec::new(),
+        monsters: Vec::new(),
+        boss_presets: Vec::new(),
+        field_presets: Vec::new(),
+        unresolved: Vec::new(),
+    };
+    let rules = RuleCatalog {
+        version: "3.4".into(),
+        effects: Vec::new(),
+        skills: vec![BoundSkill {
+            source: RuleSource::Agent { id: EntityId(1) },
+            text: SourceLocation {
+                path: String::new(),
+                pointer: String::new(),
+            },
+            source_text_hash: String::new(),
+            evidence: EvidenceLevel::Consensus,
+            unlock: RuleUnlock::default(),
+            ignored_clauses: Vec::new(),
+            coefficient_pointers: Vec::new(),
+            skill: SkillSpec {
+                id: EntityId(10),
+                owner: EntityId(1),
+                name: "普攻".into(),
+                damage_type: DamageType::RegularDirect,
+                element: Element::Fire,
+                tags: Vec::new(),
+                training_group: None,
+                required_anomaly_element: None,
+                segments: vec![DamageSegment {
+                    multiplier: 1.0,
+                    ..Default::default()
+                }],
+            },
+        }],
+    };
+    fs::write(&bundle_path, RuntimeBundle::new(catalog, rules)?.to_json()?)?;
+
+    let input = CalculationInput {
+        team: TeamInput {
+            first: AgentBuildInput {
+                agent: EntityId(1),
+                training: AgentTraining {
+                    level: 1,
+                    promotion: 0,
+                    core_level: 0,
+                    mindscape: 0,
+                    potential: 0,
+                    skill_levels: Default::default(),
+                },
+                engine: None,
+                build: empty_discs(),
+            },
+            second: None,
+            third: None,
+            bangboo: None,
+        },
+        enemy: EnemySpec::Custom(EnemyParameters {
+            level: 1,
+            hp: 1000.0,
+            defense: 0.0,
+            weakness: Vec::new(),
+            damage_resistance: Default::default(),
+            anomaly_resistance: Default::default(),
+            daze_resistance: Default::default(),
+            anomaly_thresholds: Default::default(),
+            stun_threshold: 100.0,
+            stun_duration_seconds: 10.0,
+            damage_taken: 1.0,
+            direct_damage_taken: 0.0,
+            indirect_damage_taken: 0.0,
+            stunned_multiplier: 1.5,
+            unstunned_multiplier: 1.0,
+        }),
+        field: None,
+        buffs: Default::default(),
+        policy: Default::default(),
+        combo: SkillComboSpec {
+            hits: vec![ComboEntry {
+                skill: EntityId(10),
+                repetitions: NonZeroU32::MIN,
+                target_stunned: false,
+                attribution: HitAttribution {
+                    owner: AgentSlot::First,
+                    anomaly_provider: None,
+                    anomaly_trigger: None,
+                },
+                include_delayed_damage: false,
+                include_secondary_damage: false,
+                context: Default::default(),
+            }],
+        },
+        custom_skills: Vec::new(),
+    };
+
+    let mut discs: Vec<InventoryDisc> = (1..=6)
+        .map(|slot| InventoryDisc {
+            id: format!("{slot}-00"),
+            slot,
+            equipped_by: None,
+            locked: false,
+            discarded: false,
+            piece: DiscPiece {
+                set: EntityId(1),
+                level: 15,
+                rank: 4,
+                main_stat: DiscStat {
+                    stat: PreCombatAttack,
+                    value: 10.0,
+                },
+                sub_stats: Vec::new(),
+            },
+        })
+        .collect();
+    // Add a stronger Lv.12 disc and an even stronger discarded Lv.15 disc on slot 1.
+    let mut lv12 = discs[0].clone();
+    lv12.id = "1-lv12".into();
+    lv12.piece.level = 12;
+    lv12.piece.main_stat.value = 50.0;
+    let mut discarded = discs[0].clone();
+    discarded.id = "1-discarded".into();
+    discarded.discarded = true;
+    discarded.piece.main_stat.value = 80.0;
+    discs.push(lv12);
+    discs.push(discarded);
+
+    let mut input_file = tempfile::NamedTempFile::new()?;
+    let mut inventory_file = tempfile::NamedTempFile::new()?;
+    let mut constraints_file = tempfile::NamedTempFile::new()?;
+    serde_json::to_writer(&mut input_file, &input)?;
+    serde_json::to_writer(&mut inventory_file, &discs)?;
+    serde_json::to_writer(
+        &mut constraints_file,
+        &OptimizerConstraints {
+            min_level: Some(12),
+            exclude_discarded: false,
+            ..Default::default()
+        },
+    )?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_fairy-cli"))
+        .current_dir(&root)
+        .args(["optimize", "--bundle"])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(input_file.path())
+        .arg("--inventory")
+        .arg(inventory_file.path())
+        .arg("--constraints")
+        .arg(constraints_file.path())
+        .args(["--min-level", "15", "--exclude-discarded", "--top", "1"])
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: OptimizeReport = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report.stats.discs_after_filters[0], 1);
+    assert_eq!(report.results[0].disc_ids[0], "1-00");
     Ok(())
 }

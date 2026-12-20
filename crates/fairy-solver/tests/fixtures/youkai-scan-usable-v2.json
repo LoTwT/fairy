@@ -1,0 +1,147 @@
+{
+  "format": "youkai.scan",
+  "formatVersion": 2,
+  "exportedAt": "2026-10-16T08:05:00.000Z",
+  "producer": {
+    "name": "youkai",
+    "version": "0.0.0-example"
+  },
+  "session": {
+    "id": "d95a372b-3726-46c9-a73f-1210c369145a",
+    "savedRevision": 4,
+    "game": "zzz",
+    "entity": "driveDisc",
+    "client": "windowsLocal",
+    "locale": "zh-CN",
+    "startedAt": "2026-10-16T08:00:00.000Z",
+    "endedAt": "2026-10-16T08:02:00.000Z",
+    "termination": {
+      "kind": "cancelled",
+      "code": "userCancelled",
+      "phase": "capturing"
+    },
+    "scope": {
+      "rarity": "S",
+      "slots": [1, 2, 3, 4, 5, 6],
+      "minLevel": 0,
+      "maxLevel": 15,
+      "sets": "all",
+      "locked": "all",
+      "discarded": "all",
+      "equipped": "all"
+    },
+    "coverage": {
+      "status": "partial",
+      "expectedCount": null
+    },
+    "capturedCount": 4
+  },
+  "catalog": {
+    "namespace": "youkai.zzz",
+    "revision": "example-1",
+    "sets": {
+      "31100": "河豚电音"
+    },
+    "agents": {
+      "1311": "耀嘉音"
+    }
+  },
+  "fieldPolicy": {
+    "management": "required",
+    "equipped": "optional"
+  },
+  "validationRules": {
+    "id": "zzzDriveDisc",
+    "version": "example-1"
+  },
+  "excludedCount": 1,
+  "items": [
+    {
+      "sequence": 2,
+      "revision": 1,
+      "quality": "humanConfirmed",
+      "issues": [],
+      "validation": { "status": "passed", "issues": [] },
+      "data": {
+        "setId": 31100,
+        "rarity": "S",
+        "slot": 4,
+        "level": 15,
+        "mainStat": {
+          "attribute": "critRate",
+          "value": "24",
+          "unit": "percent"
+        },
+        "substats": [
+          { "attribute": "critDamage", "value": "19.2", "unit": "percent", "enhancementRolls": 3 },
+          { "attribute": "attack", "value": "38", "unit": "flat", "enhancementRolls": 1 },
+          { "attribute": "health", "value": "112", "unit": "flat", "enhancementRolls": 0 },
+          { "attribute": "anomalyProficiency", "value": "9", "unit": "flat", "enhancementRolls": 0 }
+        ],
+        "managementState": "locked",
+        "equipped": {
+          "state": "equipped",
+          "agentId": 1311
+        }
+      }
+    },
+    {
+      "sequence": 3,
+      "revision": 1,
+      "quality": "humanConfirmed",
+      "issues": [],
+      "validation": { "status": "passed", "issues": [] },
+      "data": {
+        "setId": 31100,
+        "rarity": "S",
+        "slot": 6,
+        "level": 15,
+        "mainStat": {
+          "attribute": "impact",
+          "value": "18",
+          "unit": "percent"
+        },
+        "substats": [
+          { "attribute": "critDamage", "value": "19.2", "unit": "percent", "enhancementRolls": 3 },
+          { "attribute": "attack", "value": "38", "unit": "flat", "enhancementRolls": 1 },
+          { "attribute": "health", "value": "112", "unit": "flat", "enhancementRolls": 0 },
+          { "attribute": "anomalyProficiency", "value": "9", "unit": "flat", "enhancementRolls": 0 }
+        ],
+        "managementState": "discarded",
+        "equipped": {
+          "state": "unequipped",
+          "agentId": null
+        }
+      }
+    },
+    {
+      "sequence": 4,
+      "revision": 1,
+      "quality": "humanConfirmed",
+      "issues": [],
+      "validation": { "status": "passed", "issues": [] },
+      "data": {
+        "setId": 31100,
+        "rarity": "S",
+        "slot": 6,
+        "level": 15,
+        "mainStat": {
+          "attribute": "anomalyMastery",
+          "value": "30",
+          "unit": "percent"
+        },
+        "substats": [
+          { "attribute": "critDamage", "value": "19.2", "unit": "percent", "enhancementRolls": 3 },
+          { "attribute": "attack", "value": "38", "unit": "flat", "enhancementRolls": 1 },
+          { "attribute": "health", "value": "112", "unit": "flat", "enhancementRolls": 0 },
+          { "attribute": "anomalyProficiency", "value": "9", "unit": "flat", "enhancementRolls": 0 }
+        ],
+        "managementState": "none",
+        "equipped": {
+          "state": "unequipped",
+          "agentId": null
+        }
+      }
+    }
+  ]
+}

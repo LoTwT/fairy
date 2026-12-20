@@ -1114,6 +1114,7 @@ fn convert_draft_disc(
         },
         equipped_by: Some(agent_id.clone()),
         locked: row.locked,
+        discarded: false,
     };
     validate_disc(catalog, &disc)?;
 
@@ -1146,7 +1147,10 @@ fn expected_s_rank_lv15_main_stat(stat: StatKey) -> Option<f64> {
     })
 }
 
-fn validate_disc_rows(disc: &InventoryDisc, upgrade_counts: &[Option<u8>]) -> Vec<DiscRowIssue> {
+pub(super) fn validate_disc_rows(
+    disc: &InventoryDisc,
+    upgrade_counts: &[Option<u8>],
+) -> Vec<DiscRowIssue> {
     let mut issues = Vec::new();
     let max_upgrades = disc.piece.level / 3;
 

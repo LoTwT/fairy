@@ -24,6 +24,8 @@ pub struct InventoryDisc {
     pub equipped_by: Option<EntityId>,
     #[serde(default)]
     pub locked: bool,
+    #[serde(default)]
+    pub discarded: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -63,6 +65,10 @@ pub struct OptimizerConstraints {
     pub stat_minimums: Vec<StatMinimum>,
     pub excluded_disc_ids: Vec<String>,
     pub respect_equipped_by_other_teammates: bool,
+    #[serde(default)]
+    pub min_level: Option<u8>,
+    #[serde(default)]
+    pub exclude_discarded: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -233,6 +239,9 @@ fn validate(request: &OptimizeRequest, engine: &Engine<'_>) -> Result<()> {
             .all(|row| row.minimum.is_finite()),
         "属性门槛必须有限"
     );
+    if let Some(min_level) = constraints.min_level {
+        ensure!(min_level <= 15, "最小强化等级 min_level 不能超过 15");
+    }
     Ok(())
 }
 
@@ -248,6 +257,10 @@ fn filtered_inventory(request: &OptimizeRequest) -> SlotBuckets<'_> {
     let mut buckets: SlotBuckets<'_> = std::array::from_fn(|_| BTreeMap::new());
     for disc in &request.inventory {
         if excluded.contains(&disc.id)
+            || (constraints.exclude_discarded && disc.discarded)
+            || constraints
+                .min_level
+                .is_some_and(|min_level| disc.piece.level < min_level)
             || constraints
                 .main_stat_filters
                 .get(&disc.slot)
