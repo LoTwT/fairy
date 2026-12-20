@@ -343,6 +343,26 @@ onBeforeUnmount(() => {
               </div>
 
               <div
+                v-if="store.inventoryStorageWarning.value"
+                role="alert"
+                data-testid="inventory-storage-warning"
+                class="mb-4 flex items-start justify-between gap-2 rounded-[10px] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
+              >
+                <div class="flex items-start gap-2">
+                  <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{{ store.inventoryStorageWarning.value }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="wb-btn wb-btn-ghost h-6 w-6 shrink-0 p-0 text-[var(--warning)]"
+                  aria-label="关闭本地存储配额提示"
+                  @click="store.dismissInventoryStorageWarning()"
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div
                 v-if="store.evalError.value"
                 role="alert"
                 class="mb-4 flex items-start gap-2 rounded-[10px] border border-[var(--negative)] bg-[var(--negative-soft)] p-3 text-xs text-[var(--negative)]"

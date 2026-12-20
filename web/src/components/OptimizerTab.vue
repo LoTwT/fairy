@@ -29,6 +29,11 @@ import {
   SLOT_LABELS,
   SLOT_MAIN_STAT_OPTIONS,
 } from '../constants/labels'
+import {
+  formatCombinationCount,
+  OPTIMIZER_MAX_EVALUATIONS_OPTIONS,
+  OPTIMIZER_MIN_LEVEL_OPTIONS,
+} from '../services/optimizerGuard'
 import type { LoadoutDiffReport } from '../services/optimizerLoadout'
 import type { AgentSlot, LoadoutResult, OptimizeObjective, StatKey } from '../types/fairy'
 import OptimizerRowDiffPanel from './OptimizerRowDiffPanel.vue'
@@ -36,12 +41,33 @@ import OptimizerRowDiffPanel from './OptimizerRowDiffPanel.vue'
 const props = defineProps<{
   store: WorkbenchStore
   initialExpandedRanks?: number[]
+  initialPreviewExpanded?: boolean
 }>()
+
+const PREVIEW_PAGE_SIZE = 36
+
+type PreviewLevelFilter = 'all' | 'max-15' | 'gte-12' | 'under-15'
+type PreviewDiscardedFilter = 'all' | 'hide-discarded' | 'only-discarded'
 
 const isMobile = useIsMobileViewport()
 const previewSlotFilter = ref<number>(0)
-const previewExpanded = ref(false)
+const previewLevelFilter = ref<PreviewLevelFilter>('all')
+const previewDiscardedFilter = ref<PreviewDiscardedFilter>('all')
+const previewVisibleCount = ref<number>(PREVIEW_PAGE_SIZE)
+const previewExpanded = ref(Boolean(props.initialPreviewExpanded))
 const expandedRanks = ref<Set<number>>(new Set(props.initialExpandedRanks ?? []))
+
+watch(
+  [
+    previewSlotFilter,
+    previewLevelFilter,
+    previewDiscardedFilter,
+    () => props.store.inventoryDiscs.value,
+  ],
+  () => {
+    previewVisibleCount.value = PREVIEW_PAGE_SIZE
+  },
+)
 
 watch(
   () => props.store.optimizeReport.value,
@@ -69,7 +95,7 @@ const occupiedSlots = computed<Array<{ slot: AgentSlot; label: string }>>(() => 
 const slotCounts = computed(() => {
   const counts = [0, 0, 0, 0, 0, 0]
   for (const disc of props.store.inventoryDiscs.value) {
-    if (disc.slot >= 1 && disc.slot <= 6) {
+    if (disc && typeof disc === 'object' && disc.slot >= 1 && disc.slot <= 6) {
       counts[disc.slot - 1] += 1
     }
   }
@@ -84,12 +110,58 @@ const missingSlots = computed(() =>
 
 const filteredPreviewDiscs = computed(() => {
   const all = props.store.inventoryDiscs.value
-  const list =
-    previewSlotFilter.value === 0
-      ? all
-      : all.filter((d) => d.slot === previewSlotFilter.value)
-  return list.slice(0, 36)
+  return all.filter((disc) => {
+    if (!disc || typeof disc !== 'object') return false
+    if (previewSlotFilter.value !== 0 && disc.slot !== previewSlotFilter.value) {
+      return false
+    }
+    const level =
+      typeof disc.piece?.level === 'number' && Number.isFinite(disc.piece.level)
+        ? disc.piece.level
+        : null
+    if (previewLevelFilter.value === 'max-15' && (level === null || level < 15)) {
+      return false
+    }
+    if (previewLevelFilter.value === 'gte-12' && (level === null || level < 12)) {
+      return false
+    }
+    if (previewLevelFilter.value === 'under-15' && (level === null || level >= 15)) {
+      return false
+    }
+    if (previewDiscardedFilter.value === 'hide-discarded' && disc.discarded) {
+      return false
+    }
+    if (previewDiscardedFilter.value === 'only-discarded' && !disc.discarded) {
+      return false
+    }
+    return true
+  })
 })
+
+const visiblePreviewDiscs = computed(() =>
+  filteredPreviewDiscs.value.slice(0, previewVisibleCount.value),
+)
+
+const remainingPreviewCount = computed(() =>
+  Math.max(0, filteredPreviewDiscs.value.length - visiblePreviewDiscs.value.length),
+)
+
+function loadMorePreviewDiscs() {
+  previewVisibleCount.value += PREVIEW_PAGE_SIZE
+}
+
+function showAllPreviewDiscs() {
+  previewVisibleCount.value = filteredPreviewDiscs.value.length
+}
+
+function handleMaxEvaluationsChange(event: Event) {
+  const raw = (event.target as HTMLSelectElement).value
+  props.store.optMaxEvaluations.value = raw === 'unlimited' ? null : Number(raw)
+}
+
+function handleMinLevelChange(event: Event) {
+  props.store.optMinLevel.value = Number((event.target as HTMLSelectElement).value)
+}
 
 const hardBindingBlocked = computed(() => {
   const b = props.store.optimizeBinding.value
@@ -176,9 +248,29 @@ async function handleCancelTryOn() {
   await props.store.cancelTryOnLoadout()
 }
 
-function setName(setId: number | string): string {
+function setName(setId: number | string | null | undefined): string {
   const num = Number(setId)
+  if (!Number.isFinite(num)) return '未知套装'
   return props.store.catalog.value?.drive_discs.find((d) => d.id === num)?.name ?? `套装 ${num}`
+}
+
+function previewDiscLevelLabel(level: unknown): string {
+  return typeof level === 'number' && Number.isFinite(level) ? `+${level}` : '+?'
+}
+
+function previewDiscSubStatsSummary(subStats: unknown): string {
+  if (!Array.isArray(subStats) || subStats.length === 0) return '无副词条'
+  return subStats
+    .filter(
+      (s): s is { stat: StatKey; value: number } =>
+        Boolean(s) &&
+        typeof s === 'object' &&
+        typeof (s as { stat?: unknown }).stat === 'string' &&
+        typeof (s as { value?: unknown }).value === 'number' &&
+        Number.isFinite((s as { value?: unknown }).value),
+    )
+    .map((s) => `${formatStatShort(s.stat)} ${formatStatValue(s.stat, s.value)}`)
+    .join(' · ')
 }
 
 function toggleMainStatFilter(slot: number, stat: StatKey) {
@@ -251,10 +343,17 @@ function handleTwoPieceSetChange(event: Event) {
     <section class="rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-sm font-semibold text-[var(--text-primary)]">
-            本地驱动盘背包
-            <span class="font-mono-num ml-1.5 text-xs font-normal text-[var(--text-secondary)]">
+          <h3 class="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            <span>本地驱动盘背包</span>
+            <span class="font-mono-num text-xs font-normal text-[var(--text-secondary)]">
               共 {{ store.inventoryDiscs.value.length }} 件
+            </span>
+            <span
+              v-if="store.hasUnpersistedInventory.value"
+              data-testid="optimizer-unpersisted-badge"
+              class="rounded-[4px] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning)]"
+            >
+              仅内存态（未持久化）
             </span>
           </h3>
           <p class="mt-0.5 text-xs text-[var(--text-muted)]">
@@ -312,50 +411,148 @@ function handleTwoPieceSetChange(event: Event) {
       <!-- Optional collapsible inventory preview -->
       <div
         v-if="previewExpanded && store.inventoryDiscs.value.length > 0"
-        class="mt-3 border-t border-[var(--border-subtle)] pt-3"
+        class="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3"
+        data-testid="inventory-preview-panel"
       >
-        <div class="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-          <span>
-            {{ previewSlotFilter === 0 ? '全部号位' : `${previewSlotFilter} 号位` }}（展示前
-            {{ filteredPreviewDiscs.length }} 件）
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span>号位</span>
+              <select
+                v-model.number="previewSlotFilter"
+                class="wb-select h-7 px-1.5 text-[11px]"
+                data-testid="preview-slot-filter"
+              >
+                <option :value="0">全部号位</option>
+                <option v-for="s in [1, 2, 3, 4, 5, 6]" :key="s" :value="s">
+                  {{ s }} 号位
+                </option>
+              </select>
+            </label>
+
+            <label class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span>等级</span>
+              <select
+                v-model="previewLevelFilter"
+                class="wb-select h-7 px-1.5 text-[11px]"
+                data-testid="preview-level-filter"
+              >
+                <option value="all">全部等级</option>
+                <option value="max-15">仅满级 (+15)</option>
+                <option value="gte-12">+12 及以上</option>
+                <option value="under-15">未满级 (&lt;15)</option>
+              </select>
+            </label>
+
+            <label class="flex items-center gap-1 text-[var(--text-secondary)]">
+              <span>弃置</span>
+              <select
+                v-model="previewDiscardedFilter"
+                class="wb-select h-7 px-1.5 text-[11px]"
+                data-testid="preview-discarded-filter"
+              >
+                <option value="all">全部状态</option>
+                <option value="hide-discarded">隐藏弃置盘</option>
+                <option value="only-discarded">仅看弃置盘</option>
+              </select>
+            </label>
+          </div>
+
+          <span class="font-mono-num text-[var(--text-muted)]" data-testid="preview-count-summary">
+            筛选命中 {{ filteredPreviewDiscs.length }} / 共 {{ store.inventoryDiscs.value.length }} 件，当前展示
+            {{ visiblePreviewDiscs.length }} 件
           </span>
-          <button
-            v-if="previewSlotFilter !== 0"
-            type="button"
-            class="min-h-9 px-1 text-[var(--accent)] hover:underline md:min-h-0 md:px-0"
-            @click="previewSlotFilter = 0"
-          >
-            查看全部
-          </button>
         </div>
-        <div class="grid max-h-56 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
+
+        <div
+          v-if="visiblePreviewDiscs.length === 0"
+          class="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-4 text-center text-xs text-[var(--text-muted)]"
+        >
+          当前筛选条件下暂无匹配的驱动盘。
+        </div>
+
+        <div
+          v-else
+          class="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3"
+          data-testid="inventory-preview-grid"
+        >
           <div
-            v-for="disc in filteredPreviewDiscs"
-            :key="disc.id"
-            class="rounded-[6px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px]"
+            v-for="(disc, discIdx) in visiblePreviewDiscs"
+            :key="typeof disc.id === 'string' && disc.id ? disc.id : `corrupt-${discIdx}`"
+            class="rounded-[6px] border px-2.5 py-1.5 text-[11px]"
+            :class="
+              disc.discarded
+                ? 'border-[var(--warning-border)] bg-[var(--bg-elevated)] opacity-80'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+            "
+            :data-discarded="disc.discarded ? 'true' : 'false'"
           >
             <div class="flex items-center justify-between gap-1">
               <span class="truncate font-medium text-[var(--text-primary)]">
-                [{{ disc.slot }}号] {{ setName(disc.piece.set) }}
+                [{{ disc.slot }}号] {{ setName(disc.piece?.set) }}
               </span>
-              <span class="font-mono-num shrink-0 text-[var(--text-muted)]">
-                +{{ disc.piece.level }}
-              </span>
+              <div class="flex shrink-0 items-center gap-1">
+                <span
+                  v-if="disc.discarded"
+                  class="rounded-[4px] bg-[var(--warning-soft)] px-1 py-0.5 text-[10px] font-medium text-[var(--warning)]"
+                  data-testid="preview-disc-discarded-badge"
+                >
+                  已弃置
+                </span>
+                <span
+                  v-if="disc.locked"
+                  class="rounded-[4px] bg-[var(--bg-active)] px-1 py-0.5 text-[10px] text-[var(--text-secondary)]"
+                >
+                  锁定
+                </span>
+                <span class="font-mono-num text-[var(--text-muted)]">
+                  {{ previewDiscLevelLabel(disc.piece?.level) }}
+                </span>
+              </div>
             </div>
-            <div class="mt-0.5 text-[var(--accent)]">
+            <div
+              v-if="
+                disc.piece?.main_stat &&
+                typeof disc.piece.main_stat.stat === 'string' &&
+                typeof disc.piece.main_stat.value === 'number' &&
+                Number.isFinite(disc.piece.main_stat.value)
+              "
+              class="mt-0.5 text-[var(--accent)]"
+            >
               {{ formatStatShort(disc.piece.main_stat.stat) }}
               <span class="font-mono-num">
                 {{ formatStatValue(disc.piece.main_stat.stat, disc.piece.main_stat.value) }}
               </span>
             </div>
+            <div v-else class="mt-0.5 text-[var(--text-muted)]">
+              主词条数据损坏
+            </div>
             <div class="mt-0.5 truncate text-[10px] text-[var(--text-secondary)]">
-              {{
-                disc.piece.sub_stats
-                  .map((s) => `${formatStatShort(s.stat)} ${formatStatValue(s.stat, s.value)}`)
-                  .join(' · ')
-              }}
+              {{ previewDiscSubStatsSummary(disc.piece?.sub_stats) }}
             </div>
           </div>
+        </div>
+
+        <div
+          v-if="remainingPreviewCount > 0"
+          class="flex flex-wrap items-center justify-center gap-2 pt-1"
+        >
+          <button
+            type="button"
+            class="wb-btn h-7 px-3 text-[11px]"
+            data-testid="preview-load-more-btn"
+            @click="loadMorePreviewDiscs"
+          >
+            加载更多（剩余 {{ remainingPreviewCount }} 件）
+          </button>
+          <button
+            type="button"
+            class="wb-btn wb-btn-ghost h-7 px-2.5 text-[11px]"
+            data-testid="preview-show-all-btn"
+            @click="showAllPreviewDiscs"
+          >
+            展开全部
+          </button>
         </div>
       </div>
     </section>
@@ -436,6 +633,45 @@ function handleTwoPieceSetChange(event: Event) {
         </label>
       </div>
 
+      <!-- Level & Evaluation Budget Guard -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label class="space-y-1">
+          <span class="block text-[11px] text-[var(--text-muted)]">最低强化等级</span>
+          <select
+            class="wb-select h-8 w-full px-2 text-xs"
+            data-testid="optimizer-min-level-select"
+            :value="store.optMinLevel.value"
+            @change="handleMinLevelChange"
+          >
+            <option
+              v-for="opt in OPTIMIZER_MIN_LEVEL_OPTIONS"
+              :key="opt.value"
+              :value="opt.value"
+            >
+              {{ opt.label }}
+            </option>
+          </select>
+        </label>
+
+        <label class="space-y-1">
+          <span class="block text-[11px] text-[var(--text-muted)]">评估上限 (max_evaluations)</span>
+          <select
+            class="wb-select h-8 w-full px-2 text-xs"
+            data-testid="optimizer-max-eval-select"
+            :value="store.optMaxEvaluations.value === null ? 'unlimited' : String(store.optMaxEvaluations.value)"
+            @change="handleMaxEvaluationsChange"
+          >
+            <option
+              v-for="opt in OPTIMIZER_MAX_EVALUATIONS_OPTIONS"
+              :key="opt.value === null ? 'unlimited' : opt.value"
+              :value="opt.value === null ? 'unlimited' : String(opt.value)"
+            >
+              {{ opt.label }}
+            </option>
+          </select>
+        </label>
+      </div>
+
       <div class="flex flex-wrap items-center gap-4 text-xs">
         <label class="flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
           <input
@@ -444,6 +680,15 @@ function handleTwoPieceSetChange(event: Event) {
             class="h-3.5 w-3.5 accent-[var(--accent)]"
           />
           <span>要求凑齐任意 4 件套</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
+          <input
+            v-model="store.optExcludeDiscarded.value"
+            type="checkbox"
+            data-testid="optimizer-exclude-discarded-checkbox"
+            class="h-3.5 w-3.5 accent-[var(--accent)]"
+          />
+          <span>排除弃置盘</span>
         </label>
         <label class="flex cursor-pointer items-center gap-2 text-[var(--text-secondary)]">
           <input
@@ -543,40 +788,67 @@ function handleTwoPieceSetChange(event: Event) {
       </div>
 
       <!-- Run / Abort action bar -->
-      <div class="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-        <button
-          type="button"
-          class="wb-btn wb-btn-primary h-9 px-4 text-xs"
-          :disabled="
-            store.optimizing.value ||
-            store.applyingLoadout.value ||
-            store.undoingLoadout.value ||
-            !store.inventoryHasAllSixSlots.value ||
-            !store.hasCurrentResult.value
-          "
-          @click="store.runOptimize()"
-        >
-          <Loader2 v-if="store.optimizing.value" class="h-4 w-4 animate-spin" />
-          <Play v-else class="h-3.5 w-3.5" />
-          <span>{{ store.optimizing.value ? '正在精确求解...' : '开始配装求解' }}</span>
-        </button>
+      <div class="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="wb-btn wb-btn-primary h-9 px-4 text-xs"
+            :disabled="
+              store.optimizing.value ||
+              store.applyingLoadout.value ||
+              store.undoingLoadout.value ||
+              !store.inventoryHasAllSixSlots.value ||
+              !store.hasCurrentResult.value
+            "
+            @click="store.runOptimize()"
+          >
+            <Loader2 v-if="store.optimizing.value" class="h-4 w-4 animate-spin" />
+            <Play v-else class="h-3.5 w-3.5" />
+            <span>{{ store.optimizing.value ? '正在精确求解...' : '开始配装求解' }}</span>
+          </button>
 
-        <button
-          v-if="store.optimizing.value"
-          type="button"
-          class="wb-btn wb-btn-danger h-9 px-3 text-xs"
-          @click="store.abortOptimize()"
-        >
-          <Square class="h-3.5 w-3.5" />
-          中止搜索
-        </button>
+          <button
+            v-if="store.optimizing.value"
+            type="button"
+            class="wb-btn wb-btn-danger h-9 px-3 text-xs"
+            @click="store.abortOptimize()"
+          >
+            <Square class="h-3.5 w-3.5" />
+            中止搜索
+          </button>
 
-        <span
-          v-if="missingSlots.length > 0"
-          class="text-xs text-[var(--text-muted)]"
+          <span
+            v-if="missingSlots.length > 0"
+            class="text-xs text-[var(--text-muted)]"
+          >
+            背包缺少 {{ missingSlots.join('、') }} 号位驱动盘（需 1–6 号位各至少 1 件）
+          </span>
+          <span
+            v-else-if="store.optimizerCombinationEstimate.value.missingFilteredSlots.length > 0"
+            class="text-xs text-[var(--warning)]"
+            data-testid="optimizer-filtered-empty-warning"
+          >
+            当前筛选条件下 {{ store.optimizerCombinationEstimate.value.missingFilteredSlots.join('、') }} 号位无可用盘（可降低最低等级或放宽筛选）
+          </span>
+          <span
+            v-else
+            class="font-mono-num text-[11px] text-[var(--text-muted)]"
+            data-testid="optimizer-combination-estimate"
+          >
+            筛选命中 {{ store.optimizerCombinationEstimate.value.filteredTotal }} 件 · 估算组合上界约
+            {{ formatCombinationCount(store.optimizerCombinationEstimate.value.estimatedCombinations) }}
+          </span>
+        </div>
+
+        <div
+          v-if="store.optimizerCombinationEstimate.value.warningMessage"
+          role="status"
+          data-testid="optimizer-combination-warning"
+          class="flex items-start gap-2 rounded-[8px] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 py-2 text-xs text-[var(--warning)]"
         >
-          背包缺少 {{ missingSlots.join('、') }} 号位驱动盘（需 1–6 号位各至少 1 件）
-        </span>
+          <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{{ store.optimizerCombinationEstimate.value.warningMessage }}</span>
+        </div>
       </div>
     </section>
 

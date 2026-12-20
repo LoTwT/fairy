@@ -115,6 +115,8 @@ export interface DiscReplacementCandidate {
 export interface DiscReplacementResult {
   ok: boolean
   reason?: string
+  persisted?: boolean
+  warning?: string
 }
 
 export interface ActiveTeamDiscRef {
@@ -133,7 +135,11 @@ function finiteNumberOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-function areDiscStatsEqual(left: unknown, right: unknown): boolean {
+function isIntermediateFlatMainStat(level: number, stat: StatKey): boolean {
+  return level >= 1 && level <= 14 && level % 5 !== 0 && FLAT_DISC_STATS.has(stat)
+}
+
+function areMainDiscStatsEqual(left: unknown, right: unknown, level: number): boolean {
   if (!isPlainObject(left) || !isPlainObject(right)) return false
   if (typeof left.stat !== 'string' || typeof right.stat !== 'string') return false
   if (left.stat !== right.stat) return false
@@ -145,7 +151,11 @@ function areDiscStatsEqual(left: unknown, right: unknown): boolean {
   ) {
     return false
   }
-  return Math.abs(left.value - right.value) <= STAT_VALUE_EPSILON
+  const diff = Math.abs(left.value - right.value)
+  if (isIntermediateFlatMainStat(level, left.stat as StatKey)) {
+    return diff < 1.0
+  }
+  return diff <= STAT_VALUE_EPSILON
 }
 
 export function isRatioDiscStat(stat: StatKey): boolean {
@@ -244,7 +254,7 @@ export function areDiscPiecesEqual(
     return false
   }
   if (a.set !== b.set || a.level !== b.level || a.rank !== b.rank) return false
-  if (!areDiscStatsEqual(a.main_stat, b.main_stat)) return false
+  if (!areMainDiscStatsEqual(a.main_stat, b.main_stat, a.level)) return false
   if (!Array.isArray(a.sub_stats) || !Array.isArray(b.sub_stats)) return false
   if (a.sub_stats.length !== b.sub_stats.length) return false
   const sortedA = sortStatsForComparison(a.sub_stats)
@@ -552,6 +562,41 @@ function mapDiscIdWithMigration(
   return discId
 }
 
+/**
+ * Cross-source takeover is allowed only when the two disc IDs are NOT two distinct
+ * Enka IDs (protecting both cross-account Enka isolation and distinct Enka equip UIDs).
+ */
+export function canCrossSourceTakeover(fromDiscId: string, toDiscId: string): boolean {
+  if (!fromDiscId || !toDiscId || fromDiscId === toDiscId) return false
+  if (areKnownDifferentAccounts(fromDiscId, toDiscId)) return false
+  if (extractEnkaAccountPrefix(fromDiscId) !== null && extractEnkaAccountPrefix(toDiscId) !== null) {
+    return false
+  }
+  return true
+}
+
+export function findUniqueCrossSourceTakeoverDisc(params: {
+  nextInventory: readonly InventoryDisc[]
+  duplicateIds: ReadonlySet<string>
+  agentId: number
+  discSlot: number
+  piece: DiscPiece
+  fromDiscId: string
+}): InventoryDisc | null {
+  const { nextInventory, duplicateIds, agentId, discSlot, piece, fromDiscId } = params
+  const matches = nextInventory.filter(
+    (item) =>
+      isPlainObject(item) &&
+      typeof item.id === 'string' &&
+      !duplicateIds.has(item.id) &&
+      item.slot === discSlot &&
+      item.equipped_by === agentId &&
+      areDiscPiecesEqual(item.piece, piece) &&
+      canCrossSourceTakeover(fromDiscId, item.id),
+  )
+  return matches.length === 1 ? matches[0] : null
+}
+
 function isExplicitlySupersededByActiveDisc(
   discId: string,
   agentId: number,
@@ -587,7 +632,7 @@ export function reconcileInventoryWithActiveTeam(params: {
 } {
   const { nextInventory, activeTeamRefs, explicitlyReplacedRecords = [], idMigration } = params
 
-  const migratedReplacementRecords = explicitlyReplacedRecords.map((record) => ({
+  const prefixMigratedReplacementRecords = explicitlyReplacedRecords.map((record) => ({
     ...record,
     unequippedDiscId: mapDiscIdWithMigration(record.unequippedDiscId, idMigration),
     replacedByDiscId: mapDiscIdWithMigration(record.replacedByDiscId, idMigration),
@@ -597,7 +642,7 @@ export function reconcileInventoryWithActiveTeam(params: {
     return {
       inventory: [...nextInventory],
       preservedTrackedRefs: [],
-      migratedReplacementRecords,
+      migratedReplacementRecords: prefixMigratedReplacementRecords,
     }
   }
 
@@ -605,25 +650,20 @@ export function reconcileInventoryWithActiveTeam(params: {
   const reconciledOwnerById = new Map<string, number>()
   const preservedTrackedRefs: ActiveTeamDiscRef[] = []
   const preservedIds = new Set<string>()
+  const absentRefs: Array<{ ref: ActiveTeamDiscRef; expectedDiscId: string }> = []
+  const crossSourceIdRemap = new Map<string, string>()
 
+  // Pass 1: exact ID matches take priority so existing IDs claim ownership first.
   for (const ref of activeTeamRefs) {
     const discSlot = ref.discIndex + 1
-    // Only map a legacy disc ID when explicit same-account migration evidence is supplied.
     const expectedDiscId = mapDiscIdWithMigration(ref.discId, idMigration)
 
-    // Inspect by exact ID first so a disc present in nextInventory with conflicting ownership
-    // (even if its stats changed) is never mistaken for "absent from nextInventory".
     const matchingById = nextInventory.filter(
       (item) => isPlainObject(item) && typeof item.id === 'string' && item.id === expectedDiscId,
     )
 
     if (matchingById.length === 0) {
-      // Rule 1: Disc is absent from nextInventory (e.g. switched to another account's backpack);
-      // retain the known mismatched ID (once per physical ID) for cross-account isolation.
-      if (!preservedIds.has(expectedDiscId)) {
-        preservedIds.add(expectedDiscId)
-        preservedTrackedRefs.push({ ...ref, discId: expectedDiscId })
-      }
+      absentRefs.push({ ref, expectedDiscId })
       continue
     }
 
@@ -651,6 +691,45 @@ export function reconcileInventoryWithActiveTeam(params: {
     preservedTrackedRefs.push({ ...ref, discId: existingItem.id })
     reconciledOwnerById.set(existingItem.id, ref.agentId)
   }
+
+  // Pass 2: absent IDs may strictly take over a unique cross-source disc equipped by the same agent.
+  for (const { ref, expectedDiscId } of absentRefs) {
+    const discSlot = ref.discIndex + 1
+    const takeoverDisc = findUniqueCrossSourceTakeoverDisc({
+      nextInventory,
+      duplicateIds,
+      agentId: ref.agentId,
+      discSlot,
+      piece: ref.piece,
+      fromDiscId: expectedDiscId,
+    })
+
+    if (
+      takeoverDisc !== null &&
+      !reconciledOwnerById.has(takeoverDisc.id) &&
+      !preservedIds.has(takeoverDisc.id)
+    ) {
+      preservedIds.add(takeoverDisc.id)
+      preservedTrackedRefs.push({ ...ref, discId: takeoverDisc.id })
+      reconciledOwnerById.set(takeoverDisc.id, ref.agentId)
+      crossSourceIdRemap.set(expectedDiscId, takeoverDisc.id)
+      continue
+    }
+
+    // Rule 1: Disc is absent from nextInventory and not uniquely matched cross-source
+    // (e.g. switched to another Enka account's backpack); retain the known mismatched ID
+    // (once per physical ID) for cross-account isolation.
+    if (!preservedIds.has(expectedDiscId)) {
+      preservedIds.add(expectedDiscId)
+      preservedTrackedRefs.push({ ...ref, discId: expectedDiscId })
+    }
+  }
+
+  const migratedReplacementRecords = prefixMigratedReplacementRecords.map((record) => ({
+    ...record,
+    unequippedDiscId: crossSourceIdRemap.get(record.unequippedDiscId) ?? record.unequippedDiscId,
+    replacedByDiscId: crossSourceIdRemap.get(record.replacedByDiscId) ?? record.replacedByDiscId,
+  }))
 
   const explicitlyReplacedById = new Map<string, ExplicitDiscReplacementRecord>()
   for (const record of migratedReplacementRecords) {
@@ -682,6 +761,119 @@ export function reconcileInventoryWithActiveTeam(params: {
   })
 
   return { inventory, preservedTrackedRefs, migratedReplacementRecords }
+}
+
+/**
+ * Reconcile imported-agent disc provenance (covering both active and off-field showcase/screenshot
+ * agents) against the updated inventory, performing strict unique cross-source takeover when
+ * an old disc ID disappears and dropping stale conflicting IDs.
+ */
+export function reconcileAgentDiscProvenanceWithInventory(params: {
+  provenance: ReadonlyMap<number, ImportedAgentDiscProvenanceEntry[]>
+  nextInventory: readonly InventoryDisc[]
+  idMigration?: DiscIdPrefixMigration | null
+}): {
+  provenance: Map<number, ImportedAgentDiscProvenanceEntry[]>
+  changed: boolean
+} {
+  const { provenance, nextInventory, idMigration } = params
+  const duplicateIds = findDuplicateInventoryDiscIds(nextInventory)
+  const nextProvenance = new Map<number, ImportedAgentDiscProvenanceEntry[]>()
+  let changed = false
+
+  for (const [agentId, entries] of provenance.entries()) {
+    const claimedIds = new Set<string>()
+    const resolvedEntries: ImportedAgentDiscProvenanceEntry[] = []
+    const absentEntries: Array<{
+      entry: ImportedAgentDiscProvenanceEntry
+      expectedDiscId: string
+    }> = []
+
+    for (const entry of entries) {
+      const expectedDiscId = mapDiscIdWithMigration(entry.discId, idMigration)
+      const discSlot = entry.discIndex + 1
+      const matchingById = nextInventory.filter(
+        (item) => isPlainObject(item) && typeof item.id === 'string' && item.id === expectedDiscId,
+      )
+
+      if (matchingById.length === 0) {
+        absentEntries.push({ entry, expectedDiscId })
+        continue
+      }
+
+      if (duplicateIds.has(expectedDiscId)) {
+        changed = true
+        continue
+      }
+
+      const existingItem = matchingById[0]
+      if (
+        (existingItem.equipped_by !== null && existingItem.equipped_by !== agentId) ||
+        existingItem.slot !== discSlot ||
+        !areDiscPiecesEqual(existingItem.piece, entry.piece) ||
+        claimedIds.has(existingItem.id)
+      ) {
+        changed = true
+        continue
+      }
+
+      if (expectedDiscId !== entry.discId) {
+        changed = true
+      }
+      claimedIds.add(existingItem.id)
+      resolvedEntries.push({
+        discIndex: entry.discIndex,
+        discId: existingItem.id,
+        piece: cloneSanitizedDiscPiece(entry.piece),
+      })
+    }
+
+    for (const { entry, expectedDiscId } of absentEntries) {
+      const discSlot = entry.discIndex + 1
+      const takeoverDisc = findUniqueCrossSourceTakeoverDisc({
+        nextInventory,
+        duplicateIds,
+        agentId,
+        discSlot,
+        piece: entry.piece,
+        fromDiscId: expectedDiscId,
+      })
+
+      if (takeoverDisc !== null && !claimedIds.has(takeoverDisc.id)) {
+        changed = true
+        claimedIds.add(takeoverDisc.id)
+        resolvedEntries.push({
+          discIndex: entry.discIndex,
+          discId: takeoverDisc.id,
+          piece: cloneSanitizedDiscPiece(entry.piece),
+        })
+        continue
+      }
+
+      if (expectedDiscId !== entry.discId) {
+        changed = true
+      }
+      if (!claimedIds.has(expectedDiscId)) {
+        claimedIds.add(expectedDiscId)
+        resolvedEntries.push({
+          discIndex: entry.discIndex,
+          discId: expectedDiscId,
+          piece: cloneSanitizedDiscPiece(entry.piece),
+        })
+      } else {
+        changed = true
+      }
+    }
+
+    resolvedEntries.sort((a, b) => a.discIndex - b.discIndex)
+    if (resolvedEntries.length > 0) {
+      nextProvenance.set(agentId, resolvedEntries)
+    } else if (entries.length > 0) {
+      changed = true
+    }
+  }
+
+  return { provenance: nextProvenance, changed }
 }
 
 export function evaluateDiscReplacementCandidate(params: {

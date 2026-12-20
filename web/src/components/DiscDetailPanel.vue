@@ -158,6 +158,13 @@ async function handleReplace(candidateDiscId: string) {
               <Lock class="h-3 w-3 shrink-0" />
               已锁定
             </span>
+            <span
+              v-if="matchedEquippedDisc?.discarded"
+              class="inline-flex items-center rounded-[4px] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning)]"
+              data-testid="current-disc-discarded-badge"
+            >
+              已弃置
+            </span>
           </template>
           <span v-else class="text-xs text-[var(--text-muted)]">未装备</span>
         </div>
@@ -314,6 +321,13 @@ async function handleReplace(candidateDiscId: string) {
               >
                 <Lock class="h-3 w-3 shrink-0" />
                 已锁定
+              </span>
+              <span
+                v-if="candidate.disc.discarded"
+                class="inline-flex shrink-0 items-center rounded-[4px] bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning)]"
+                data-testid="candidate-discarded-badge"
+              >
+                已弃置
               </span>
             </div>
 

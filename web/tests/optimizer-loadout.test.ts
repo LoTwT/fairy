@@ -1296,26 +1296,56 @@ describe('A1-strict applyOptimizedLoadout, strict ownership, and single-step und
     expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBefore)
     expect(localStorage.getItem(INVENTORY_KEY)).toBe(inventoryBefore)
 
-    // 2. Storage write failure at INVENTORY_KEY stage (diskState: 'has-data') -> rolls back AUTOSAVE & zero memory mutation
+    // 2a. Storage write failure at AUTOSAVE_SNAPSHOT_KEY stage (diskState: 'has-data') -> hard reject & zero memory mutation
     const origSetItem = localStorage.setItem.bind(localStorage)
-    const setItemSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((k, v) => {
-      if (k === INVENTORY_KEY) {
+    const autosaveFailSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((k, v) => {
+      if (k === AUTOSAVE_SNAPSHOT_KEY) {
         throw new Error('QuotaExceededError')
       }
       origSetItem(k, v)
     })
-    const diskFail = await store.applyOptimizedLoadout(row.discs, row.disc_ids, { rank: 1 })
-    setItemSpy.mockRestore()
-    expect(diskFail.ok).toBe(false)
-    expect(diskFail.reason).toContain('本地存储写入失败')
+    const autosaveFail = await store.applyOptimizedLoadout(row.discs, row.disc_ids, { rank: 1 })
+    autosaveFailSpy.mockRestore()
+    expect(autosaveFail.ok).toBe(false)
+    expect(autosaveFail.reason).toContain('本地存储写入失败')
     expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
     expect(store.inventoryDiscs.value.every((d) => d.equipped_by === null)).toBe(true)
     expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBefore)
     expect(localStorage.getItem(INVENTORY_KEY)).toBe(inventoryBefore)
 
-    // 3. Successful direct apply from panel mode -> Undo is available, then invalidated by subsequent edit
+    // 2b. Storage write failure ONLY at INVENTORY_KEY stage -> degrades to memory-only without
+    //     locking out apply, while rolling back AUTOSAVE on disk so disk never falsely claims persistence
+    const invFailSpy = vi.spyOn(localStorage, 'setItem').mockImplementation((k, v) => {
+      if (k === INVENTORY_KEY) {
+        throw new Error('QuotaExceededError')
+      }
+      origSetItem(k, v)
+    })
+    const invQuotaApply = await store.applyOptimizedLoadout(row.discs, row.disc_ids, { rank: 1 })
+    expect(invQuotaApply.ok).toBe(true)
+    expect(invQuotaApply.persisted).toBe(false)
+    expect(invQuotaApply.warning).toBeTruthy()
+    expect(store.inventoryStorageWarning.value).toBeTruthy()
+    expect(store.calcInput.value?.team.first.build.mode).toBe('disc')
+    expect(store.inventoryDiscs.value.every((d) => d.equipped_by === 1091)).toBe(true)
+    expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBefore)
+    expect(localStorage.getItem(INVENTORY_KEY)).toBe(inventoryBefore)
+
+    // Undo also works in memory-only mode under continuing INVENTORY_KEY quota failure
+    const invQuotaUndo = await store.undoLastLoadoutApply()
+    invFailSpy.mockRestore()
+    expect(invQuotaUndo.ok).toBe(true)
+    expect(invQuotaUndo.persisted).toBe(false)
+    expect(store.calcInput.value?.team.first.build.mode).toBe('panel')
+    expect(store.inventoryDiscs.value.every((d) => d.equipped_by === null)).toBe(true)
+    expect(localStorage.getItem(AUTOSAVE_SNAPSHOT_KEY)).toBe(autosaveBefore)
+    expect(localStorage.getItem(INVENTORY_KEY)).toBe(inventoryBefore)
+
+    // 3. Re-run optimize & normal direct apply from panel mode -> Undo is available, then invalidated by subsequent edit
+    await store.runOptimize()
     const okApply = await store.applyOptimizedLoadout(row.discs, row.disc_ids, { rank: 1 })
     expect(okApply.ok).toBe(true)
+    expect(store.inventoryStorageWarning.value).toBeNull()
     expect(store.lastLoadoutUndo.value).not.toBeNull()
 
     // Subsequent edit invalidates Undo safely
