@@ -203,6 +203,7 @@ fn convert_disc(
         },
         equipped_by,
         locked: row.locked,
+        discarded: false,
     })
 }
 

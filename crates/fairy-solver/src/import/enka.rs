@@ -347,6 +347,7 @@ fn equipment(
         slot,
         equipped_by: Some(agent.clone()),
         locked: equipment.is_locked,
+        discarded: false,
         piece: DiscPiece {
             set: EntityId(set),
             rank,

@@ -43,10 +43,10 @@ cargo run -p fairy-cli -- analyze --input <path> --version 3.3 --slot first --ro
 `fairy-solver::optimizer::optimize` 搜索目标槽位的完整六件盘，按期望伤害、显示伤害、失衡或积蓄返回 Top-K。目标值相同时，按 1 至 6 号位盘 ID 的字典序排列。配装模式报告原配装的基线，手填模式按背包装备重建面板并返回空基线。优化辅助槽位时，目标值仍取整队招式组合。
 
 ```sh
-cargo run -p fairy-cli -- optimize --input <calc.json> --inventory <inventory.json> --constraints <constraints.json> --version 3.3 --slot second --top 10 --objective expected_damage
+cargo run -p fairy-cli -- optimize --input <calc.json> --inventory <inventory.json> --constraints <constraints.json> --version 3.3 --slot second --top 10 --objective expected_damage [--min-level 15] [--exclude-discarded]
 ```
 
-背包 JSON 为数组。每条含唯一非空 `id`、`slot`（1 至 6）、与 `calc` 相同结构的 `piece`、可选 `equipped_by` 及 `locked`。锁定状态作为元数据保留。限制特定盘时使用 `excluded_disc_ids`。约束 JSON 字段可省略。
+背包 JSON 为数组。每条含唯一非空 `id`、`slot`（1 至 6）、与 `calc` 相同结构的 `piece`、可选 `equipped_by`、`locked` 及 `discarded`（省略时默认 `false`）。锁定状态作为元数据保留，`discarded` 可配合 `exclude_discarded` 在求解前过滤弃置盘。限制特定盘时使用 `excluded_disc_ids`。约束 JSON 字段可省略；CLI 显式传入 `--min-level` 会覆盖约束文件中的 `min_level`，传入 `--exclude-discarded` 会启用排除弃置盘。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -55,6 +55,7 @@ cargo run -p fairy-cli -- optimize --input <calc.json> --inventory <inventory.js
 | `main_stat_filters` | 逐号位允许的局外主词条列表 |
 | `stat_minimums` | `{"stat":"pre_combat_crit_rate","stage":"pre_combat","minimum":0.5}`。门槛需在组合的各结算快照成立，报告面板取首个命中 |
 | `excluded_disc_ids`、`respect_equipped_by_other_teammates` | 排除指定盘或其他在队代理人正在使用的盘 |
+| `min_level`、`exclude_discarded` | 仅保留强化等级不低于 `min_level`（`0..=15`，默认不限）的盘，或排除 `discarded == true` 的弃置盘（默认 `false`） |
 
 分桶保留六槽位的确切套装分配。相同套装件数组合共享同一次效果展开。两件同套散件仍会激活对应两件套。每次精确求值复用公式引擎，只在有 `final` 门槛时采集最终局内面板。
 

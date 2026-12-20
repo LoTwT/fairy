@@ -2,7 +2,10 @@ use std::{fs, path::Path, process::Command};
 
 use anyhow::{Context, Result, ensure};
 use fairy_formula::pipeline::FastPath;
-use fairy_schema::{AgentBuild, GoldenCase};
+use fairy_schema::{
+    AgentBuild, AgentRecord, DriveDiscRecord, Element, EntityId, GoldenCase, GrowthRate,
+    NormalizedCatalog, Promotion, RuleCatalog, RuntimeBundle, SourceText, Specialty, StatSheet,
+};
 use fairy_solver::{
     analysis::AnalysisReport,
     import::{ImportResult, ImportedAgent, ReconciliationStatus},
@@ -418,5 +421,105 @@ fn imports_and_reconciles_sanitized_33_miyoushe_screenshot_drafts_offline() -> R
                 .as_deref()
                 .is_some_and(|hint| hint.contains("1 档暴击率副词条"))
     }));
+    Ok(())
+}
+
+#[test]
+fn imports_youkai_v2_via_cli_json_and_markdown() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let temporary = tempfile::tempdir()?;
+    let bundle_path = temporary.path().join("bundle.json");
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    let growth = || GrowthRate {
+        hp: 0.0,
+        attack: 0.0,
+        defense: 0.0,
+    };
+    let catalog = NormalizedCatalog {
+        version: "3.4".into(),
+        snapshot_id: "a".repeat(64),
+        agents: vec![AgentRecord {
+            id: EntityId(1311),
+            name: "耀嘉音".into(),
+            rarity: 4,
+            specialty: Specialty::Support,
+            element: Element::Ether,
+            special_element_description: None,
+            faction: String::new(),
+            has_parry_assist: false,
+            base_stats: StatSheet::default(),
+            growth_per_level: growth(),
+            promotions: [(
+                1,
+                Promotion {
+                    level_min: 1,
+                    level_max: 10,
+                    cumulative_bonus: growth(),
+                },
+            )]
+            .into(),
+            core_upgrades: Default::default(),
+            core_effects: Vec::new(),
+            mindscapes: Default::default(),
+            potentials: Default::default(),
+            skills: Vec::new(),
+            skill_groups: Vec::new(),
+        }],
+        w_engines: Vec::new(),
+        drive_discs: vec![DriveDiscRecord {
+            id: EntityId(31100),
+            name: "河豚电音".into(),
+            two_piece: text(),
+            four_piece: text(),
+        }],
+        bangboos: Vec::new(),
+        monsters: Vec::new(),
+        boss_presets: Vec::new(),
+        field_presets: Vec::new(),
+        unresolved: Vec::new(),
+    };
+    let rules = RuleCatalog {
+        version: "3.4".into(),
+        effects: Vec::new(),
+        skills: Vec::new(),
+    };
+    fs::write(&bundle_path, RuntimeBundle::new(catalog, rules)?.to_json()?)?;
+
+    let fixture_path = root.join("crates/fairy-solver/tests/fixtures/youkai-scan-usable-v2.json");
+    let imported: ImportResult = serde_json::from_slice(&run(cli(&root)
+        .args(["import", "--format", "youkai", "--bundle"])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&fixture_path))?)?;
+    assert_eq!(imported.inventory.len(), 3);
+    assert!(imported.warnings.is_empty(), "{:?}", imported.warnings);
+    let source = imported
+        .inventory_source
+        .as_ref()
+        .context("缺少 inventory_source")?;
+    assert_eq!(source.kind, "youkai");
+    assert_eq!(source.captured_count, 4);
+    assert_eq!(source.excluded_count, 1);
+
+    let markdown = String::from_utf8(run(cli(&root)
+        .args([
+            "import",
+            "--format",
+            "auto",
+            "--output-format",
+            "markdown",
+            "--bundle",
+        ])
+        .arg(&bundle_path)
+        .arg("--input")
+        .arg(&fixture_path))?)?;
+    assert!(markdown.contains("背包来源信息"), "{markdown}");
+    assert!(
+        markdown.contains("d95a372b-3726-46c9-a73f-1210c369145a"),
+        "{markdown}"
+    );
     Ok(())
 }

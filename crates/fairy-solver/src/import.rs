@@ -3,6 +3,7 @@
 mod drive_discs;
 mod enka;
 mod screenshot_draft;
+mod youkai;
 
 use std::{collections::BTreeMap, str::FromStr};
 
@@ -26,6 +27,7 @@ pub enum ImportFormat {
     Enka,
     DriveDiscs,
     ScreenshotDraft,
+    Youkai,
 }
 
 impl FromStr for ImportFormat {
@@ -37,9 +39,26 @@ impl FromStr for ImportFormat {
             "enka" => Ok(Self::Enka),
             "drive-discs" => Ok(Self::DriveDiscs),
             "screenshot-draft" => Ok(Self::ScreenshotDraft),
-            _ => bail!("未知导入格式 {format}，可选 auto、enka、drive-discs、screenshot-draft"),
+            "youkai" => Ok(Self::Youkai),
+            _ => bail!(
+                "未知导入格式 {format}，可选 auto、enka、drive-discs、screenshot-draft、youkai"
+            ),
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct InventorySourceMeta {
+    pub kind: String,
+    pub session_id: String,
+    pub saved_revision: u64,
+    pub scope_slots: Vec<u8>,
+    pub coverage_status: String,
+    pub slot_sources_slots: Vec<u8>,
+    pub captured_count: usize,
+    pub excluded_count: usize,
+    pub skipped_count: usize,
+    pub unresolved_equipped_count: usize,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -49,6 +68,8 @@ pub struct ImportResult {
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reports: Vec<ScreenshotImportReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory_source: Option<InventorySourceMeta>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -86,6 +107,8 @@ pub fn import_external_json_with_engine(
 fn resolve_auto_format(value: &Value) -> ImportFormat {
     if value.get("PlayerInfo").is_some() {
         ImportFormat::Enka
+    } else if value.get("format").and_then(Value::as_str) == Some("youkai.scan") {
+        ImportFormat::Youkai
     } else if screenshot_draft::looks_like_screenshot_draft(value) {
         ImportFormat::ScreenshotDraft
     } else {
@@ -107,6 +130,7 @@ fn import_external_value(
         ImportFormat::Enka => enka::import(catalog, value),
         ImportFormat::DriveDiscs => drive_discs::import(catalog, value),
         ImportFormat::ScreenshotDraft => screenshot_draft::import(catalog, engine, value),
+        ImportFormat::Youkai => youkai::import(catalog, value),
         ImportFormat::Auto => unreachable!("自动格式已解析"),
     }
 }
@@ -265,7 +289,8 @@ fn insert_disc(
             previous.slot == disc.slot
                 && previous.piece == disc.piece
                 && previous.equipped_by == disc.equipped_by
-                && previous.locked == disc.locked,
+                && previous.locked == disc.locked
+                && previous.discarded == disc.discarded,
             "驱动盘 ID {} 重复且资料冲突",
             disc.id
         );

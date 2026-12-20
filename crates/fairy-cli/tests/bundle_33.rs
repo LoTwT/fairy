@@ -100,6 +100,7 @@ fn real_bundle_matches_snapshot_for_calc_analyze_and_optimize() -> Result<()> {
                 },
                 equipped_by: None,
                 locked: false,
+                discarded: false,
             }
         })
         .collect();

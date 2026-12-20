@@ -60,7 +60,7 @@ export type AgentSlot = 'first' | 'second' | 'third'
 
 export type FieldMode = 'shiyu' | 'deadly_assault' | 'simulated_battle'
 
-export type ImportFormat = 'auto' | 'enka' | 'drive-discs' | 'screenshot-draft'
+export type ImportFormat = 'auto' | 'enka' | 'drive-discs' | 'screenshot-draft' | 'youkai'
 
 export type OptimizeObjective =
   | 'expected_damage'
@@ -598,6 +598,7 @@ export interface InventoryDisc {
   piece: DiscPiece
   equipped_by: number | null
   locked: boolean
+  discarded?: boolean
 }
 
 export interface SetRequirement {
@@ -619,6 +620,8 @@ export interface OptimizerConstraints {
   stat_minimums: StatMinimum[]
   excluded_disc_ids: string[]
   respect_equipped_by_other_teammates: boolean
+  min_level?: number | null
+  exclude_discarded?: boolean
 }
 
 export interface OptimizeRequest {
@@ -694,11 +697,25 @@ export interface ScreenshotImportReport {
   review_items?: string[]
 }
 
+export interface InventorySourceMeta {
+  kind: string
+  session_id: string
+  saved_revision: number
+  scope_slots: number[]
+  coverage_status: string
+  slot_sources_slots: number[]
+  captured_count: number
+  excluded_count: number
+  skipped_count: number
+  unresolved_equipped_count: number
+}
+
 export interface ImportResult {
   agents: ImportedAgent[]
   inventory: InventoryDisc[]
   warnings: string[]
   reports?: ScreenshotImportReport[]
+  inventory_source?: InventorySourceMeta | null
 }
 
 export interface RotationStepSummary {

@@ -1,8 +1,8 @@
 use fairy_formula::{effects::CustomRuleRegistry, pipeline::Engine};
 use fairy_schema::{StatKey::*, *};
 use fairy_solver::import::{
-    ImportFormat, ImportResult, ReconciliationStatus, ScreenshotImportMode, import_external_json,
-    import_external_json_with_engine,
+    ImportFormat, ImportResult, InventorySourceMeta, ReconciliationStatus, ScreenshotImportMode,
+    import_external_json, import_external_json_with_engine,
 };
 use serde_json::{Value, json};
 
@@ -893,4 +893,417 @@ fn screenshot_draft_reconciles_panel_catches_row_errors_infers_promotion_and_red
     assert!(overflow.reports[0].row_issues.iter().any(|issue| {
         issue.message.contains("反推的强化次数合计 +6") && issue.message.contains("最多 5 次")
     }));
+}
+
+fn youkai_catalog() -> NormalizedCatalog {
+    let mut catalog = fixture_catalog();
+    let text = || SourceText {
+        text: String::new(),
+        source_text_hash: String::new(),
+    };
+    let growth = GrowthRate {
+        hp: 0.0,
+        attack: 0.0,
+        defense: 0.0,
+    };
+    catalog.agents.push(AgentRecord {
+        id: EntityId(1311),
+        name: "耀嘉音".into(),
+        rarity: 4,
+        specialty: Specialty::Support,
+        element: Element::Ether,
+        special_element_description: None,
+        faction: String::new(),
+        has_parry_assist: false,
+        base_stats: StatSheet::default(),
+        growth_per_level: growth,
+        promotions: Default::default(),
+        core_upgrades: Default::default(),
+        core_effects: vec![],
+        mindscapes: Default::default(),
+        potentials: Default::default(),
+        skills: vec![],
+        skill_groups: vec![],
+    });
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(31100),
+        name: "河豚电音".into(),
+        two_piece: text(),
+        four_piece: text(),
+    });
+    // Mirrors Nanoka 3.4 set 33700 which carries a trailing space in raw catalog data.
+    catalog.drive_discs.push(DriveDiscRecord {
+        id: EntityId(33700),
+        name: "雪兔梦游仙境 ".into(),
+        two_piece: text(),
+        four_piece: text(),
+    });
+    catalog
+}
+
+fn youkai_fixture_json() -> Value {
+    let raw = include_str!("fixtures/youkai-scan-usable-v2.json");
+    serde_json::from_str(raw).expect("valid youkai fixture")
+}
+
+#[test]
+fn imports_youkai_scan_v2_fixture_with_auto_and_explicit_format() {
+    let catalog = youkai_catalog();
+    let raw = include_str!("fixtures/youkai-scan-usable-v2.json");
+
+    let auto = import_external_json(&catalog, raw, ImportFormat::Auto).unwrap();
+    let explicit = import_external_json(&catalog, raw, ImportFormat::Youkai).unwrap();
+    assert_eq!(
+        serde_json::to_value(&auto).unwrap(),
+        serde_json::to_value(&explicit).unwrap()
+    );
+
+    assert!(auto.agents.is_empty());
+    assert!(auto.warnings.is_empty(), "{:?}", auto.warnings);
+    assert_eq!(auto.inventory.len(), 3);
+
+    let session_id = "d95a372b-3726-46c9-a73f-1210c369145a";
+    let d2 = &auto.inventory[0];
+    assert_eq!(d2.id, format!("youkai:{session_id}:2"));
+    assert_eq!(d2.slot, 4);
+    assert_eq!(d2.piece.set, EntityId(31100));
+    assert_eq!(d2.piece.rank, 4);
+    assert_eq!(d2.piece.level, 15);
+    assert_eq!(d2.piece.main_stat.stat, PreCombatCritRate);
+    assert_eq!(d2.piece.main_stat.value, 0.24);
+    assert!(d2.locked && !d2.discarded);
+    assert_eq!(d2.equipped_by, Some(EntityId(1311)));
+
+    let d3 = &auto.inventory[1];
+    assert_eq!(d3.id, format!("youkai:{session_id}:3"));
+    assert_eq!(d3.slot, 6);
+    assert_eq!(d3.piece.main_stat.stat, PreCombatImpactPercent);
+    assert_eq!(d3.piece.main_stat.value, 0.18);
+    assert!(!d3.locked && d3.discarded);
+    assert_eq!(d3.equipped_by, None);
+
+    let d4 = &auto.inventory[2];
+    assert_eq!(d4.id, format!("youkai:{session_id}:4"));
+    assert_eq!(d4.slot, 6);
+    assert_eq!(d4.piece.main_stat.stat, PreCombatAnomalyMasteryPercent);
+    assert_eq!(d4.piece.main_stat.value, 0.30);
+    assert!(!d4.locked && !d4.discarded);
+    assert_eq!(d4.equipped_by, None);
+
+    assert_eq!(
+        auto.inventory_source,
+        Some(InventorySourceMeta {
+            kind: "youkai".to_owned(),
+            session_id: session_id.to_owned(),
+            saved_revision: 4,
+            scope_slots: vec![1, 2, 3, 4, 5, 6],
+            coverage_status: "partial".to_owned(),
+            slot_sources_slots: vec![],
+            captured_count: 4,
+            excluded_count: 1,
+            skipped_count: 0,
+            unresolved_equipped_count: 0,
+        })
+    );
+
+    // Merged records preserve `youkai:{session.id}:{sequence}` ID even when `origin` is present,
+    // carry `slotSources`, and trim trailing spaces when cross-checking set names (e.g. 33700).
+    let mut merged = youkai_fixture_json();
+    merged["session"]["slotSources"] = json!([
+        { "slot": 4, "sessionId": "00000000-0000-0000-0000-000000000001", "savedRevision": 1, "startedAt": "2026-10-16T08:00:00.000Z", "endedAt": null },
+        { "slot": 6, "sessionId": "00000000-0000-0000-0000-000000000002", "savedRevision": 2, "startedAt": "2026-10-16T08:03:00.000Z", "endedAt": "2026-10-16T08:04:00.000Z" }
+    ]);
+    merged["catalog"]["sets"]["33700"] = json!("雪兔梦游仙境");
+    merged["items"][0]["origin"] = json!({
+        "sessionId": "00000000-0000-0000-0000-000000000099",
+        "sequence": 99
+    });
+    merged["items"][0]["data"]["setId"] = json!(33700);
+    let merged_res =
+        import_external_json(&catalog, &merged.to_string(), ImportFormat::Youkai).unwrap();
+    assert!(merged_res.warnings.is_empty(), "{:?}", merged_res.warnings);
+    assert_eq!(merged_res.inventory[0].id, format!("youkai:{session_id}:2"));
+    assert_eq!(merged_res.inventory[0].piece.set, EntityId(33700));
+    assert_eq!(
+        merged_res.inventory_source.unwrap().slot_sources_slots,
+        vec![4, 6]
+    );
+}
+
+#[test]
+fn youkai_percent_parsing_matches_enka_bits_without_ulp_drift() {
+    let catalog = youkai_catalog();
+
+    // Enka S-rank substats:
+    // - 20103 (CritRate 2.4%) x 3 rolls => 7.2%
+    // - 21103 (CritDamage 4.8%) x 3 rolls => 14.4%
+    // - 13102 (Def% 4.8%) x 6 rolls => 28.8%
+    let skills: Vec<_> = [0, 1, 2, 3, 5, 6]
+        .into_iter()
+        .map(|index| json!({ "Index": index, "Level": if index == 5 { 4 } else { 10 } }))
+        .collect();
+    let enka_payload = json!({
+        "uid": "100",
+        "PlayerInfo": {
+            "ShowcaseDetail": {
+                "AvatarList": [{
+                    "Id": 1011, "Level": 50, "PromotionLevel": 6, "TalentLevel": 0,
+                    "SkillLevelList": skills,
+                    "EquippedList": [{
+                        "Slot": 4,
+                        "Equipment": {
+                            "Id": 31144, "Uid": 1, "Level": 15,
+                            "MainStatList": [{ "PropertyId": 12102, "PropertyValue": 750 }],
+                            "RandomPropertyList": [
+                                { "PropertyId": 20103, "PropertyLevel": 3, "PropertyValue": 240 },
+                                { "PropertyId": 21103, "PropertyLevel": 3, "PropertyValue": 480 },
+                                { "PropertyId": 13102, "PropertyLevel": 6, "PropertyValue": 480 }
+                            ]
+                        }
+                    }]
+                }]
+            }
+        }
+    });
+    let enka =
+        import_external_json(&catalog, &enka_payload.to_string(), ImportFormat::Enka).unwrap();
+    let enka_subs = &enka.inventory[0].piece.sub_stats;
+
+    let mut youkai = youkai_fixture_json();
+    youkai["session"]["capturedCount"] = json!(1);
+    youkai["excludedCount"] = json!(0);
+    youkai["items"] = json!([{
+        "sequence": 1,
+        "revision": 0,
+        "quality": "autoAccepted",
+        "issues": [],
+        "validation": { "status": "passed", "issues": [] },
+        "data": {
+            "setId": 31100,
+            "rarity": "S",
+            "slot": 4,
+            "level": 15,
+            "mainStat": { "attribute": "attack", "value": "30", "unit": "percent" },
+            "substats": [
+                { "attribute": "critRate", "value": "7.2", "unit": "percent", "enhancementRolls": 2 },
+                { "attribute": "critDamage", "value": "14.4", "unit": "percent", "enhancementRolls": 2 },
+                { "attribute": "defense", "value": "28.8", "unit": "percent", "enhancementRolls": 5 }
+            ],
+            "managementState": "none",
+            "equipped": { "state": "unequipped", "agentId": null }
+        }
+    }]);
+    let imported =
+        import_external_json(&catalog, &youkai.to_string(), ImportFormat::Youkai).unwrap();
+    let youkai_subs = &imported.inventory[0].piece.sub_stats;
+
+    for (idx, label) in [(0, "7.2%"), (1, "14.4%"), (2, "28.8%")] {
+        assert_eq!(youkai_subs[idx].stat, enka_subs[idx].stat);
+        assert_eq!(
+            youkai_subs[idx].value.to_bits(),
+            enka_subs[idx].value.to_bits(),
+            "{label}: youkai={} vs enka={}",
+            youkai_subs[idx].value,
+            enka_subs[idx].value
+        );
+    }
+    // Sanity check: naive `parse / 100.0` drifts by 1 ULP for these exact values.
+    assert_ne!((7.2_f64 / 100.0).to_bits(), enka_subs[0].value.to_bits());
+    assert_ne!((14.4_f64 / 100.0).to_bits(), enka_subs[1].value.to_bits());
+    assert_ne!((28.8_f64 / 100.0).to_bits(), enka_subs[2].value.to_bits());
+}
+
+#[test]
+fn youkai_enforces_layered_envelope_errors_empty_items_and_item_tolerance() {
+    let catalog = youkai_catalog();
+
+    // 1) Whole-file hard rejections
+    type Mutator = fn(&mut Value);
+    let envelope_mutations: [(&str, Mutator); 12] = [
+        ("wrong format", |v| v["format"] = json!("other.scan")),
+        ("wrong formatVersion", |v| v["formatVersion"] = json!(1)),
+        ("float formatVersion", |v| v["formatVersion"] = json!(2.0)),
+        ("wrong game", |v| v["session"]["game"] = json!("hsr")),
+        ("wrong entity", |v| {
+            v["session"]["entity"] = json!("wEngine")
+        }),
+        ("empty session id", |v| v["session"]["id"] = json!("  ")),
+        ("reconciliation mismatch", |v| v["excludedCount"] = json!(0)),
+        ("empty scope.slots", |v| {
+            v["session"]["scope"]["slots"] = json!([])
+        }),
+        ("duplicate scope.slots", |v| {
+            v["session"]["scope"]["slots"] = json!([1, 1])
+        }),
+        ("out of range scope.slots", |v| {
+            v["session"]["scope"]["slots"] = json!([1, 7])
+        }),
+        ("zero sequence", |v| v["items"][0]["sequence"] = json!(0)),
+        ("duplicate sequence", |v| {
+            v["items"][1]["sequence"] = v["items"][0]["sequence"].clone()
+        }),
+    ];
+    for (case, mutate) in envelope_mutations {
+        let mut payload = youkai_fixture_json();
+        mutate(&mut payload);
+        assert!(
+            import_external_json(&catalog, &payload.to_string(), ImportFormat::Youkai).is_err(),
+            "expected whole-file rejection for case: {case}"
+        );
+    }
+
+    // 2) Empty items array succeeds with full inventory_source and warning
+    let mut empty = youkai_fixture_json();
+    empty["session"]["capturedCount"] = json!(2);
+    empty["excludedCount"] = json!(2);
+    empty["items"] = json!([]);
+    let empty_res = import_external_json(&catalog, &empty.to_string(), ImportFormat::Auto).unwrap();
+    assert!(empty_res.inventory.is_empty());
+    assert!(!empty_res.warnings.is_empty());
+    let meta = empty_res.inventory_source.unwrap();
+    assert_eq!(meta.captured_count, 2);
+    assert_eq!(meta.excluded_count, 2);
+    assert_eq!(meta.skipped_count, 0);
+
+    // 3) Per-item tolerance, unknown agent retention, unresolved equipped summary, and OCR anomaly warning
+    let base_item = youkai_fixture_json()["items"][0].clone();
+    let mut item_unknown_set = base_item.clone();
+    item_unknown_set["sequence"] = json!(10);
+    item_unknown_set["data"]["setId"] = json!(99900);
+
+    let mut item_dup_stat = base_item.clone();
+    item_dup_stat["sequence"] = json!(11);
+    item_dup_stat["data"]["substats"][0]["attribute"] = json!("critRate");
+
+    let mut item_bad_unequipped = base_item.clone();
+    item_bad_unequipped["sequence"] = json!(12);
+    item_bad_unequipped["data"]["equipped"] = json!({ "state": "unequipped", "agentId": 1311 });
+
+    let mut item_unknown_agent = base_item.clone();
+    item_unknown_agent["sequence"] = json!(13);
+    item_unknown_agent["data"]["equipped"] = json!({ "state": "equipped", "agentId": 9999 });
+
+    let mut item_null_equipped = base_item.clone();
+    item_null_equipped["sequence"] = json!(14);
+    item_null_equipped["data"]["equipped"] = Value::Null;
+
+    let mut item_null_agent_id = base_item.clone();
+    item_null_agent_id["sequence"] = json!(15);
+    item_null_agent_id["data"]["equipped"] = json!({ "state": "equipped", "agentId": null });
+
+    let mut item_ocr_missing_decimal = base_item.clone();
+    item_ocr_missing_decimal["sequence"] = json!(16);
+    item_ocr_missing_decimal["data"]["substats"][0] = json!({
+        "attribute": "critDamage",
+        "value": "96",
+        "unit": "percent",
+        "enhancementRolls": 1
+    });
+
+    let mut item_over_validate_bound = base_item.clone();
+    item_over_validate_bound["sequence"] = json!(17);
+    item_over_validate_bound["data"]["substats"][0] = json!({
+        "attribute": "critDamage",
+        "value": "120",
+        "unit": "percent",
+        "enhancementRolls": 1
+    });
+
+    let mut mixed = youkai_fixture_json();
+    mixed["items"] = json!([
+        item_unknown_set,
+        item_dup_stat,
+        item_bad_unequipped,
+        item_unknown_agent,
+        item_null_equipped,
+        item_null_agent_id,
+        item_ocr_missing_decimal,
+        item_over_validate_bound
+    ]);
+    mixed["session"]["capturedCount"] = json!(8);
+    mixed["excludedCount"] = json!(0);
+
+    let res = import_external_json(&catalog, &mixed.to_string(), ImportFormat::Youkai).unwrap();
+    // Retained: 13 (unknown agent), 14 (null equipped), 15 (equipped+null agentId), 16 (96% OCR anomaly)
+    // Skipped: 10 (unknown set), 11 (dup main/sub), 12 (unequipped with agentId), 17 (>100% fails validate_disc)
+    let kept_seqs: Vec<&str> = res
+        .inventory
+        .iter()
+        .map(|d| d.id.rsplit(':').next().unwrap())
+        .collect();
+    assert_eq!(kept_seqs, vec!["13", "14", "15", "16"]);
+    assert_eq!(res.inventory[0].equipped_by, None);
+    assert_eq!(res.inventory[1].equipped_by, None);
+    assert_eq!(res.inventory[2].equipped_by, None);
+
+    let meta = res.inventory_source.unwrap();
+    assert_eq!(meta.skipped_count, 4);
+    assert_eq!(meta.unresolved_equipped_count, 2);
+
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=10") && w.contains("99900"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=11") && w.contains("重复"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=12") && w.contains("unequipped"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=13") && w.contains("9999"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=16") && w.contains("96.0%"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("sequence=17") && w.contains("已跳过"))
+    );
+    assert!(
+        res.warnings
+            .iter()
+            .any(|w| w.contains("2 件驱动盘未解析装备者"))
+    );
+}
+
+#[test]
+fn drive_discs_insert_detects_discarded_conflict_and_defaults_legacy_json() {
+    let catalog = youkai_catalog();
+    let legacy = json!([{
+        "id": "legacy-1",
+        "slot": 1,
+        "piece": {
+            "set": 31100,
+            "level": 15,
+            "rank": 4,
+            "main_stat": { "stat": "pre_combat_hp", "value": 2200.0 },
+            "sub_stats": []
+        },
+        "equipped_by": null,
+        "locked": false
+    }]);
+    let imported =
+        import_external_json(&catalog, &legacy.to_string(), ImportFormat::DriveDiscs).unwrap();
+    assert!(!imported.inventory[0].discarded);
+
+    let mut conflicting = legacy[0].clone();
+    conflicting["discarded"] = json!(true);
+    let err = import_external_json(
+        &catalog,
+        &json!([legacy[0], conflicting]).to_string(),
+        ImportFormat::DriveDiscs,
+    )
+    .unwrap_err();
+    assert!(format!("{err:#}").contains("资料冲突"), "{err:#}");
 }

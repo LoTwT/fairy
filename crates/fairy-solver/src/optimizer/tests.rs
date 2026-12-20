@@ -9,6 +9,7 @@ fn disc(slot: u8, set: u64, name: &str, stat: StatKey, value: f64) -> InventoryD
         slot,
         equipped_by: None,
         locked: false,
+        discarded: false,
         piece: DiscPiece {
             set: EntityId(set),
             rank: 4,
@@ -387,5 +388,50 @@ fn upper_bound_matches_floor_panel_stat_epsilon_without_false_pruning() -> Resul
     let exhaustive = optimize(&engine, &request)?;
     assert_eq!(pruned.results.len(), 1);
     assert_eq!(pruned.results, exhaustive.results);
+    Ok(())
+}
+
+#[test]
+fn filters_by_min_level_and_exclude_discarded_with_backward_compatible_defaults() -> Result<()> {
+    let (catalog, rules, mut request) = fixture();
+    let registry = CustomRuleRegistry::standard();
+    let engine = Engine {
+        catalog: &catalog,
+        rules: &rules,
+        registry: &registry,
+    };
+
+    // Slot 1 has a stronger Lv.12 disc and a strongest discarded Lv.15 disc.
+    let mut low_level_strong = disc(1, 1, "lv12-strong", PreCombatAttack, 50.0);
+    low_level_strong.piece.level = 12;
+    let mut discarded_best = disc(1, 1, "discarded-best", PreCombatAttack, 80.0);
+    discarded_best.discarded = true;
+    request.inventory.push(low_level_strong);
+    request.inventory.push(discarded_best);
+
+    // Legacy JSON omitting `min_level` and `exclude_discarded` keeps legacy behavior.
+    let legacy_constraints: OptimizerConstraints = serde_json::from_str("{}")?;
+    assert_eq!(legacy_constraints.min_level, None);
+    assert!(!legacy_constraints.exclude_discarded);
+    request.constraints = legacy_constraints;
+    let legacy_report = optimize(&engine, &request)?;
+    assert_eq!(legacy_report.results[0].disc_ids[0], "1-discarded-best");
+
+    // Excluding discarded picks the Lv.12 disc.
+    request.constraints.exclude_discarded = true;
+    let no_discarded = optimize(&engine, &request)?;
+    assert_eq!(no_discarded.results[0].disc_ids[0], "1-lv12-strong");
+    assert_eq!(no_discarded.stats.discs_after_filters[0], 2);
+
+    // Adding `min_level = Some(15)` filters out Lv.12 and leaves only Lv.15 base.
+    request.constraints.min_level = Some(15);
+    let lv15_only = optimize(&engine, &request)?;
+    assert_eq!(lv15_only.results[0].disc_ids[0], "1-base");
+    assert_eq!(lv15_only.stats.discs_after_filters[0], 1);
+
+    // Out-of-range `min_level > 15` is rejected by validate().
+    request.constraints.min_level = Some(16);
+    let err = optimize(&engine, &request).unwrap_err();
+    assert!(format!("{err:#}").contains("min_level"), "{err:#}");
     Ok(())
 }
